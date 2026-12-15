@@ -28,19 +28,66 @@ out vec4 fragColor;
 
 const float TWO_PI = 6.28318530718;
 
-// Palet SIKLIS 3 warna: Biru Muda -> Biru -> Oren -> (kembali Biru Muda).
-// Tiap warna murni di puncaknya (tidak pucat), lalu berpindah ke tetangganya
-// lewat smoothstep (kemiringan nol di puncak) sehingga transisi selalu lembut,
-// ketiganya berdampingan, tanpa tepi/tabrakan.
-vec3 cyclicPalette(float t) {
-  float s = fract(t) * 3.0;
-  float fl = floor(s);
-  float f = s - fl;
-  f = f * f * (3.0 - 2.0 * f);
-  float idx = mod(fl, 3.0);
-  vec3 a = idx < 0.5 ? uSky : (idx < 1.5 ? uPeriwinkle : uApricot);
-  vec3 b = idx < 0.5 ? uPeriwinkle : (idx < 1.5 ? uApricot : uSky);
-  return mix(a, b, f);
+// ---- OKLab: pencampuran perseptual (biru <-> oren tidak lewat abu-abu keruh) ----
+vec3 srgbToLinear(vec3 c) {
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+vec3 linearToSrgb(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+vec3 toOklab(vec3 srgb) {
+  vec3 c = srgbToLinear(srgb);
+  float l = 0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b;
+  float m = 0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b;
+  float s = 0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b;
+  float l_ = pow(max(l, 0.0), 1.0 / 3.0);
+  float m_ = pow(max(m, 0.0), 1.0 / 3.0);
+  float s_ = pow(max(s, 0.0), 1.0 / 3.0);
+  return vec3(
+    0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+    1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+    0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+  );
+}
+
+vec3 fromOklab(vec3 lab) {
+  float l_ = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+  float m_ = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+  float s_ = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
+  float l = l_ * l_ * l_;
+  float m = m_ * m_ * m_;
+  float s = s_ * s_ * s_;
+  vec3 lin = vec3(
+     4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+  );
+  return linearToSrgb(lin);
+}
+
+// Satu "kolam" warna: elips Gaussian miring yang mengorbit mandiri.
+// home  : titik pusat orbit (uv)      orbit : radius orbit (uv)
+// kx,ky : harmonik BULAT bertanda (arah & kecepatan beda tiap kolam)
+// ph    : fase awal                  rot0  : kemiringan dasar (rad, ~±20°)
+float pool(
+  vec2 uv, float a, vec2 home, vec2 orbit, vec2 k, vec2 ph,
+  float rot0, float rotVar, float size
+) {
+  vec2 c = home + vec2(
+    orbit.x * sin(k.x * a + ph.x),
+    orbit.y * cos(k.y * a + ph.y)
+  );
+  float rot = rot0 + rotVar * sin((k.y - k.x) * a + ph.x + 1.1);
+  float breathe = 1.0 + 0.13 * sin((k.x - k.y) * a + ph.y * 1.7);
+  vec2 radii = vec2(0.17, 0.30) * size * breathe;
+  vec2 d = uv - c;
+  float cr = cos(rot);
+  float sr = sin(rot);
+  vec2 r = vec2(d.x * cr + d.y * sr, -d.x * sr + d.y * cr) / radii;
+  return exp(-dot(r, r));
 }
 
 void main() {
@@ -48,20 +95,39 @@ void main() {
   vec2 fragCoord = FlutterFragCoord().xy;
   vec2 uv = clamp(fragCoord / safeSize, 0.0, 1.0);
 
-  // Seluruh harmonik kelipatan bulat dari 2*pi*uPhase -> loop 100% seamless.
+  // Seluruh harmonik bilangan BULAT dari 2*pi*uPhase -> loop 33 detik 100%
+  // seamless. Tiap kolam punya harmonik, arah, fase, dan sudut kemiringan
+  // sendiri sehingga tidak ada gerak "kereta" yang saling mengikuti.
   float a = uPhase * TWO_PI;
 
-  // Satu siklus penuh (3 warna) SELALU membentang di lebar kartu, jadi ketiga
-  // warna selalu terlihat, saling bersebelahan, dan tidak pernah keluar frame.
-  // Lebar tiap warna "bernapas" halus (membesar-mengecil) lewat modulasi
-  // kecil + domain warp lembut sehingga terasa seperti cairan mengalir.
-  float breathe = 0.05 * sin(a * 2.0 + uv.y * 2.4);
-  float warp = 0.060 * sin(uv.y * 3.1 + a)
-             + 0.030 * sin(uv.x * 3.6 - a * 2.0 + 1.3)
-             + 0.022 * sin((uv.x + uv.y) * 3.0 + a + 0.7);
-  float t = uv.x * 0.96 + uv.y * 0.22 + warp + breathe + uPhase;
+  // Enam kolam (2 per warna) tersebar di kanopi, orbit dijaga di dalam frame
+  // dan ukurannya tidak pernah menyusut jauh -> tiap warna selalu hadir.
+  float wS1 = pool(uv, a, vec2(0.16, 0.30), vec2(0.12, 0.14), vec2( 1.0,  2.0), vec2(0.4, 1.9),  0.35, 0.14, 1.00);
+  float wS2 = pool(uv, a, vec2(0.58, 0.50), vec2(0.14, 0.10), vec2(-1.0,  1.0), vec2(2.6, 0.7), -0.30, 0.12, 0.95);
+  float wP1 = pool(uv, a, vec2(0.40, 0.28), vec2(0.16, 0.12), vec2( 2.0, -1.0), vec2(1.2, 3.3),  0.42, 0.15, 1.00);
+  float wP2 = pool(uv, a, vec2(0.88, 0.50), vec2(0.10, 0.12), vec2(-1.0,  2.0), vec2(5.1, 2.2), -0.36, 0.13, 0.95);
+  float wO1 = pool(uv, a, vec2(0.78, 0.28), vec2(0.16, 0.14), vec2( 1.0, -2.0), vec2(3.7, 0.3),  0.30, 0.16, 1.05);
+  float wO2 = pool(uv, a, vec2(0.30, 0.55), vec2(0.14, 0.10), vec2(-2.0,  1.0), vec2(0.9, 4.4), -0.40, 0.14, 0.95);
 
-  vec3 liquidColor = cyclicPalette(t);
+  // Latar sangat tipis agar tidak ada titik berbobot 0 (cakupan penuh).
+  const float BG = 0.008;
+  float wSum = wS1 + wS2 + wP1 + wP2 + wO1 + wO2 + BG;
+
+  vec3 labSky = toOklab(uSky);
+  vec3 labPeri = toOklab(uPeriwinkle);
+  vec3 labApri = toOklab(uApricot);
+  vec3 labBase = toOklab(uBase);
+
+  // Pencampuran ternormalisasi di ruang OKLab: halus tak-hingga, tanpa tepi,
+  // dan warna berseberangan melebur lewat jalur bersih (bukan abu-abu).
+  vec3 lab = (
+    labSky * (wS1 + wS2) +
+    labPeri * (wP1 + wP2) +
+    labApri * (wO1 + wO2) +
+    labBase * BG
+  ) / wSum;
+
+  vec3 liquidColor = fromOklab(lab);
 
   // Cahaya sentuhan lembut menyatu (tanpa tepi).
   if (uPress > 0.001) {
@@ -69,9 +135,6 @@ void main() {
     float g = exp(-dot(d, d)) * 0.55 * uPress;
     liquidColor = mix(liquidColor, uTouchGlow, g);
   }
-
-  // Sentuhan sangat tipis warna dasar agar uniform tetap terpakai & kanopi lembut.
-  liquidColor = mix(liquidColor, uBase, 0.04);
 
   // Peluruhan vertikal mulus ke putih murni (#FFFFFF) di bawah kanopi.
   float edgeWave = sin(uv.x * 5.0 + a) * 0.020 + cos(uv.x * 3.0 - a * 2.0) * 0.010;

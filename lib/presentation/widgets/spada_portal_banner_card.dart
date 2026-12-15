@@ -377,21 +377,28 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     double angle,
   ) {
     // Palet siklis sama dengan shader GLSL: Biru Muda -> Biru -> Oren -> ulang.
-    // Gradien horizontal 24 titik, ketiga warna selalu berdampingan & halus.
+    // Gradien miring ~22 derajat yang naik-turun lembut mengikuti fase.
     const stops = 24;
     final colors = <Color>[];
     final positions = <double>[];
     for (var i = 0; i <= stops; i++) {
       final x = i / stops;
-      final t = x * 0.96 + phase;
+      final t = (x - 0.5) * 1.12 + phase;
       colors.add(_cyclicPaletteColor(t));
       positions.add(x);
     }
+    const tiltRad = 20.0 * (math.pi / 180.0);
+    final dx = math.sin(tiltRad);
+    final dy = math.cos(tiltRad);
     canvas.drawRect(
       Rect.fromLTWH(0, 0, w, colorZoneBottom),
       Paint()
-        ..shader = LinearGradient(colors: colors, stops: positions)
-            .createShader(Rect.fromLTWH(0, 0, w, colorZoneBottom)),
+        ..shader = LinearGradient(
+          begin: Alignment(-dx, -dy),
+          end: Alignment(dx, dy),
+          colors: colors,
+          stops: positions,
+        ).createShader(Rect.fromLTWH(0, 0, w, colorZoneBottom)),
     );
 
     if (pressAmount > 0.01) {

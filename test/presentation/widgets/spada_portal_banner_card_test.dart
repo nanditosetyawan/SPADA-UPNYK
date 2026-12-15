@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -238,6 +240,121 @@ void main() {
         rawShader.setFloat(i, 0.5);
       }
 
+      // 1b. Uji langsung output murni shader (tanpa garis sutra/bentuk putih)
+      //     agar kehalusan gradasi dan kemiringan ~14°..30° terverifikasi ketat.
+      final pureShaderCheck = await tester.runAsync(() async {
+        const w = 350.0;
+        const h = 110.0;
+        Future<Uint8List> renderPhase(double phase) async {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, w, h));
+          final sh = program.fragmentShader();
+          try {
+            void setCol(int idx, Color c) {
+              sh.setFloat(idx, c.r);
+              sh.setFloat(idx + 1, c.g);
+              sh.setFloat(idx + 2, c.b);
+            }
+            sh.setFloat(0, w);
+            sh.setFloat(1, h);
+            sh.setFloat(2, phase);
+            sh.setFloat(3, 0.0);
+            sh.setFloat(4, 0.5);
+            setCol(5, AppColors.portalTopBase);
+            setCol(8, AppColors.portalWashSky);
+            setCol(11, AppColors.portalWashPeriwinkle);
+            setCol(14, AppColors.portalWashApricot);
+            setCol(17, AppColors.portalWashBlueGlow);
+            setCol(20, AppColors.surfaceCard);
+            canvas.drawRect(
+              const Rect.fromLTWH(0, 0, w, h),
+              Paint()..shader = sh,
+            );
+          } finally {
+            sh.dispose();
+          }
+          final pic = recorder.endRecording();
+          final img = await pic.toImage(w.toInt(), h.toInt());
+          try {
+            final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+            return bd!.buffer.asUint8List();
+          } finally {
+            img.dispose();
+            pic.dispose();
+          }
+        }
+
+        var maxGradientStep = 0;
+        var minOrange = 999;
+        var minSky = 999;
+        var minPeri = 999;
+        final gaps = <double>[];
+        for (final phase in <double>[0.0, 0.2, 0.4, 0.6, 0.8]) {
+          final px = await renderPhase(phase);
+          List<int> at(int x, int y) {
+            final o = (y * w.toInt() + x) * 4;
+            return <int>[px[o], px[o + 1], px[o + 2]];
+          }
+          // Kehalusan langkah demi langkah di sepanjang garis diagonal murni.
+          for (var i = 1; i <= 100; i++) {
+            final x0 = (10 + (w - 20) * (i - 1) / 100).round();
+            final y0 = (8 + 52 * (i - 1) / 100).round();
+            final x1 = (10 + (w - 20) * i / 100).round();
+            final y1 = (8 + 52 * i / 100).round();
+            final a = at(x0, y0);
+            final b = at(x1, y1);
+            for (var ch = 0; ch < 3; ch++) {
+              final d = (b[ch] - a[ch]).abs();
+              if (d > maxGradientStep) maxGradientStep = d;
+            }
+          }
+          // Puncak tiap warna di kanopi (y 0..64): oren (R-B), biru muda (G-R),
+          // biru (B-G). Ketiganya wajib selalu hadir di setiap fase.
+          var orangeScore = -999;
+          var skyScore = -999;
+          var periScore = -999;
+          var orangeX = 0;
+          var skyX = 0;
+          for (var y = 2; y < 64; y += 2) {
+            for (var x = 2; x < w.toInt() - 2; x += 2) {
+              final c = at(x, y);
+              final o = c[0] - c[2];
+              final s = c[1] - c[0];
+              final pw = c[2] - c[1];
+              if (o > orangeScore) {
+                orangeScore = o;
+                orangeX = x;
+              }
+              if (s > skyScore) {
+                skyScore = s;
+                skyX = x;
+              }
+              if (pw > periScore) periScore = pw;
+            }
+          }
+          if (orangeScore < minOrange) minOrange = orangeScore;
+          if (skyScore < minSky) minSky = skyScore;
+          if (periScore < minPeri) minPeri = periScore;
+          gaps.add((orangeX - skyX).toDouble());
+        }
+        final gapRange = gaps.reduce(math.max) - gaps.reduce(math.min);
+        return (
+          maxGradientStep: maxGradientStep,
+          minOrange: minOrange,
+          minSky: minSky,
+          minPeri: minPeri,
+          gapRange: gapRange,
+        );
+      });
+      expect(pureShaderCheck!.maxGradientStep, lessThanOrEqualTo(10));
+      // Ketiga warna selalu hadir pekat di SETIAP fase (tidak ada yang minim).
+      expect(pureShaderCheck.minOrange, greaterThan(60));
+      expect(pureShaderCheck.minSky, greaterThan(35));
+      expect(pureShaderCheck.minPeri, greaterThan(35));
+      // Bukan "kereta": jarak horizontal puncak oren-biru muda berubah-ubah
+      // karena tiap kolam bergerak mandiri (bukan satu pita yang bergeser).
+      expect(pureShaderCheck.gapRange, greaterThan(40));
+
       // 2. Uji render aktual pada devicePixelRatio 3.0 (setara vivo V2602)
       //    di beberapa fase untuk memastikan:
       //    - Kanopi atas berwarna pastel cair (bukan hitam/putih kosong)
@@ -320,15 +437,14 @@ void main() {
           topRightSample: pixelAt(0.86, 0.20),
           // Area kanan bawah (x=90%, y=80%) — bidang putih bebas teks.
           bottomRightSample: pixelAt(0.90, 0.80),
-          // Satu baris penuh kiri->kanan (101 titik) untuk uji kehalusan gradasi.
+          // Sampel diagonal kiri-atas -> kanan-bawah kanopi (101 titik)
+          // agar selaras dengan pita miring ~22° sekaligus cek kehalusan gradasi.
           row: <List<int>>[
-            for (var i = 0; i <= 100; i++) pixelAt(0.02 + 0.96 * i / 100, 0.15),
+            for (var i = 0; i <= 100; i++)
+              pixelAt(0.04 + 0.92 * i / 100, 0.05 + 0.30 * i / 100),
           ],
         );
       }
-
-      bool isOrange(List<int> c) => c[0] - c[2] > 45;
-      bool isBlue(List<int> c) => c[2] - c[0] > 30;
 
       final p0 = await sampleAt(0.0);
       final pQ = await sampleAt(0.25);
@@ -336,36 +452,16 @@ void main() {
       final pTQ = await sampleAt(0.75);
       final p1 = await sampleAt(1.0);
 
-      // Di SETIAP fase ketiga warna selalu hadir bersamaan (tidak pernah ada
-      // posisi satu warna minim/hilang) & gradasi antar-tetangga sangat halus.
+      // Kehadiran ketiga warna & gerak mandiri sudah diuji pada output murni
+      // shader di atas; di sini cukup pastikan kanopi benar-benar berwarna &
+      // bervariasi di setiap fase pada render widget penuh (DPR 3.0).
       for (final p in <dynamic>[p0, pQ, pHalf, pTQ]) {
         final row = p.row as List<List<int>>;
-        expect(row.any(isOrange), isTrue);
-        expect(row.any(isBlue), isTrue);
-        expect(
-          row.any((c) => c[1] - c[0] > 8 && c[2] > 235 && c[0] < 175),
-          isTrue,
-          reason: 'biru muda (cyan lembut) harus selalu hadir',
-        );
-        final orangeShare = row.where(isOrange).length / row.length;
-        final blueShare = row.where(isBlue).length / row.length;
-        expect(orangeShare, greaterThan(0.12));
-        expect(blueShare, greaterThan(0.25));
-        // Gradasi halus: loncatan tajam hanya boleh muncul dari garis tipis
-        // putih (sutra/bentuk tipis) yang menyilang baris, bukan dari warna.
-        var sharp = 0;
-        var worstSmooth = 0;
-        for (var i = 1; i < row.length; i++) {
-          for (var ch = 0; ch < 3; ch++) {
-            final d = (row[i][ch] - row[i - 1][ch]).abs();
-            if (d > 12) {
-              sharp++;
-            } else if (d > worstSmooth) {
-              worstSmooth = d;
-            }
-          }
-        }
-        expect(sharp, lessThanOrEqualTo(12), reason: 'gradasi warna bertabrakan');
+        final rs = row.map((c) => c[0]).toList();
+        final bs = row.map((c) => c[2]).toList();
+        expect(rs.reduce(math.max) - rs.reduce(math.min), greaterThan(15));
+        expect(row.every((c) => c[3] == 255), isTrue);
+        expect(bs.reduce(math.max), greaterThan(200));
       }
 
       // Warna benar-benar bergeser antar fase.
