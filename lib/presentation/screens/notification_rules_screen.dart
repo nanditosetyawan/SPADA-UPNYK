@@ -1,0 +1,485 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/constants/notification_channels.dart';
+import '../../core/security/log_sanitizer.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../data/models/notification_rule.dart';
+import '../../data/models/site_profile.dart';
+import '../../data/repositories/notification_rule_repository.dart';
+import '../../engine/notifications/local_notification_service.dart';
+import '../providers/academic_provider.dart';
+import '../providers/app_providers.dart';
+import '../widgets/app_icon.dart';
+import '../widgets/soft_components.dart';
+import '../widgets/sound_picker_sheet.dart';
+
+/// Manajemen aturan kata kunci dan kanal audio per situs.
+class NotificationRulesScreen extends ConsumerStatefulWidget {
+  const NotificationRulesScreen({super.key, required this.site});
+
+  final SiteProfile site;
+
+  @override
+  ConsumerState<NotificationRulesScreen> createState() =>
+      _NotificationRulesScreenState();
+}
+
+class _NotificationRulesScreenState
+    extends ConsumerState<NotificationRulesScreen> {
+  late final NotificationRuleRepository _repo;
+  List<NotificationRule> _rules = const <NotificationRule>[];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _repo = ref.read(notificationRuleRepositoryProvider);
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final list = await _repo.getBySite(widget.site.id);
+      if (!mounted) return;
+      setState(() {
+        _rules = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = LogSanitizer.sanitizeError(e);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _openEditor([NotificationRule? existing]) async {
+    final saved = await showDialog<NotificationRule>(
+      context: context,
+      builder: (_) => _RuleEditorDialog(
+        siteId: widget.site.id,
+        ruleId: existing?.id ?? _repo.newId(),
+        existing: existing,
+      ),
+    );
+    if (saved == null) return;
+    try {
+      if (existing == null) {
+        await _repo.create(saved);
+      } else {
+        await _repo.update(saved);
+      }
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal menyimpan aturan: ${LogSanitizer.sanitizeError(e)}')),
+      );
+    }
+  }
+
+  Future<void> _testSound(NotificationRule rule) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await LocalNotificationService.instance.showTestNotification(rule);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Notifikasi uji dikirim (${rule.channelId}).')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Gagal uji bunyi: ${LogSanitizer.sanitizeError(e)}')),
+      );
+    }
+  }
+
+  Future<void> _deleteRule(NotificationRule rule) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus aturan?'),
+        content: Text('Aturan "${rule.ruleName}" dan kanalnya akan dihapus.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _repo.delete(rule.id);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bgCanvas,
+      appBar: AppBar(
+        backgroundColor: AppColors.bgCanvas,
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const AppSvgIcon(AppIcons.back, size: 22),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text('Aturan Notifikasi · ${widget.site.name}'),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: AppColors.accentBlue,
+        foregroundColor: Colors.white,
+        onPressed: () => _openEditor(),
+        icon: const AppSvgIcon(AppIcons.plus, size: 18, color: Colors.white),
+        label: const Text('Tambah aturan'),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(child: Text('Gagal memuat: $_error'))
+              : _rules.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: SoftCard(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const CategoryBadge(
+                                icon: AppIcons.bell,
+                                color: AppColors.accentOrange,
+                                size: 48,
+                                iconSize: 22,
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Belum ada aturan kata kunci. Notifikasi akan memakai nada standar.',
+                                textAlign: TextAlign.center,
+                                style: AppTextStyles.body,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        12,
+                        16,
+                        AppSpacing.subPageBottomPadding(context) + 64,
+                      ),
+                      itemCount: _rules.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, i) {
+                        final rule = _rules[i];
+                        final soundLabels = ref
+                                .watch(customSoundLabelsProvider)
+                                .asData
+                                ?.value ??
+                            const <String, String>{};
+                        final soundLabel = NotificationChannels.displaySoundLabel(
+                          rule.soundResourceName,
+                          customLabels: soundLabels,
+                        );
+                        return SoftCard(
+                          padding: const EdgeInsets.all(14),
+                          onTap: () => _openEditor(rule),
+                          child: Row(
+                            children: [
+                              CategoryBadge(
+                                icon: AppIcons.bellRing,
+                                color: AppColors.categoryAt(i),
+                                size: 38,
+                                iconSize: 18,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            rule.ruleName,
+                                            style: AppTextStyles.cardTitle,
+                                          ),
+                                        ),
+                                        StatusPill(
+                                          label: 'P${rule.priority}',
+                                          tone: StatusTone.info,
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      'Pola (${rule.matchTarget.value}): ${rule.keywordPattern}',
+                                      style: AppTextStyles.caption,
+                                    ),
+                                    Text(
+                                      'Audio: $soundLabel',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.caption,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Uji bunyi',
+                                        icon: const AppSvgIcon(
+                                          AppIcons.sound,
+                                          size: 18,
+                                          color: AppColors.accentBlue,
+                                        ),
+                                        onPressed: () => _testSound(rule),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Hapus',
+                                        icon: const AppSvgIcon(
+                                          AppIcons.trash,
+                                          size: 18,
+                                          color: AppColors.dangerFg,
+                                        ),
+                                        onPressed: () => _deleteRule(rule),
+                                      ),
+                                    ],
+                                  ),
+                                  Switch(
+                                    value: rule.isEnabled,
+                                    activeThumbColor: Colors.white,
+                                    activeTrackColor: AppColors.accentBlue,
+                                    onChanged: (v) async {
+                                      await _repo.setEnabled(rule.id, v);
+                                      await _load();
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+    );
+  }
+}
+
+class _RuleEditorDialog extends ConsumerStatefulWidget {
+  const _RuleEditorDialog({
+    required this.siteId,
+    required this.ruleId,
+    this.existing,
+  });
+
+  final String siteId;
+  final String ruleId;
+  final NotificationRule? existing;
+
+  @override
+  ConsumerState<_RuleEditorDialog> createState() => _RuleEditorDialogState();
+}
+
+class _RuleEditorDialogState extends ConsumerState<_RuleEditorDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _pattern;
+  late final TextEditingController _priority;
+  late MatchTarget _target;
+  late String _sound;
+  late bool _vibrate;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _name = TextEditingController(text: e?.ruleName ?? '');
+    _pattern = TextEditingController(text: e?.keywordPattern ?? '');
+    _priority = TextEditingController(text: '${e?.priority ?? 10}');
+    _target = e?.matchTarget ?? MatchTarget.both;
+    _sound = e?.soundResourceName ?? NotificationChannels.soundDefault;
+    _vibrate = e == null ? true : (e.vibrationPattern?.isNotEmpty ?? true);
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _pattern.dispose();
+    _priority.dispose();
+    super.dispose();
+  }
+
+  NotificationRule _buildRule() {
+    final e = widget.existing;
+    final cleanBase = _name.text
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_|_$'), '');
+    final baseId = e?.channelBaseId ??
+        'wv_${cleanBase.isEmpty ? 'rule' : cleanBase}_${widget.ruleId.substring(0, 6)}';
+    return NotificationRule(
+      id: widget.ruleId,
+      siteId: widget.siteId,
+      ruleName: _name.text.trim(),
+      keywordPattern: _pattern.text.trim(),
+      matchTarget: _target,
+      channelBaseId: baseId,
+      channelVersion: e?.channelVersion ?? 1,
+      soundResourceName: _sound,
+      vibrationPattern: _vibrate ? const <int>[0, 300, 150, 300] : null,
+      priority: int.tryParse(_priority.text.trim()) ?? 0,
+      isEnabled: e?.isEnabled ?? true,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.existing == null ? 'Aturan baru' : 'Ubah aturan'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _name,
+                decoration: const InputDecoration(
+                  labelText: 'Nama aturan',
+                  hintText: 'Mis. Tugas mendesak',
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _pattern,
+                decoration: const InputDecoration(
+                  labelText: 'Kata kunci / Regex',
+                  hintText: 'tugas, kuis, deadline',
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<MatchTarget>(
+                initialValue: _target,
+                decoration: const InputDecoration(labelText: 'Target pencocokan'),
+                items: [
+                  for (final t in MatchTarget.values)
+                    DropdownMenuItem(value: t, child: Text(t.value)),
+                ],
+                onChanged: (v) => setState(() => _target = v ?? _target),
+              ),
+              const SizedBox(height: 12),
+              Builder(
+                builder: (ctx) {
+                  final soundLabels = ref
+                          .watch(customSoundLabelsProvider)
+                          .asData
+                          ?.value ??
+                      const <String, String>{};
+                  final label = NotificationChannels.displaySoundLabel(
+                    _sound,
+                    customLabels: soundLabels,
+                  );
+                  return InkWell(
+                    onTap: () async {
+                      final picked = await showSoundPickerSheet(
+                        ctx,
+                        ref,
+                        currentSound: _sound,
+                        title: 'Suara Aturan Notifikasi',
+                      );
+                      if (picked != null && mounted) {
+                        setState(() => _sound = picked);
+                      }
+                    },
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Suara notifikasi (bawaan / file HP)',
+                        suffixIcon: Padding(
+                          padding: EdgeInsets.all(10),
+                          child: AppSvgIcon(
+                            AppIcons.music,
+                            size: 18,
+                            color: AppColors.textOnInput,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _priority,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Prioritas (lebih besar didahulukan)',
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Aktifkan getaran'),
+                value: _vibrate,
+                onChanged: (v) => setState(() => _vibrate = v),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              LocalNotificationService.instance
+                  .showTestNotification(_buildRule());
+            }
+          },
+          child: const Text('Uji bunyi'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              Navigator.pop(context, _buildRule());
+            }
+          },
+          child: const Text('Simpan'),
+        ),
+      ],
+    );
+  }
+}
+

@@ -1,0 +1,1214 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/security/circuit_breaker.dart';
+import '../../core/security/tls_trust_helper.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/utils/totp_helper.dart';
+import '../../core/utils/user_agent_helper.dart';
+import '../../data/models/site_credentials.dart';
+import '../../data/models/site_profile.dart';
+import '../../data/models/web_notification_payload.dart';
+import '../../engine/background/watchdog_service.dart';
+import '../../engine/moodle/account_session_cleaner.dart';
+import '../../engine/moodle/spada_avatar_helper.dart';
+import '../../engine/moodle/spada_parser.dart';
+import '../../engine/notifications/local_notification_service.dart';
+import '../../engine/notifications/notification_router.dart';
+import '../../engine/webview/auto_reauth_controller.dart';
+import '../../engine/webview/cookie_sync_manager.dart';
+import '../../engine/webview/js_scripts.dart';
+import '../../engine/webview/origin_validator.dart';
+import '../providers/app_providers.dart';
+import '../providers/browser_session_provider.dart';
+import '../providers/service_status_provider.dart';
+import '../providers/site_list_provider.dart';
+import '../providers/spada_session_provider.dart';
+import '../widgets/app_icon.dart';
+import '../widgets/credential_suggestion_bar.dart';
+import '../widgets/reauth_overlay.dart';
+import '../widgets/soft_components.dart';
+import '../widgets/spada_sync_dialog.dart';
+import 'courses_screen.dart';
+
+/// Penampil web layar penuh untuk satu situs dengan sinkronisasi cookie dan
+/// pemulihan sesi otomatis (auto-reauth).
+class BrowserScreen extends ConsumerStatefulWidget {
+  const BrowserScreen({
+    super.key,
+    required this.site,
+    this.initialUrl,
+    this.manualLoginMode = false,
+    this.breaker,
+    @visibleForTesting this.webContentBuilder,
+  });
+
+  final SiteProfile site;
+
+  /// URL tujuan awal (mis. dari deep-link notifikasi). Divalidasi OriginValidator.
+  final String? initialUrl;
+
+  /// Bila true, halaman login dibuka untuk input manual pengguna tanpa
+  /// auto-reauth yang otomatis men-submit kredensial Default sebelumnya.
+  final bool manualLoginMode;
+
+  /// Opsional untuk pengujian; jika null memakai breaker bersama Main Isolate.
+  final CircuitBreaker? breaker;
+
+  /// Pengganti konten WebView khusus widget test di host non-Android.
+  final WidgetBuilder? webContentBuilder;
+
+  static final CircuitBreaker _sharedBreaker = CircuitBreaker();
+
+  /// Breaker bersama di Main Isolate untuk mencegah loop auto-login gagal.
+  static CircuitBreaker get sharedBreaker => _sharedBreaker;
+
+  /// Mengatur ulang breaker Main Isolate dan memberi tahu Background Isolate.
+  static void resetCircuitBreaker(String siteId) {
+    _sharedBreaker.reset(siteId);
+    unawaited(WatchdogService.resetCircuitBreaker(siteId));
+  }
+
+  @override
+  ConsumerState<BrowserScreen> createState() => _BrowserScreenState();
+}
+
+class _BrowserScreenState extends ConsumerState<BrowserScreen>
+    with WidgetsBindingObserver {
+  InAppWebViewController? _controller;
+  late final CookieSyncManager _cookieSync;
+  late final OriginValidator _validator;
+  late final CircuitBreaker _breaker;
+  late final AutoReauthController _reauth;
+  late final NotificationRouter _notifRouter;
+  late final String _userAgent;
+  late final String _startUrl;
+  late final UnmodifiableListView<UserScript> _userScripts;
+  bool _ready = false;
+
+  SiteCredentials? _savedCredentials;
+  List<({String siteName, SiteCredentials creds})> _otherVaultAccounts =
+      const <({String siteName, SiteCredentials creds})>[];
+  ({String username, String password})? _pendingCapture;
+  bool _awaitingLoginResult = false;
+  bool _showSavePrompt = false;
+  bool _onLoginPage = false;
+  bool _showSuggestionBar = false;
+  bool _manualInputMode = false;
+  bool _hadSessionOnEnter = false;
+  String? _initialUserId;
+  bool _authenticatedInVisit = false;
+  bool _initialSyncTriggeredInVisit = false;
+  bool _exiting = false;
+  bool _hasFirstPaint = false;
+  bool _slowServerWarning = false;
+  Timer? _slowLoadTimer;
+
+  SiteProfile get _site => widget.site;
+
+  String _loginHookScript() => JsScripts.loginInteractionHook(
+        usernameSelector: _site.usernameSelector,
+        passwordSelector: _site.passwordSelector,
+        submitSelector: _site.submitSelector,
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _cookieSync = ref.read(cookieSyncManagerProvider);
+    _validator = OriginValidator.fromProfile(_site);
+    _breaker = widget.breaker ?? BrowserScreen._sharedBreaker;
+    _userAgent = UserAgentHelper.ensureValid(_site.userAgent);
+    final candidate = widget.initialUrl?.trim();
+    _startUrl = (candidate != null &&
+            candidate.isNotEmpty &&
+            _validator.isAllowed(candidate))
+        ? candidate
+        : _site.baseUrl;
+    _notifRouter = NotificationRouter(
+      notificationLogs: ref.read(notificationLogRepositoryProvider),
+      rules: ref.read(notificationRuleRepositoryProvider),
+      dispatcher: LocalNotificationService.instance,
+      sessionLogs: ref.read(sessionLogRepositoryProvider),
+    );
+    _reauth = AutoReauthController(
+      site: _site,
+      sites: ref.read(siteRepositoryProvider),
+      cookieSync: _cookieSync,
+      circuitBreaker: _breaker,
+      logs: ref.read(sessionLogRepositoryProvider),
+      onManualActionRequired: _onManualActionRequired,
+    );
+    _userScripts = UnmodifiableListView<UserScript>(
+      <String>[
+        ...JsScripts.documentStartScripts(),
+        _loginHookScript(),
+      ].map(
+        (source) => UserScript(
+          source: source,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        ),
+      ),
+    );
+    unawaited(_prepare());
+  }
+
+  /// Suntik cookie brankas yang lebih baru dan muat info akun tersimpan.
+  Future<void> _prepare() async {
+    var manualLogout = false;
+    try {
+      final meta = await ref.read(siteRepositoryProvider).readSessionMeta(_site.id);
+      _hadSessionOnEnter =
+          (meta?['sesskey']?.toString().isNotEmpty ?? false);
+      _initialUserId = meta?['userid']?.toString().trim();
+      manualLogout = meta?['manualLogout'] == true;
+    } catch (_) {}
+    if (widget.manualLoginMode || manualLogout) {
+      _manualInputMode = true;
+    }
+    if (widget.webContentBuilder == null) {
+      if (widget.manualLoginMode || manualLogout) {
+        try {
+          await CookieManager.instance().deleteCookies(
+            url: WebUri(_site.baseUrl),
+          );
+        } catch (_) {}
+      } else {
+        await _cookieSync.restoreToWebView(_site);
+      }
+    }
+    await _refreshSavedCredentials();
+    if (mounted) setState(() => _ready = true);
+  }
+
+  static const Set<String> _blockedTrackerHosts = <String>{
+    'google-analytics.com',
+    'www.google-analytics.com',
+    'ssl.google-analytics.com',
+    'googletagmanager.com',
+    'www.googletagmanager.com',
+    'doubleclick.net',
+    'stats.g.doubleclick.net',
+    'googlesyndication.com',
+    'connect.facebook.net',
+  };
+
+  Future<void> _refreshSavedCredentials() async {
+    final repo = ref.read(siteRepositoryProvider);
+    try {
+      final book = await repo.readCredentialsBook(_site.id);
+      final current = book.selectedDefault ?? await repo.readCredentials(_site.id);
+      final others = <({String siteName, SiteCredentials creds})>[];
+      for (final item in book.items) {
+        if (current != null && item.username == current.username) continue;
+        others.add((siteName: _site.name, creds: item));
+      }
+      if (!mounted) return;
+      setState(() {
+        _savedCredentials = (current != null &&
+                current.username.isNotEmpty &&
+                current.password.isNotEmpty)
+            ? current
+            : null;
+        _otherVaultAccounts = others;
+      });
+    } catch (_) {
+      // Kredensial tidak terbaca; tetap izinkan login manual.
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      unawaited(_controller?.pause() ?? Future<void>.value());
+      if (!_onLoginPage) {
+        unawaited(_cookieSync.syncFromWebView(_site));
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(_controller?.resume() ?? Future<void>.value());
+      unawaited(_restoreFreshVaultCookiesOnResume());
+    }
+  }
+
+  Future<void> _restoreFreshVaultCookiesOnResume() async {
+    ref.read(secureVaultProvider).invalidateSiteCache(_site.id);
+    final res = await _cookieSync.restoreToWebView(_site);
+    if (!mounted) return;
+    if (res == CookieSyncResult.restoredToWebView && _onLoginPage) {
+      final target = _site.keepAliveUrl.isNotEmpty
+          ? _site.keepAliveUrl
+          : _site.baseUrl;
+      await _controller?.loadUrl(urlRequest: URLRequest(url: WebUri(target)));
+    }
+  }
+
+  void _startSlowLoadWatch() {
+    _slowLoadTimer?.cancel();
+    if (_hasFirstPaint) return;
+    if (_slowServerWarning && mounted) {
+      setState(() => _slowServerWarning = false);
+    }
+    _slowLoadTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted && !_hasFirstPaint) {
+        setState(() => _slowServerWarning = true);
+      }
+    });
+  }
+
+  void _markFirstPaint() {
+    _slowLoadTimer?.cancel();
+    if (!_hasFirstPaint || _slowServerWarning) {
+      if (mounted) {
+        setState(() {
+          _hasFirstPaint = true;
+          _slowServerWarning = false;
+        });
+      }
+    }
+  }
+
+  String _friendlyLoadError(String raw) {
+    final upper = raw.toUpperCase();
+    if (upper.contains('TIMED_OUT') || upper.contains('TIMEOUT')) {
+      return 'Server SPADA UPNYK tidak merespons (timeout). Server kampus mungkin sedang sibuk atau maintenance.';
+    }
+    if (upper.contains('INTERNET_DISCONNECTED') ||
+        upper.contains('NAME_NOT_RESOLVED') ||
+        upper.contains('ADDRESS_UNREACHABLE')) {
+      return 'Tidak dapat menjangkau server SPADA. Periksa koneksi internet Anda lalu coba lagi.';
+    }
+    if (upper.contains('CONNECTION_REFUSED') ||
+        upper.contains('CONNECTION_RESET') ||
+        upper.contains('CONNECTION_CLOSED')) {
+      return 'Koneksi ke server SPADA terputus. Coba muat ulang beberapa saat lagi.';
+    }
+    return 'Gagal memuat halaman: $raw';
+  }
+
+  void _retryLoad() {
+    _slowLoadTimer?.cancel();
+    ref.read(browserSessionProvider(_site.id).notifier).clearError();
+    if (mounted) {
+      setState(() {
+        _slowServerWarning = false;
+      });
+    }
+    _startSlowLoadWatch();
+    final c = _controller;
+    if (c == null) return;
+    if (!_hasFirstPaint) {
+      unawaited(c.loadUrl(urlRequest: URLRequest(url: WebUri(_startUrl))));
+    } else {
+      unawaited(c.reload());
+    }
+  }
+
+  @override
+  void dispose() {
+    _slowLoadTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _reauth.dispose();
+    // Simpan cookie terakhir hanya jika bukan di halaman login agar cookie valid
+    // dari background isolate tidak tertimpa cookie tamu.
+    if (!_onLoginPage && !_exiting && widget.webContentBuilder == null) {
+      unawaited(_cookieSync.syncFromWebView(_site));
+    }
+    super.dispose();
+  }
+
+  void _onManualActionRequired(String siteId, String reason) {
+    unawaited(LocalNotificationService.instance.showManualActionRequired(
+      siteId: _site.id,
+      siteName: _site.name,
+      reason: reason,
+      targetUrl: _site.baseUrl,
+    ));
+    if (!mounted) return;
+    ref
+        .read(browserSessionProvider(_site.id).notifier)
+        .failed('Login manual diperlukan ($reason).');
+    unawaited(ref.read(siteListProvider.notifier).refresh());
+  }
+
+  Future<void> _handleWebNotification(List<dynamic> args) async {
+    if (_site.notificationMode == NotificationMode.disabled) return;
+    if (args.isEmpty || args.first is! Map) return;
+    final map = (args.first as Map).cast<String, Object?>();
+    if (!_validator.isAllowed(map['origin'] as String?)) return;
+
+    final tag = map['tag']?.toString();
+    final source = tag == 'dom_observer'
+        ? NotificationSource.dom
+        : NotificationSource.jsApi;
+    final rawTarget = map['targetUrl']?.toString();
+    final targetUrl = (rawTarget != null && _validator.isAllowed(rawTarget))
+        ? rawTarget
+        : _site.baseUrl;
+
+    final payload = WebNotificationPayload(
+      siteId: _site.id,
+      source: source,
+      externalId: map['externalId']?.toString(),
+      title: (map['title']?.toString() ?? '').trim(),
+      body: (map['body']?.toString() ?? '').trim(),
+      targetUrl: targetUrl,
+      tag: tag,
+      receivedAt: (map['timestamp'] as num?)?.toInt() ??
+          DateTime.now().millisecondsSinceEpoch,
+    );
+    await _notifRouter.route(payload, siteName: _site.name);
+  }
+
+  Future<void> _handleAuthExpired(List<dynamic> args) async {
+    if (args.isEmpty || args.first is! Map) return;
+    final map = (args.first as Map).cast<String, Object?>();
+    if (!_validator.isAllowed(map['origin'] as String?)) return;
+    final c = _controller;
+    if (!mounted || c == null || _reauth.isRunning) return;
+    if (_breaker.stateOf(_site.id) == CircuitState.open) {
+      _onManualActionRequired(_site.id, 'circuit_open');
+      return;
+    }
+    final outcome = await _reauth.onAuthExpired(c);
+    if (!mounted) return;
+    if (outcome == ReauthOutcome.success) {
+      ref.read(browserSessionProvider(_site.id).notifier).clearError();
+    }
+    unawaited(ref.read(siteListProvider.notifier).refresh());
+  }
+
+  void _handleLoginSubmitted(List<dynamic> args) {
+    if (_reauth.isRunning) return;
+    if (args.isEmpty || args.first is! Map) return;
+    final map = (args.first as Map).cast<String, Object?>();
+    if (!_validator.isAllowed(map['origin'] as String?)) return;
+    final username = (map['username']?.toString() ?? '').trim();
+    final password = map['password']?.toString() ?? '';
+    if (username.isEmpty || password.isEmpty) return;
+
+    final existing = _savedCredentials;
+    if (existing != null &&
+        existing.username == username &&
+        existing.password == password) {
+      return;
+    }
+    _pendingCapture = (username: username, password: password);
+    _awaitingLoginResult = true;
+  }
+
+  void _handleLoginFieldFocused(List<dynamic> args) {
+    if (_reauth.isRunning) return;
+    if (args.isEmpty || args.first is! Map) return;
+    final map = (args.first as Map).cast<String, Object?>();
+    if (!_validator.isAllowed(map['origin'] as String?)) return;
+    if (!mounted) return;
+    setState(() {
+      _onLoginPage = true;
+      _showSuggestionBar = true;
+    });
+  }
+
+  Future<void> _fillFromVault(
+    SiteCredentials creds, {
+    required bool submit,
+    bool captureIfDifferent = false,
+  }) async {
+    final c = _controller;
+    if (c == null) return;
+    final totp = (_site.totpSelector != null && _site.totpSelector!.isNotEmpty)
+        ? TotpHelper.generateCode(creds.totpSecret)
+        : null;
+    await c.evaluateJavascript(
+      source: JsScripts.autoFill(
+        usernameSelector: _site.usernameSelector,
+        passwordSelector: _site.passwordSelector,
+        username: creds.username,
+        password: creds.password,
+        totpSelector: _site.totpSelector,
+        totpCode: totp,
+      ),
+    );
+    if (!submit) return;
+
+    if (captureIfDifferent) {
+      _pendingCapture = (username: creds.username, password: creds.password);
+      _awaitingLoginResult = true;
+    }
+    _manualInputMode = false;
+    _breaker.reset(_site.id);
+    unawaited(WatchdogService.resetCircuitBreaker(_site.id));
+    await c.evaluateJavascript(
+      source: JsScripts.submitLogin(
+        submitSelector: _site.submitSelector,
+        passwordSelector: _site.passwordSelector,
+      ),
+    );
+  }
+
+  Future<void> _pickAccountFromVault() async {
+    if (_otherVaultAccounts.isEmpty || !mounted) return;
+    final chosen = await showModalBottomSheet<SiteCredentials>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(
+              title: Text('Pilih akun tersimpan dari brankas'),
+              subtitle: Text('Password tidak ditampilkan demi keamanan.'),
+            ),
+            const Divider(height: 1),
+            for (final entry in _otherVaultAccounts)
+              ListTile(
+                leading: const AppSvgIcon(AppIcons.key, size: 20),
+                title: Text(entry.creds.username),
+                subtitle: Text('Dari: ${entry.siteName}'),
+                onTap: () => Navigator.pop(ctx, entry.creds),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await _fillFromVault(chosen, submit: false, captureIfDifferent: true);
+    setState(() {
+      _pendingCapture = (username: chosen.username, password: chosen.password);
+      _awaitingLoginResult = true;
+    });
+  }
+
+  Future<void> _savePendingCredentials({
+    String? displayName,
+    bool silent = false,
+  }) async {
+    final pending = _pendingCapture;
+    if (pending == null) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final repo = ref.read(siteRepositoryProvider);
+    final pendingUser = pending.username.trim();
+    final sameAsCurrent = _savedCredentials?.username.trim() == pendingUser;
+    final creds = SiteCredentials(
+      username: pendingUser,
+      password: pending.password,
+      displayName: (displayName != null && displayName.trim().isNotEmpty)
+          ? displayName.trim()
+          : (sameAsCurrent ? _savedCredentials?.displayName : null),
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await repo.upsertCredentialAccount(_site.id, creds, makeDefault: true);
+    _breaker.reset(_site.id);
+    unawaited(WatchdogService.resetCircuitBreaker(_site.id));
+    final meta = await repo.readSessionMeta(_site.id) ?? <String, dynamic>{};
+    final prevUser = meta['username']?.toString().trim();
+    final switchedAccount =
+        (prevUser != null && prevUser.isNotEmpty && prevUser != pendingUser) ||
+            meta['manualLogout'] == true;
+    if (switchedAccount) {
+      // Bersihkan seluruh data akademik, notifikasi, avatar, dan metadata akun
+      // lama tanpa menghapus cookie WebView sesi baru yang baru saja login.
+      await AccountSessionCleaner.clearAccountData(
+        site: _site,
+        sites: repo,
+        academic: ref.read(academicRepositoryProvider),
+        notificationLogs: ref.read(notificationLogRepositoryProvider),
+        sessionLogs: ref.read(sessionLogRepositoryProvider),
+        vault: ref.read(secureVaultProvider),
+        clearCookies: false,
+        clearWebViewCookies: false,
+        nextUsername: creds.username,
+      );
+      invalidateSpadaAcademicProviders(ref, _site.id);
+    }
+    final refreshedMeta =
+        await repo.readSessionMeta(_site.id) ?? <String, dynamic>{};
+    final nextMeta = <String, dynamic>{...refreshedMeta};
+    nextMeta['username'] = creds.username;
+    if (creds.displayName != null && creds.displayName!.isNotEmpty) {
+      nextMeta['displayName'] = creds.displayName;
+    }
+    nextMeta['manualLogout'] = false;
+    nextMeta['reauthAttempts'] = <int>[];
+    await repo.saveSessionMeta(_site.id, nextMeta);
+    await repo.updateAuthStatus(_site.id, AuthStatus.active);
+    await ref.read(siteListProvider.notifier).refresh();
+    ref.invalidate(spadaAccountProvider);
+    await ref.read(serviceStatusProvider.notifier).reloadSitesIfRunning();
+    if (!mounted) return;
+    setState(() {
+      _savedCredentials = creds;
+      _pendingCapture = null;
+      _showSavePrompt = false;
+    });
+    if (!silent && messenger != null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Kredensial untuk "${_site.name}" disimpan otomatis.'),
+        ),
+      );
+    }
+    unawaited(_maybeSyncAfterLogin());
+  }
+
+  Future<void> _onPageLoaded(InAppWebViewController c, WebUri? url) async {
+    final urlStr = url?.toString();
+    ref.read(browserSessionProvider(_site.id).notifier).loadFinished(urlStr);
+    if (ref.read(browserSessionProvider(_site.id)).errorMessage != null) {
+      _slowLoadTimer?.cancel();
+      return;
+    }
+    if (urlStr != null && urlStr != 'about:blank') {
+      _markFirstPaint();
+    }
+    if (urlStr == null || !_validator.isAllowed(urlStr)) return;
+
+    // Pastikan skrip anti-idle, hook 401, override Notification, dan hook login
+    // terpasang meski fitur DOCUMENT_START_SCRIPT tidak didukung perangkat.
+    for (final s in JsScripts.documentStartScripts()) {
+      await c.evaluateJavascript(source: s);
+    }
+    await c.evaluateJavascript(source: _loginHookScript());
+    if (_site.notificationMode == NotificationMode.domObserver) {
+      final sel = _site.notificationDomSelector?.trim();
+      if (sel != null && sel.isNotEmpty) {
+        await c.evaluateJavascript(source: JsScripts.domObserver(selector: sel));
+      }
+    }
+
+    if (_reauth.isRunning) return;
+
+    if (await _reauth.isLoginPage(c)) {
+      if (_awaitingLoginResult) {
+        _pendingCapture = null;
+        _awaitingLoginResult = false;
+      }
+      if (mounted) {
+        setState(() {
+          _onLoginPage = true;
+          _showSuggestionBar = true;
+          _showSavePrompt = false;
+        });
+      }
+
+      if (_savedCredentials == null || _manualInputMode) {
+        return;
+      }
+      if (_breaker.stateOf(_site.id) == CircuitState.open) {
+        _onManualActionRequired(_site.id, 'circuit_open');
+        return;
+      }
+      final outcome = await _reauth.reauthenticate(c);
+      if (mounted) {
+        if (outcome == ReauthOutcome.success) {
+          ref.read(browserSessionProvider(_site.id).notifier).clearError();
+        } else {
+          // Hentikan auto-submit berulang saat login gagal agar pengguna bebas
+          // mengetik ulang kredensial atau berpindah akun di WebView.
+          setState(() => _manualInputMode = true);
+        }
+        unawaited(ref.read(siteListProvider.notifier).refresh());
+      }
+      return;
+    }
+
+    // Halaman terautentikasi terbuka: simpan otomatis kredensial login manual
+    // serta pastikan Default & isolasi data akun selalu mutakhir.
+    if (mounted) {
+      final capturedReady = _awaitingLoginResult && _pendingCapture != null;
+      _awaitingLoginResult = false;
+      setState(() {
+        _onLoginPage = false;
+        _showSuggestionBar = false;
+        _manualInputMode = false;
+        _showSavePrompt = false;
+      });
+      if (capturedReady) {
+        await _savePendingCredentials(silent: true);
+      }
+    }
+
+    await _sync();
+    if (SpadaParser.isMoodleSite(_site)) {
+      await _captureMoodleSessionMeta(c);
+    }
+    if (_breaker.stateOf(_site.id) == CircuitState.open ||
+        _breaker.attemptsInWindow(_site.id) > 0 ||
+        _site.authStatus != AuthStatus.active) {
+      _breaker.reset(_site.id);
+      unawaited(WatchdogService.resetCircuitBreaker(_site.id));
+      await ref
+          .read(siteRepositoryProvider)
+          .updateAuthStatus(_site.id, AuthStatus.active);
+      if (mounted) {
+        ref.read(browserSessionProvider(_site.id).notifier).clearError();
+        unawaited(ref.read(siteListProvider.notifier).refresh());
+      }
+    }
+    try {
+      final repo = ref.read(siteRepositoryProvider);
+      final meta = await repo.readSessionMeta(_site.id) ?? <String, dynamic>{};
+      await repo.saveSessionMeta(_site.id, <String, dynamic>{
+        ...meta,
+        'reauthAttempts': <int>[],
+        'lastKeepAliveAt': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _captureMoodleSessionMeta(InAppWebViewController c) async {
+    try {
+      final raw = await c.evaluateJavascript(
+        source:
+            "(function(){ var s = (window.M && window.M.cfg && window.M.cfg.sesskey) || null; var el = document.getElementById('nav-notification-popover-container'); var u = el ? el.getAttribute('data-userid') : null; var nEl = document.querySelector('.usertext, .usermenu .userbutton, [data-userid] .usertext'); var n = nEl ? nEl.textContent.trim() : null; var pic = document.querySelector('img.userpicture, .usermenu img, [data-userid] img'); var pSrc = (pic && !pic.classList.contains('defaultuserpic')) ? (pic.currentSrc || pic.src || null) : null; return {sesskey: s, userid: u, displayName: n, avatarUrl: pSrc}; })()",
+      );
+      if (raw is Map) {
+        final sesskey = raw['sesskey']?.toString();
+        final userid = raw['userid']?.toString();
+        final displayName = raw['displayName']?.toString().trim();
+        final avatarUrl = SpadaAvatarHelper.normalizeHighResAvatarUrl(
+          raw['avatarUrl']?.toString(),
+          baseUrl: _site.baseUrl,
+        );
+        if (sesskey != null && sesskey.isNotEmpty) {
+          _authenticatedInVisit = true;
+          if (userid != null &&
+              userid.isNotEmpty &&
+              _initialUserId != null &&
+              _initialUserId!.isNotEmpty &&
+              userid != _initialUserId) {
+            _hadSessionOnEnter = false;
+          }
+          final repo = ref.read(siteRepositoryProvider);
+          final existing = await repo.readSessionMeta(_site.id);
+          await repo.saveSessionMeta(_site.id, <String, dynamic>{
+            if (existing != null) ...existing,
+            'sesskey': sesskey,
+            if (userid != null && userid.isNotEmpty) 'userid': userid,
+            if (displayName != null && displayName.isNotEmpty)
+              'displayName': displayName,
+            if (avatarUrl != null && avatarUrl.isNotEmpty)
+              'avatarUrl': avatarUrl,
+            'avatarChecked': true,
+            'manualLogout': false,
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          });
+          final sessionOwner = existing?['username']?.toString().trim();
+          final targetAttachUser =
+              (sessionOwner != null && sessionOwner.isNotEmpty)
+                  ? sessionOwner
+                  : _savedCredentials?.username.trim();
+          if (displayName != null &&
+              displayName.isNotEmpty &&
+              targetAttachUser != null &&
+              targetAttachUser.isNotEmpty) {
+            await repo.attachDisplayNameToCredential(
+              _site.id,
+              targetAttachUser,
+              displayName,
+            );
+          }
+          if (avatarUrl != null && avatarUrl.isNotEmpty) {
+            unawaited(
+              SpadaAvatarHelper.syncAvatarToLocalCache(
+                site: _site,
+                sites: repo,
+                avatarUrl: avatarUrl,
+              ).then((cachedPath) {
+                if (cachedPath != null && mounted) {
+                  ref.invalidate(spadaAccountProvider);
+                }
+              }),
+            );
+          }
+          if (!mounted) return;
+          ref.invalidate(spadaAccountProvider);
+          final triggeredPopup = await _maybeSyncAfterLogin();
+          if (!triggeredPopup) {
+            unawaited(WatchdogService.syncAcademic(_site.id));
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<CookieSyncResult> _sync() async {
+    final notifier = ref.read(browserSessionProvider(_site.id).notifier);
+    notifier.syncStarted();
+    final result = await _cookieSync.syncFromWebView(
+      _site,
+      controller: _controller,
+    );
+    if (mounted) notifier.syncFinished(result);
+    return result;
+  }
+
+  Future<void> _forceSync() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await _sync();
+    if (!mounted) return;
+    final text = switch (result) {
+      CookieSyncResult.savedToVault => 'Cookie tersinkron ke brankas.',
+      CookieSyncResult.nothingToSync => 'Belum ada cookie untuk disinkronkan.',
+      CookieSyncResult.failed => 'Sinkronisasi cookie gagal.',
+      _ => 'Cookie sudah terbaru.',
+    };
+    messenger.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<bool> _maybeSyncAfterLogin() async {
+    if (!mounted ||
+        !_authenticatedInVisit ||
+        _initialSyncTriggeredInVisit ||
+        _showSavePrompt ||
+        _exiting) {
+      return false;
+    }
+    var hasCourses = false;
+    try {
+      final courses = await ref
+          .read(academicRepositoryProvider)
+          .getCoursesBySite(_site.id, currentSemesterOnly: false);
+      hasCourses = courses.isNotEmpty;
+    } catch (_) {}
+
+    if (_hadSessionOnEnter && !widget.manualLoginMode && hasCourses) {
+      return false;
+    }
+    if (!mounted || _exiting) return false;
+
+    _initialSyncTriggeredInVisit = true;
+    await runSpadaSyncWithDialog(
+      context: context,
+      ref: ref,
+      site: _site,
+      forceFullScan: true,
+      triggerReason:
+          'Akun SPADA berhasil terhubung. Mengambil mata kuliah, tugas, dan presensi.',
+      onExitToApp: _exitToApp,
+    );
+    return true;
+  }
+
+  Future<void> _exitToApp() async {
+    if (_exiting) return;
+    _exiting = true;
+    if (!_onLoginPage &&
+        _controller != null &&
+        widget.webContentBuilder == null) {
+      try {
+        await _cookieSync
+            .syncFromWebView(_site, controller: _controller)
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+    if (mounted) {
+      Navigator.of(context).pop(_authenticatedInVisit);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ref.watch(browserSessionProvider(_site.id));
+    final host = Uri.tryParse(session.currentUrl ?? _site.baseUrl)?.host ?? '';
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_exitToApp());
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.bgCanvas,
+        appBar: AppBar(
+          backgroundColor: AppColors.surfaceCard,
+          leading: IconButton(
+            tooltip: 'Kembali ke aplikasi',
+            icon: const AppSvgIcon(AppIcons.back, size: 22),
+            onPressed: _exitToApp,
+          ),
+          titleSpacing: 0,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _site.name,
+                style: AppTextStyles.cardTitle.copyWith(fontSize: 15.5),
+              ),
+              Text(host, style: AppTextStyles.caption),
+            ],
+          ),
+          actions: [
+            if (SpadaParser.isMoodleSite(_site))
+              IconButton(
+                tooltip: 'Matkul & Deadline',
+                icon: const AppSvgIcon(AppIcons.book, size: 20),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => CoursesScreen(site: _site),
+                  ),
+                ),
+              ),
+            IconButton(
+              tooltip: 'Muat ulang',
+              icon: const AppSvgIcon(AppIcons.sync, size: 20),
+              onPressed: _retryLoad,
+            ),
+            session.isSyncingCookies
+                ? const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : IconButton(
+                    tooltip: 'Sinkronkan cookie sekarang',
+                    icon: const AppSvgIcon(
+                      AppIcons.shield,
+                      size: 20,
+                      color: AppColors.accentBlue,
+                    ),
+                    onPressed: _forceSync,
+                  ),
+          ],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(3),
+            child: session.isLoading
+                ? LinearProgressIndicator(
+                    value: session.progress > 0 ? session.progress : null,
+                    minHeight: 3,
+                    color: AppColors.accentBlue,
+                    backgroundColor: AppColors.trackEmpty,
+                  )
+                : const SizedBox(height: 3),
+          ),
+        ),
+        body: !_ready
+            ? const Center(child: CircularProgressIndicator())
+            : Stack(
+                children: [
+                  Column(
+                    children: [
+                      if (session.errorMessage != null &&
+                          (_hasFirstPaint || widget.webContentBuilder != null))
+                        MaterialBanner(
+                          content: Text(session.errorMessage!),
+                          actions: [
+                            if (_breaker.stateOf(_site.id) == CircuitState.open)
+                              TextButton(
+                                onPressed: () {
+                                  _breaker.reset(_site.id);
+                                  unawaited(
+                                    WatchdogService.resetCircuitBreaker(_site.id),
+                                  );
+                                  _retryLoad();
+                                },
+                                child: const Text('Reset auto-login'),
+                              ),
+                            TextButton(
+                              onPressed: _retryLoad,
+                              child: const Text('Coba lagi'),
+                            ),
+                          ],
+                        ),
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            widget.webContentBuilder != null
+                                ? widget.webContentBuilder!(context)
+                                : InAppWebView(
+                              initialUrlRequest:
+                                  URLRequest(url: WebUri(_startUrl)),
+                              initialUserScripts: _userScripts,
+                              initialSettings: InAppWebViewSettings(
+                                userAgent: _userAgent,
+                                javaScriptEnabled: true,
+                                domStorageEnabled: true,
+                                databaseEnabled: true,
+                                cacheEnabled: true,
+                                cacheMode: CacheMode.LOAD_DEFAULT,
+                                thirdPartyCookiesEnabled: true,
+                                mixedContentMode:
+                                    MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
+                                supportZoom: false,
+                              ),
+                              shouldInterceptRequest: (c, request) async {
+                                final host = request.url.host.toLowerCase();
+                                if (_blockedTrackerHosts.contains(host)) {
+                                  return WebResourceResponse(
+                                    contentType: 'text/plain',
+                                    contentEncoding: 'utf-8',
+                                    statusCode: 200,
+                                    reasonPhrase: 'Blocked',
+                                    data: Uint8List(0),
+                                  );
+                                }
+                                return null;
+                              },
+                              onWebViewCreated: (c) {
+                                _controller = c;
+                                _startSlowLoadWatch();
+                                c.addJavaScriptHandler(
+                                  handlerName: JsScripts.authExpiredHandler,
+                                  callback: _handleAuthExpired,
+                                );
+                                c.addJavaScriptHandler(
+                                  handlerName: JsScripts.webNotificationHandler,
+                                  callback: _handleWebNotification,
+                                );
+                                c.addJavaScriptHandler(
+                                  handlerName: JsScripts.loginCaptureHandler,
+                                  callback: _handleLoginSubmitted,
+                                );
+                                c.addJavaScriptHandler(
+                                  handlerName: JsScripts.loginFocusHandler,
+                                  callback: _handleLoginFieldFocused,
+                                );
+                              },
+                              onLoadStart: (c, url) {
+                                _startSlowLoadWatch();
+                                ref
+                                    .read(browserSessionProvider(_site.id)
+                                        .notifier)
+                                    .loadStarted(url?.toString());
+                              },
+                              onPageCommitVisible: (c, url) {
+                                final u = url?.toString();
+                                if (u != null &&
+                                    u != 'about:blank' &&
+                                    ref
+                                            .read(
+                                                browserSessionProvider(_site.id))
+                                            .errorMessage ==
+                                        null) {
+                                  _markFirstPaint();
+                                }
+                              },
+                              onProgressChanged: (c, p) {
+                                ref
+                                    .read(browserSessionProvider(_site.id)
+                                        .notifier)
+                                    .progressChanged(p);
+                              },
+                              onLoadStop: _onPageLoaded,
+                              onReceivedError: (c, request, error) {
+                                if (request.isForMainFrame ?? false) {
+                                  _slowLoadTimer?.cancel();
+                                  ref
+                                      .read(browserSessionProvider(_site.id)
+                                          .notifier)
+                                      .failed(
+                                        _friendlyLoadError(error.description),
+                                      );
+                                }
+                              },
+                              onReceivedHttpError: (c, request, response) {
+                                final code = response.statusCode ?? 0;
+                                if ((request.isForMainFrame ?? false) &&
+                                    code >= 400) {
+                                  _slowLoadTimer?.cancel();
+                                  ref
+                                      .read(browserSessionProvider(_site.id)
+                                          .notifier)
+                                      .failed(
+                                        code >= 500
+                                            ? 'Server SPADA sedang gangguan (HTTP $code). Coba lagi beberapa saat.'
+                                            : 'Server membalas HTTP $code.',
+                                      );
+                                }
+                              },
+                              onReceivedServerTrustAuthRequest: (c, challenge) =>
+                                  TlsTrustHelper.handleServerTrustAuthRequest(
+                                validator: _validator,
+                                challenge: challenge,
+                                onRejected: (host, code) {
+                                  if (!mounted) return;
+                                  _slowLoadTimer?.cancel();
+                                  ref
+                                      .read(browserSessionProvider(_site.id)
+                                          .notifier)
+                                      .failed(
+                                        'Sertifikat TLS $host tidak valid '
+                                        '(${code?.toValue() ?? 'untrusted'}).',
+                                      );
+                                },
+                              ),
+                            ),
+                            if (widget.webContentBuilder == null &&
+                                !_hasFirstPaint)
+                              _BrowserInitialCover(
+                                errorMessage: session.errorMessage,
+                                slowServerWarning: _slowServerWarning,
+                                onRetry: _retryLoad,
+                                onExit: _exitToApp,
+                              ),
+                          ],
+                        ),
+                      ),
+                      CredentialSuggestionBar(
+                        siteName: _site.name,
+                        showSavePrompt: _showSavePrompt,
+                        pendingUsername: _pendingCapture?.username,
+                        isUpdatingExisting: _savedCredentials != null,
+                        showSuggestion: _onLoginPage && _showSuggestionBar,
+                        savedUsername: _savedCredentials?.username,
+                        hasOtherAccounts: _otherVaultAccounts.isNotEmpty,
+                        onSave: _savePendingCredentials,
+                          onDismissSave: () {
+                          setState(() {
+                            _showSavePrompt = false;
+                            _pendingCapture = null;
+                          });
+                          unawaited(_maybeSyncAfterLogin());
+                        },
+                        onFillOnly: _savedCredentials == null
+                            ? null
+                            : () {
+                                _manualInputMode = true;
+                                unawaited(
+                                  _fillFromVault(_savedCredentials!, submit: false),
+                                );
+                              },
+                        onFillAndSubmit: _savedCredentials == null
+                            ? null
+                            : () => unawaited(
+                                  _fillFromVault(_savedCredentials!, submit: true),
+                                ),
+                        onPickFromVault: _pickAccountFromVault,
+                        onDismissSuggestion: () => setState(() {
+                          _showSuggestionBar = false;
+                          _manualInputMode = true;
+                        }),
+                      ),
+                    ],
+                  ),
+                  ReauthOverlay(progress: _reauth.progress),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// Penutup halus di atas SurfaceView WebView sebelum halaman pertama berhasil
+/// dirender, mencegah tampilan blank hitam saat server SPADA lambat atau timeout.
+class _BrowserInitialCover extends StatelessWidget {
+  const _BrowserInitialCover({
+    required this.errorMessage,
+    required this.slowServerWarning,
+    required this.onRetry,
+    required this.onExit,
+  });
+
+  final String? errorMessage;
+  final bool slowServerWarning;
+  final VoidCallback onRetry;
+  final VoidCallback onExit;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasError = errorMessage != null && errorMessage!.isNotEmpty;
+
+    return ColoredBox(
+      color: AppColors.bgCanvas,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 340),
+            child: SoftCard(
+              elevated: true,
+              radius: AppRadii.cardRound,
+              padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hasError) ...[
+                    Container(
+                      width: 60,
+                      height: 60,
+                      decoration: const BoxDecoration(
+                        color: AppColors.warningBg,
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: const AppSvgIcon(
+                        AppIcons.warning,
+                        size: 28,
+                        color: AppColors.warningFg,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Gagal Terhubung ke SPADA',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.sectionHeading,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      errorMessage!,
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.bodyMedium,
+                    ),
+                  ] else ...[
+                    const SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: AppColors.accentBlue,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      slowServerWarning
+                          ? 'Server SPADA Belum Merespons'
+                          : 'Menghubungkan ke SPADA...',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.cardTitle.copyWith(fontSize: 16),
+                    ),
+                    if (slowServerWarning) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Server kampus sedang lambat atau maintenance. Anda dapat memuat ulang atau kembali dulu.',
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.caption,
+                      ),
+                    ],
+                  ],
+                  if (hasError || slowServerWarning) ...[
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: PrimaryGradientButton(
+                        label: 'Coba Lagi',
+                        icon: AppIcons.sync,
+                        onPressed: onRetry,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: onExit,
+                        child: const Text('Kembali ke Aplikasi'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+

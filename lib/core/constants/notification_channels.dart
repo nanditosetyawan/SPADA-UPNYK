@@ -1,0 +1,94 @@
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import '../utils/hash_utils.dart';
+
+/// Definisi kanal notifikasi sistem dan aset audio bawaan maupun kustom.
+abstract final class NotificationChannels {
+  /// Kanal untuk notifikasi permanen Foreground Service.
+  static const String serviceChannelId = 'wv_service';
+  static const String serviceChannelName = 'Layanan Latar Belakang';
+  static const String serviceChannelDescription =
+      'Menjaga sesi situs tetap aktif di latar belakang.';
+  static const int serviceNotificationId = 888;
+
+  /// Kanal untuk notifikasi progres sinkronisasi SPADA yang aktif & tidak
+  /// dapat digeser hilang selama pengambilan data masih berlangsung.
+  static const String syncProgressChannelId = 'wv_sync_progress';
+  static const String syncProgressChannelName = 'Progres Sinkronisasi SPADA';
+  static const String syncProgressChannelDescription =
+      'Menampilkan progres pengambilan data SPADA yang sedang berjalan.';
+  static const int syncProgressNotificationId = 889;
+
+  /// Kanal untuk peringatan aksi manual (login ulang dibutuhkan).
+  static const String alertChannelId = 'wv_alert';
+  static const String alertChannelName = 'Peringatan Sesi';
+  static const String alertChannelDescription =
+      'Pemberitahuan ketika login manual dibutuhkan.';
+
+  /// Aset audio bawaan di android/app/src/main/res/raw (tanpa ekstensi).
+  static const String soundDefault = 'notif_default';
+  static const String soundUrgent = 'notif_urgent';
+  static const String soundMessage = 'notif_message';
+
+  static const List<String> builtInSounds = <String>[
+    soundDefault,
+    soundUrgent,
+    soundMessage,
+  ];
+
+  /// Kanal dasar bawaan untuk aturan notifikasi.
+  static const String baseDefault = 'wv_default';
+  static const String baseUrgent = 'wv_urgent';
+  static const String baseMessage = 'wv_message';
+
+  /// ID kanal aktif: channel_base_id + '_v' + versi.
+  static String versionedChannelId(String baseId, int version) =>
+      '${baseId}_v$version';
+
+  /// Menandakan apakah nilai suara berasal dari URI kustom perangkat (`content://...`).
+  static bool isCustomUri(String sound) => sound.contains('://');
+
+  static bool isValidSoundValue(String sound) =>
+      isBuiltInSound(sound) || isCustomUri(sound);
+
+  static AndroidNotificationSound androidSoundFromString(String sound) {
+    if (isCustomUri(sound)) {
+      return UriAndroidNotificationSound(sound);
+    }
+    final safe = isBuiltInSound(sound) ? sound : soundDefault;
+    return RawResourceAndroidNotificationSound(safe);
+  }
+
+  /// ID kanal akademik berdasarkan kategori (`task`/`deadline`/`attendance`) dan suara.
+  /// Suara URI kustom mendapat hash 12-karakter unik agar Android tidak memakai cache
+  /// suara kanal lama ketika pengguna mengganti file audio.
+  static String academicChannelId(String kind, String soundValue) {
+    if (isBuiltInSound(soundValue)) {
+      return 'wv_acad_${kind}_$soundValue';
+    }
+    if (isCustomUri(soundValue)) {
+      final hash = HashUtils.sha256Hex(soundValue).substring(0, 12);
+      return 'wv_acad_${kind}_u_$hash';
+    }
+    return 'wv_acad_${kind}_$soundDefault';
+  }
+
+  static String displaySoundLabel(
+    String? sound, {
+    Map<String, String>? customLabels,
+    String defaultBuiltIn = soundDefault,
+  }) {
+    final s = (sound == null || sound.trim().isEmpty) ? defaultBuiltIn : sound.trim();
+    if (customLabels != null && customLabels.containsKey(s)) {
+      return customLabels[s]!;
+    }
+    if (s == soundDefault) return 'Bawaan (Default)';
+    if (s == soundUrgent) return 'Mendesak (Urgent)';
+    if (s == soundMessage) return 'Pesan (Ringan)';
+    if (isCustomUri(s)) return 'Audio Kustom';
+    return s;
+  }
+
+  static bool isBuiltInSound(String resourceName) =>
+      builtInSounds.contains(resourceName);
+}

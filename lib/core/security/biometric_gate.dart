@@ -1,0 +1,70 @@
+import 'package:flutter/services.dart';
+import 'package:local_auth/local_auth.dart';
+
+/// Hasil upaya autentikasi.
+enum BiometricResult { success, failed, unavailable, error }
+
+/// Gerbang autentikasi biometrik dengan fallback PIN/pola/sandi layar OS.
+class BiometricGate {
+  BiometricGate({LocalAuthentication? auth})
+      : _auth = auth ?? LocalAuthentication();
+
+  final LocalAuthentication _auth;
+
+  /// True jika perangkat punya biometrik atau kunci layar yang bisa dipakai.
+  Future<bool> isAvailable() async {
+    try {
+      return await _auth.isDeviceSupported();
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Meminta autentikasi. `biometricOnly: false` mengizinkan fallback ke
+  /// kunci layar perangkat.
+  Future<BiometricResult> authenticate({
+    String reason = 'Verifikasi identitas untuk membuka WebVault',
+  }) async {
+    try {
+      if (!await _auth.isDeviceSupported()) {
+        return BiometricResult.unavailable;
+      }
+      final ok = await _auth.authenticate(
+        localizedReason: reason,
+        biometricOnly: false,
+        persistAcrossBackgrounding: true,
+      );
+      return ok ? BiometricResult.success : BiometricResult.failed;
+    } on PlatformException {
+      return BiometricResult.error;
+    } on LocalAuthException catch (e) {
+      switch (e.code) {
+        case LocalAuthExceptionCode.noBiometricHardware:
+        case LocalAuthExceptionCode.noBiometricsEnrolled:
+        case LocalAuthExceptionCode.noCredentialsSet:
+        case LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable:
+          return BiometricResult.unavailable;
+        case LocalAuthExceptionCode.userCanceled:
+        case LocalAuthExceptionCode.systemCanceled:
+        case LocalAuthExceptionCode.timeout:
+        case LocalAuthExceptionCode.authInProgress:
+        case LocalAuthExceptionCode.userRequestedFallback:
+          return BiometricResult.failed;
+        default:
+          return BiometricResult.error;
+      }
+    } catch (_) {
+      return BiometricResult.error;
+    }
+  }
+
+  Future<void> cancel() async {
+    try {
+      await _auth.stopAuthentication();
+    } on PlatformException {
+      // Diabaikan: tidak ada autentikasi yang berjalan.
+    }
+  }
+}

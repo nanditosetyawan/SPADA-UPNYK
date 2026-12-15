@@ -1,0 +1,827 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_tokens.dart';
+import '../../data/models/power_telemetry.dart';
+import '../../data/models/site_profile.dart';
+import '../../engine/moodle/spada_sync_service.dart';
+import '../../engine/notifications/local_notification_service.dart';
+import '../providers/academic_provider.dart';
+import '../providers/app_providers.dart';
+import '../providers/service_status_provider.dart';
+import '../providers/spada_session_provider.dart';
+import 'app_icon.dart';
+import 'soft_components.dart';
+import 'spada_auth_dialogs.dart';
+
+/// Menginvalidasi seluruh provider akademik & akun SPADA setelah sinkronisasi
+/// selesai dari layar mana pun.
+void invalidateSpadaAcademicProviders(WidgetRef ref, String siteId) {
+  ref.invalidate(
+    courseSummariesProvider((siteId: siteId, currentOnly: true)),
+  );
+  ref.invalidate(
+    courseSummariesProvider((siteId: siteId, currentOnly: false)),
+  );
+  ref.invalidate(siteTasksProvider((siteId: siteId, currentOnly: true)));
+  ref.invalidate(siteTasksProvider((siteId: siteId, currentOnly: false)));
+  ref.invalidate(siteSchedulesProvider(siteId));
+  ref.invalidate(siteAttendanceSessionsProvider(siteId));
+  ref.invalidate(spadaAccountProvider);
+}
+
+/// Pengelola sesi sinkronisasi SPADA yang sedang berjalan secara global agar:
+/// - tombol reload berputar di kanan atas (Home, Presensi, Matkul) selalu sinkron,
+/// - mengetuk tombol reload berputar atau notifikasi progres Android langsung
+///   membuka kembali pop-up progres yang sama tanpa memulai proses ganda.
+abstract final class SpadaSyncSessionManager {
+  static final ValueNotifier<bool> isRunning = ValueNotifier<bool>(false);
+  static _ActiveSpadaSyncHandle? _active;
+
+  static bool get hasActiveSync =>
+      _active != null && !_active!.completed && !_active!.disposed;
+
+  /// Khusus unit/widget test untuk membersihkan state global antar skenario.
+  static void resetForTest() {
+    final cur = _active;
+    _active = null;
+    isRunning.value = false;
+    if (cur != null && !cur.disposed) {
+      cur.completed = true;
+      cur.modalOpen = false;
+      cur.disposeIfReady();
+    }
+  }
+}
+
+class _ActiveSpadaSyncHandle {
+  _ActiveSpadaSyncHandle({
+    required this.siteId,
+    required this.progressNotifier,
+    required this.outcomeNotifier,
+    required this.cancelToken,
+    required this.notifService,
+    required this.silentOnAuthError,
+    this.triggerReason,
+    this.onLoginAction,
+    this.onExitToApp,
+  });
+
+  final String siteId;
+  final ValueNotifier<SpadaSyncProgress> progressNotifier;
+  final ValueNotifier<SpadaSyncOutcome?> outcomeNotifier;
+  final CancelToken cancelToken;
+  final LocalNotificationService notifService;
+  final bool silentOnAuthError;
+  final String? triggerReason;
+  final VoidCallback? onLoginAction;
+  final Future<void> Function()? onExitToApp;
+
+  Future<SpadaSyncOutcome>? future;
+  bool modalOpen = false;
+  bool modalDismissedToBackground = false;
+  bool userCancelled = false;
+  bool abortedSilently = false;
+  bool completed = false;
+  bool disposed = false;
+
+  int? _lastNotifPct;
+  SpadaSyncStage? _lastNotifStage;
+  int _lastNotifCompleted = -1;
+
+  void pushProgressNotification(
+    SpadaSyncProgress p, {
+    bool force = false,
+  }) {
+    if (completed || userCancelled || abortedSilently || disposed) return;
+    final pct = (p.fraction * 100).round().clamp(0, 100);
+    if (!force &&
+        p.stage == _lastNotifStage &&
+        p.completedCourses == _lastNotifCompleted &&
+        _lastNotifPct != null &&
+        (pct - _lastNotifPct!).abs() < 3) {
+      return;
+    }
+    _lastNotifPct = pct;
+    _lastNotifStage = p.stage;
+    _lastNotifCompleted = p.completedCourses;
+    unawaited(
+      notifService.showSyncProgressNotification(
+        siteId: siteId,
+        title: p.message,
+        body: p.detail ?? triggerReason ?? 'Memproses data SPADA',
+        progressPercent: pct,
+      ),
+    );
+  }
+
+  Future<void> clearNotification() async {
+    await notifService.dismissSyncProgressNotification();
+  }
+
+  void cancelSync() {
+    userCancelled = true;
+    abortedSilently = true;
+    modalDismissedToBackground = true;
+    if (!cancelToken.isCancelled) {
+      cancelToken.cancel('user_cancelled');
+    }
+    unawaited(clearNotification());
+  }
+
+  void disposeIfReady() {
+    if (disposed || !completed || modalOpen) return;
+    disposed = true;
+    progressNotifier.dispose();
+    outcomeNotifier.dispose();
+    if (identical(SpadaSyncSessionManager._active, this)) {
+      SpadaSyncSessionManager._active = null;
+    }
+  }
+}
+
+/// Membuka kembali pop-up progres sinkronisasi yang sedang berjalan di latar
+/// (dipanggil saat mengetuk notifikasi progres Android atau ikon reload yang
+/// sedang berputar di kanan atas halaman).
+Future<bool> reopenActiveSpadaSyncDialog(BuildContext context) async {
+  final handle = SpadaSyncSessionManager._active;
+  if (handle == null || handle.disposed || !context.mounted) return false;
+  if (handle.modalOpen) return true;
+  await _presentSyncModal(context, handle);
+  return true;
+}
+
+Future<void> _presentSyncModal(
+  BuildContext context,
+  _ActiveSpadaSyncHandle handle,
+) async {
+  if (handle.modalOpen || handle.disposed || !context.mounted) return;
+  handle.modalOpen = true;
+  try {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: AppColors.textPrimary.withValues(alpha: 0.44),
+      builder: (dialogContext) => _SpadaSyncModal(
+        progressListenable: handle.progressNotifier,
+        outcomeListenable: handle.outcomeNotifier,
+        silentOnAuthError: handle.silentOnAuthError,
+        suppressAborted: () => handle.abortedSilently,
+        triggerReason: handle.triggerReason,
+        onRunInBackground: () {
+          handle.modalDismissedToBackground = true;
+          Navigator.of(dialogContext).pop();
+        },
+        onCancelSync: () {
+          handle.cancelSync();
+          Navigator.of(dialogContext).pop();
+        },
+        onLoginAction: handle.onLoginAction == null
+            ? null
+            : () {
+                Navigator.of(dialogContext).pop();
+                handle.onLoginAction!();
+              },
+        onExitToApp: handle.onExitToApp == null
+            ? null
+            : () async {
+                Navigator.of(dialogContext).pop();
+                await handle.onExitToApp!();
+              },
+      ),
+    );
+  } finally {
+    handle.modalOpen = false;
+    if (!handle.completed && !handle.userCancelled) {
+      handle.modalDismissedToBackground = true;
+    }
+    handle.disposeIfReady();
+  }
+}
+
+/// Memeriksa apakah akun baru masuk namun belum memiliki data mata kuliah di DB;
+/// bila ya, langsung menampilkan pop-up sinkronisasi agar pengguna tidak bingung
+/// melihat halaman beranda atau presensi yang masih kosong.
+Future<void> syncIfMissingAfterBrowserReturn({
+  required BuildContext context,
+  required WidgetRef ref,
+  required SiteProfile site,
+  required bool authenticated,
+}) async {
+  invalidateSpadaAcademicProviders(ref, site.id);
+  if (!authenticated || !context.mounted) return;
+  if (SpadaSyncSessionManager.hasActiveSync) {
+    await reopenActiveSpadaSyncDialog(context);
+    return;
+  }
+  final academicRepo = ref.read(academicRepositoryProvider);
+  final existingCourses = await academicRepo.getCoursesBySite(
+    site.id,
+    currentSemesterOnly: false,
+  );
+  if (!context.mounted || existingCourses.isNotEmpty) return;
+  await runSpadaSyncWithDialog(
+    context: context,
+    ref: ref,
+    site: site,
+    forceFullScan: true,
+    triggerReason: 'Menyiapkan data SPADA Anda',
+  );
+}
+
+/// Menjalankan sinkronisasi SPADA disertai pop-up progres bersih bergaya
+/// Clean Soft-UI dan notifikasi progres Android non-dismissible selama proses
+/// berlangsung. Dapat didahului langkah [onBeforeSync] (mis. login otomatis).
+Future<SpadaSyncOutcome?> runSpadaSyncWithDialog({
+  required BuildContext context,
+  required WidgetRef ref,
+  required SiteProfile site,
+  bool forceFullScan = true,
+  bool? includePastSemesters,
+  bool silentOnAuthError = false,
+  bool triggerEcoSync = false,
+  String? triggerReason,
+  Future<bool> Function(void Function(SpadaSyncProgress) updateProgress)?
+      onBeforeSync,
+  String? Function()? preSyncErrorMessage,
+  bool Function()? suppressModalOnBeforeSyncAbort,
+  VoidCallback? onLoginPressed,
+  VoidCallback? onOpenBrowser,
+  Future<void> Function()? onExitToApp,
+}) async {
+  final existing = SpadaSyncSessionManager._active;
+  if (existing != null && !existing.completed && !existing.disposed) {
+    await reopenActiveSpadaSyncDialog(context);
+    final res = await existing.future;
+    if (res == null ||
+        existing.abortedSilently ||
+        existing.userCancelled ||
+        res.cancelled ||
+        (existing.silentOnAuthError && res.authExpired)) {
+      return null;
+    }
+    return res;
+  }
+
+  final syncService = ref.read(spadaSyncServiceProvider);
+  final vault = ref.read(secureVaultProvider);
+  final telemetryRepo = ref.read(powerTelemetryRepositoryProvider);
+  final notifService = ref.read(localNotificationServiceProvider);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final statusNotifier = ref.read(serviceStatusProvider.notifier);
+
+  final initialIncludePast = includePastSemesters ??
+      ref.read(appSecurityConfigProvider).value?.showAllSemesters ??
+      false;
+  final initialProgress = SpadaSyncProgress(
+    stage: SpadaSyncStage.connecting,
+    message: 'Memverifikasi sesi SPADA...',
+    detail: initialIncludePast
+        ? 'Menghubungi portal untuk semua semester'
+        : 'Menghubungi portal untuk semester aktif',
+  );
+  final progressNotifier = ValueNotifier<SpadaSyncProgress>(initialProgress);
+  final outcomeNotifier = ValueNotifier<SpadaSyncOutcome?>(null);
+
+  if (triggerEcoSync) {
+    unawaited(statusNotifier.triggerEcoSyncNow());
+  }
+
+  final sw = Stopwatch()..start();
+  final cancelToken = CancelToken();
+  final handle = _ActiveSpadaSyncHandle(
+    siteId: site.id,
+    progressNotifier: progressNotifier,
+    outcomeNotifier: outcomeNotifier,
+    cancelToken: cancelToken,
+    notifService: notifService,
+    silentOnAuthError: silentOnAuthError,
+    triggerReason: triggerReason,
+    onLoginAction: onLoginPressed ?? onOpenBrowser,
+    onExitToApp: onExitToApp,
+  );
+  SpadaSyncSessionManager._active = handle;
+  SpadaSyncSessionManager.isRunning.value = true;
+  handle.pushProgressNotification(initialProgress, force: true);
+
+  Future<SpadaSyncOutcome> executeAll() async {
+    try {
+      if (onBeforeSync != null) {
+        final canContinue = await onBeforeSync((p) {
+          if (handle.disposed) return;
+          progressNotifier.value = p;
+          handle.pushProgressNotification(p);
+        });
+        if (!canContinue) {
+          sw.stop();
+          if (suppressModalOnBeforeSyncAbort?.call() ?? false) {
+            handle.abortedSilently = true;
+            const aborted = SpadaSyncOutcome(authExpired: true);
+            if (!handle.disposed) outcomeNotifier.value = aborted;
+            return aborted;
+          }
+          final err = preSyncErrorMessage?.call();
+          final failedOutcome = SpadaSyncOutcome(
+            authExpired: err == null,
+            errorMessage: err,
+          );
+          if (!handle.disposed) outcomeNotifier.value = failedOutcome;
+          return failedOutcome;
+        }
+      }
+
+      if (cancelToken.isCancelled || handle.userCancelled) {
+        sw.stop();
+        const cancelledOutcome = SpadaSyncOutcome(cancelled: true);
+        if (!handle.disposed) outcomeNotifier.value = cancelledOutcome;
+        return cancelledOutcome;
+      }
+
+      final shouldIncludePast = includePastSemesters ??
+          (await vault.readSecurityConfig()).showAllSemesters;
+      final res = await syncService.syncSite(
+        site,
+        forceFullScan: forceFullScan,
+        includePastSemesters: shouldIncludePast,
+        cancelToken: cancelToken,
+        onProgress: (p) {
+          if (handle.disposed) return;
+          progressNotifier.value = p;
+          handle.pushProgressNotification(p);
+        },
+      );
+      sw.stop();
+      if (res.httpRequests > 0) {
+        try {
+          final cfg = await vault.readSecurityConfig();
+          await telemetryRepo.recordWorkEvent(
+            type: PowerWorkType.academicSync,
+            httpReqs: res.httpRequests,
+            rxBytes: res.rxBytes,
+            txBytes: res.txBytes,
+            workMs: sw.elapsedMilliseconds,
+            batteryMode: cfg.batteryMode.value,
+          );
+        } catch (_) {}
+      }
+      if (!handle.disposed) outcomeNotifier.value = res;
+      if (context.mounted) {
+        invalidateSpadaAcademicProviders(ref, site.id);
+      }
+      if (!handle.modalOpen &&
+          handle.modalDismissedToBackground &&
+          messenger != null &&
+          res.ok &&
+          !handle.userCancelled) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              '${res.courseCount} mata kuliah · ${res.newMaterialCount} materi baru · ${res.newTaskCount} tugas baru.',
+            ),
+          ),
+        );
+      }
+      return res;
+    } finally {
+      handle.completed = true;
+      if (identical(SpadaSyncSessionManager._active, handle)) {
+        SpadaSyncSessionManager.isRunning.value = false;
+      }
+      await handle.clearNotification();
+      handle.disposeIfReady();
+    }
+  }
+
+  final syncFuture = executeAll();
+  handle.future = syncFuture;
+
+  if (!context.mounted) {
+    final res = await syncFuture;
+    handle.disposeIfReady();
+    return res;
+  }
+
+  final preOutcome = handle.disposed ? null : outcomeNotifier.value;
+  if (handle.abortedSilently ||
+      (preOutcome != null && silentOnAuthError && preOutcome.authExpired)) {
+    final res = await syncFuture;
+    handle.disposeIfReady();
+    return (silentOnAuthError && res.authExpired) || handle.abortedSilently
+        ? null
+        : res;
+  }
+
+  await _presentSyncModal(context, handle);
+
+  final result = await syncFuture;
+  handle.disposeIfReady();
+
+  if (handle.abortedSilently ||
+      handle.userCancelled ||
+      result.cancelled ||
+      (silentOnAuthError && result.authExpired)) {
+    return null;
+  }
+  return result;
+}
+
+class _SpadaSyncModal extends StatefulWidget {
+  const _SpadaSyncModal({
+    required this.progressListenable,
+    required this.outcomeListenable,
+    required this.silentOnAuthError,
+    required this.suppressAborted,
+    this.triggerReason,
+    required this.onRunInBackground,
+    required this.onCancelSync,
+    this.onLoginAction,
+    this.onExitToApp,
+  });
+
+  final ValueNotifier<SpadaSyncProgress> progressListenable;
+  final ValueNotifier<SpadaSyncOutcome?> outcomeListenable;
+  final bool silentOnAuthError;
+  final bool Function() suppressAborted;
+  final String? triggerReason;
+  final VoidCallback onRunInBackground;
+  final VoidCallback onCancelSync;
+  final VoidCallback? onLoginAction;
+  final Future<void> Function()? onExitToApp;
+
+  @override
+  State<_SpadaSyncModal> createState() => _SpadaSyncModalState();
+}
+
+class _SpadaSyncModalState extends State<_SpadaSyncModal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spinController;
+  bool _autoClosed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _spinController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
+    if (widget.outcomeListenable.value == null) {
+      _spinController.repeat();
+    } else {
+      _onOutcomeChanged();
+    }
+    widget.outcomeListenable.addListener(_onOutcomeChanged);
+  }
+
+  void _onOutcomeChanged() {
+    final res = widget.outcomeListenable.value;
+    if (res != null) {
+      _spinController.stop();
+      final shouldSilentClose = widget.suppressAborted() ||
+          res.cancelled ||
+          (res.authExpired && widget.silentOnAuthError);
+      if (shouldSilentClose && !_autoClosed && mounted) {
+        _autoClosed = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && Navigator.of(context).canPop()) {
+            Navigator.of(context).pop();
+          }
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.outcomeListenable.removeListener(_onOutcomeChanged);
+    _spinController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disableAnim = MediaQuery.disableAnimationsOf(context);
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: ValueListenableBuilder<SpadaSyncOutcome?>(
+          valueListenable: widget.outcomeListenable,
+          builder: (context, outcome, _) {
+            return ValueListenableBuilder<SpadaSyncProgress>(
+              valueListenable: widget.progressListenable,
+              builder: (context, progress, _) {
+                final isLoading = outcome == null;
+                final isSuccess = outcome != null && outcome.ok;
+                final isAuthExpired = outcome != null && outcome.authExpired;
+                final pct = (progress.fraction * 100).round().clamp(0, 100);
+
+                final semanticHeadline = isLoading
+                    ? progress.message
+                    : isSuccess
+                        ? '${outcome.courseCount} mata kuliah'
+                        : isAuthExpired
+                            ? 'SPADA Belum Aktif'
+                            : 'Sinkronisasi Gagal';
+
+                return Semantics(
+                  liveRegion: true,
+                  label: semanticHeadline,
+                  child: SoftCard(
+                    elevated: true,
+                    radius: AppRadii.cardRound,
+                    padding: const EdgeInsets.fromLTRB(22, 16, 22, 22),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Align(
+                            alignment: Alignment.topRight,
+                            child: MinimalDialogCloseButton(
+                              onPressed: isLoading
+                                  ? widget.onCancelSync
+                                  : () => Navigator.of(context).pop(),
+                            ),
+                          ),
+                          if (isLoading) ...[
+                            _buildCenteredSyncIcon(!disableAnim),
+                            const SizedBox(height: 14),
+                            Text(
+                              progress.message,
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.sectionHeading
+                                  .copyWith(fontSize: 17),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              progress.detail ??
+                                  widget.triggerReason ??
+                                  'Memproses data SPADA',
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.bodyMedium,
+                            ),
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ClipRRect(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadii.pill),
+                                    child: LinearProgressIndicator(
+                                      value: progress.fraction,
+                                      minHeight: 8,
+                                      backgroundColor: AppColors.trackEmpty,
+                                      color: AppColors.accentBlue,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Text(
+                                  '$pct%',
+                                  style: AppTextStyles.cardTitle.copyWith(
+                                    fontSize: 13.5,
+                                    color: AppColors.accentBlue,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            TextButton(
+                              onPressed: widget.onRunInBackground,
+                              child: const Text('Lanjutkan di Latar'),
+                            ),
+                          ] else if (isSuccess) ...[
+                            Container(
+                              width: 80,
+                              height: 80,
+                              decoration: const BoxDecoration(
+                                color: AppColors.successBg,
+                                shape: BoxShape.circle,
+                              ),
+                              alignment: Alignment.center,
+                              child: const AppSvgIcon(
+                                AppIcons.checkCircle,
+                                size: 50,
+                                color: AppColors.successFg,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'Sukses',
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.sectionHeading,
+                            ),
+                            const SizedBox(height: 14),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceCard,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadii.thumb),
+                              ),
+                              child: LayoutBuilder(
+                                builder: (context, constraints) {
+                                  if (constraints.maxWidth < 230) {
+                                    return Column(
+                                      children: [
+                                        _OutcomeStatBlock(
+                                          label: 'Mata Kuliah',
+                                          value: '${outcome.courseCount}',
+                                        ),
+                                        const SizedBox(height: 8),
+                                        _OutcomeStatBlock(
+                                          label: 'Materi Baru',
+                                          value: '${outcome.newMaterialCount}',
+                                        ),
+                                        const SizedBox(height: 8),
+                                        _OutcomeStatBlock(
+                                          label: 'Tugas Baru',
+                                          value: '${outcome.newTaskCount}',
+                                        ),
+                                      ],
+                                    );
+                                  }
+                                  return Row(
+                                    children: [
+                                      Expanded(
+                                        child: _OutcomeStatBlock(
+                                          label: 'Mata Kuliah',
+                                          value: '${outcome.courseCount}',
+                                        ),
+                                      ),
+                                      _OutcomeDivider(),
+                                      Expanded(
+                                        child: _OutcomeStatBlock(
+                                          label: 'Materi Baru',
+                                          value: '${outcome.newMaterialCount}',
+                                        ),
+                                      ),
+                                      _OutcomeDivider(),
+                                      Expanded(
+                                        child: _OutcomeStatBlock(
+                                          label: 'Tugas Baru',
+                                          value: '${outcome.newTaskCount}',
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            SizedBox(
+                              width: double.infinity,
+                              child: PrimaryGradientButton(
+                                label: 'Lanjut',
+                                onPressed: () {
+                                  if (widget.onExitToApp != null) {
+                                    unawaited(widget.onExitToApp!());
+                                  } else {
+                                    Navigator.of(context).pop();
+                                  }
+                                },
+                              ),
+                            ),
+                          ] else if (isAuthExpired) ...[
+                            const AppSvgIcon(
+                              AppIcons.lock,
+                              size: 40,
+                              color: AppColors.accentBlue,
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'SPADA Belum Aktif',
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.sectionHeading,
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Silakan login terlebih dahulu',
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.bodyMedium,
+                            ),
+                            if (widget.onLoginAction != null) ...[
+                              const SizedBox(height: 20),
+                              SizedBox(
+                                width: double.infinity,
+                                child: PrimaryGradientButton(
+                                  label: 'Login',
+                                  icon: AppIcons.navLoginFill,
+                                  onPressed: widget.onLoginAction,
+                                ),
+                              ),
+                            ],
+                          ] else ...[
+                            const AppSvgIcon(
+                              AppIcons.warning,
+                              size: 40,
+                              color: AppColors.dangerFg,
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Sinkronisasi Gagal',
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.sectionHeading,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              outcome.errorMessage ??
+                                  'Gagal terhubung ke server SPADA.',
+                              textAlign: TextAlign.center,
+                              maxLines: 4,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.bodyMedium,
+                            ),
+                            if (widget.onLoginAction != null) ...[
+                              const SizedBox(height: 18),
+                              SizedBox(
+                                width: double.infinity,
+                                child: PrimaryGradientButton(
+                                  label: 'Masuk lewat Portal Web',
+                                  icon: AppIcons.navLoginFill,
+                                  onPressed: widget.onLoginAction,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCenteredSyncIcon(bool animateSpin) {
+    const icon = AppSvgIcon(
+      AppIcons.sync,
+      size: 36,
+      color: AppColors.accentBlue,
+    );
+    if (!animateSpin) return icon;
+    return AnimatedBuilder(
+      animation: _spinController,
+      builder: (context, child) => Transform.rotate(
+        angle: _spinController.value * 2 * math.pi,
+        child: child,
+      ),
+      child: icon,
+    );
+  }
+}
+
+class _OutcomeStatBlock extends StatelessWidget {
+  const _OutcomeStatBlock({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: AppTextStyles.sectionHeading.copyWith(fontSize: 19),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyles.caption,
+        ),
+      ],
+    );
+  }
+}
+
+class _OutcomeDivider extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 30,
+      color: AppColors.dividerSoft,
+    );
+  }
+}

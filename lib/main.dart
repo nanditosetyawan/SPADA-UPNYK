@@ -1,0 +1,76 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'app.dart';
+import 'core/security/log_sanitizer.dart';
+import 'core/security/secure_vault_service.dart';
+import 'engine/background/background_sync_runner.dart';
+import 'engine/background/watchdog_service.dart';
+import 'engine/notifications/local_notification_service.dart';
+
+/// Entrypoint terpisah untuk eksekusi singkat Android `WebVaultJobService`.
+@pragma('vm:entry-point')
+Future<void> runScheduledPowerSync() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+
+  const workerChannel = MethodChannel('webvault/job_worker');
+  var forceNetwork = false;
+  try {
+    final cfg = await workerChannel.invokeMapMethod<String, dynamic>(
+      'getJobConfig',
+    );
+    forceNetwork = cfg?['forceNetwork'] == true;
+  } catch (_) {}
+
+  final result = await BackgroundSyncRunner.runWithMeta(
+    forceNetwork: forceNetwork,
+  );
+  try {
+    await workerChannel.invokeMethod<void>(
+      'jobComplete',
+      <String, Object?>{
+        'summary': result.summary,
+        'nextWakeAtMs': result.nextWakeAtMs,
+        'didNetworkSync': result.didNetworkSync,
+      },
+    );
+  } catch (_) {}
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 60
+    ..maximumSizeBytes = 32 * 1024 * 1024;
+
+  // Error boundary: pesan disensor agar token/cookie/password tidak bocor ke log.
+  FlutterError.onError = (details) {
+    if (kDebugMode) {
+      debugPrint(
+        'FlutterError: ${LogSanitizer.sanitize(details.exceptionAsString())}',
+      );
+    }
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    if (kDebugMode) {
+      debugPrint('Error tak tertangani: ${LogSanitizer.sanitizeError(error)}');
+    }
+    return true;
+  };
+
+  try {
+    await LocalNotificationService.instance.ensureBaseChannels();
+    final cfg = await SecureVaultService().readSecurityConfig();
+    if (cfg.engineMode == WatchdogEngineMode.foreground) {
+      await WatchdogService.configure();
+    }
+  } catch (_) {}
+
+  runApp(const ProviderScope(child: WebVaultApp()));
+}

@@ -1,0 +1,653 @@
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+
+import '../../core/theme/app_tokens.dart';
+import 'app_icon.dart';
+
+/// Search Bar "05 GLOW" berbasis analisis frame-per-frame video referensi
+/// (`docs/DESIGN_SEARCHBAR_05_GLOW.md`), diadaptasi bersih ke latar terang:
+/// - **Idle (`t = 0`):** Kapsul putih bersih (`#FFFFFF`) dengan border halus
+///   `#DCE4EF`, bayangan lembut, ikon kaca pembesar kiri, & mic solid kanan.
+/// - **Focus-In (`360ms easeOutCubic`):** Menyala serempak di seluruh keliling
+///   kapsul membentuk halo horizontal simetris atas-bawah (**Violet -> Sky ->
+///   Cyan -> Orchid -> Magenta/Pink**) yang mengembang keluar hingga Peak 1.
+/// - **Active Breathing (`~1.04s` peak-to-peak, `520ms` turun / `520ms` naik):**
+///   HANYA halo luar yang berdenyut memodulasi **radius blur** dan **opasitas
+///   semi-transparan** (`far/near` mengembang & menyusut organik), sementara
+///   kapsul putih frosted (`52dp`), garis tepi bercahaya, & ikon tetap 100% diam.
+/// - **Focus-Out (`250ms easeOut`):** Menyusut halus kembali ke kapsul putih.
+class GlowSearchBar extends StatefulWidget {
+  const GlowSearchBar({
+    super.key,
+    required this.controller,
+    this.focusNode,
+    this.hintText = 'Search',
+    this.onChanged,
+    this.onSubmitted,
+    this.onClear,
+    this.onVoiceSearch,
+    this.voiceListening = false,
+    this.lightBackground = true,
+  });
+
+  final TextEditingController controller;
+  final FocusNode? focusNode;
+  final String hintText;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final VoidCallback? onClear;
+  final VoidCallback? onVoiceSearch;
+  final bool voiceListening;
+  final bool lightBackground;
+
+  @override
+  State<GlowSearchBar> createState() => _GlowSearchBarState();
+}
+
+class _GlowSearchBarState extends State<GlowSearchBar>
+    with TickerProviderStateMixin {
+  late final AnimationController _glowCtrl;
+  late final Animation<double> _glowCurve;
+  late final AnimationController _pulseCtrl;
+  late final Animation<double> _pulseCurve;
+  FocusNode? _ownedFocusNode;
+  final Object _tapRegionGroupId = Object();
+
+  FocusNode get _effectiveFocusNode =>
+      widget.focusNode ?? (_ownedFocusNode ??= FocusNode());
+
+  bool get _isActive => _effectiveFocusNode.hasFocus || widget.voiceListening;
+
+  @override
+  void initState() {
+    super.initState();
+    _glowCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 360),
+      reverseDuration: const Duration(milliseconds: 250),
+    )..addStatusListener(_onGlowStatusChanged);
+    _glowCurve = CurvedAnimation(
+      parent: _glowCtrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeOut,
+    );
+
+    // 520ms per setengah siklus = ~1.04s peak-to-peak (menyamai 1.00s video).
+    // Mulai dari 1.0 (Peak 1) lalu bernapas turun ke 0.0 (Trough) dan naik ke 1.0.
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      value: 1.0,
+      duration: const Duration(milliseconds: 520),
+    );
+    _pulseCurve = CurvedAnimation(
+      parent: _pulseCtrl,
+      curve: Curves.easeInOut,
+    );
+
+    _effectiveFocusNode.addListener(_onFocusChanged);
+    widget.controller.addListener(_onTextChanged);
+    if (_isActive) {
+      _glowCtrl.value = 1.0;
+    }
+  }
+
+  void _onGlowStatusChanged(AnimationStatus status) {
+    if (!mounted) return;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (status == AnimationStatus.completed && _isActive && !reduceMotion) {
+      // Begitu Focus-In mendarat di Peak 1, langsung bernapas turun -> naik terus.
+      if (!_pulseCtrl.isAnimating) {
+        _pulseCtrl.repeat(reverse: true);
+      }
+    } else if (status == AnimationStatus.dismissed) {
+      _pulseCtrl.stop();
+      _pulseCtrl.value = 1.0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant GlowSearchBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      (oldWidget.focusNode ?? _ownedFocusNode)?.removeListener(_onFocusChanged);
+      if (widget.focusNode != null && _ownedFocusNode != null) {
+        _ownedFocusNode!.dispose();
+        _ownedFocusNode = null;
+      }
+      _effectiveFocusNode.addListener(_onFocusChanged);
+    }
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onTextChanged);
+      widget.controller.addListener(_onTextChanged);
+    }
+    if (oldWidget.voiceListening != widget.voiceListening) {
+      _syncGlowAnimation();
+    }
+  }
+
+  void _onFocusChanged() {
+    if (!mounted) return;
+    _syncGlowAnimation();
+  }
+
+  void _onTextChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _syncGlowAnimation() {
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final active = _isActive;
+    if (reduceMotion) {
+      _pulseCtrl.stop();
+      _pulseCtrl.value = 0.7;
+      _glowCtrl.value = active ? 1.0 : 0.0;
+      return;
+    }
+    if (active) {
+      // Tahan pulse di 1.0 selama Focus-In agar mengembang mulus ke Peak 1.
+      if (_glowCtrl.status != AnimationStatus.completed) {
+        _pulseCtrl.stop();
+        _pulseCtrl.value = 1.0;
+      }
+      _glowCtrl.forward();
+    } else {
+      // Hentikan denyutan di posisi saat ini lalu padamkan mulus tanpa loncat.
+      _pulseCtrl.stop();
+      _glowCtrl.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _glowCtrl.removeStatusListener(_onGlowStatusChanged);
+    _effectiveFocusNode.removeListener(_onFocusChanged);
+    widget.controller.removeListener(_onTextChanged);
+    _ownedFocusNode?.dispose();
+    _pulseCtrl.dispose();
+    _glowCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasQuery = widget.controller.text.isNotEmpty;
+
+    return TapRegion(
+      groupId: _tapRegionGroupId,
+      onTapOutside: (_) {
+        if (_effectiveFocusNode.hasFocus) {
+          _effectiveFocusNode.unfocus();
+        }
+      },
+      child: AnimatedBuilder(
+        animation: Listenable.merge(<Listenable>[_glowCurve, _pulseCurve]),
+        builder: (context, _) {
+          final double t = _glowCurve.value;
+          final double pulse = _pulseCurve.value;
+
+          final fgColor = widget.lightBackground
+              ? Color.lerp(
+                  GlowSearchColors.lightBgForegroundIdle,
+                  GlowSearchColors.lightBgForegroundActive,
+                  t,
+                )!
+              : Color.lerp(
+                  GlowSearchColors.foregroundIdle,
+                  GlowSearchColors.foregroundActive,
+                  t,
+                )!;
+          final hintColor = widget.lightBackground
+              ? Color.lerp(
+                  GlowSearchColors.lightBgPlaceholderIdle,
+                  GlowSearchColors.lightBgForegroundIdle,
+                  t,
+                )!
+              : fgColor;
+          final textColor = widget.lightBackground
+              ? GlowSearchColors.lightBgForegroundActive
+              : GlowSearchColors.foregroundActive;
+          final rippleColor = widget.lightBackground
+              ? AppColors.textPrimary.withValues(alpha: 0.08)
+              : GlowSearchColors.tapRipple;
+
+          return SizedBox(
+            key: const ValueKey<String>('glow-search-bar-box'),
+            height: 52,
+            child: Stack(
+              key: const ValueKey<String>('glow-search-bar-stack'),
+              clipBehavior: Clip.none,
+              children: [
+                // Bayangan kapsul putih lembut saat idle (memudar halus saat glow aktif).
+                if (widget.lightBackground && t < 0.999)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                          boxShadow: AppShadows.canvasButton
+                              .map(
+                                (s) => BoxShadow(
+                                  color: s.color
+                                      .withValues(alpha: s.color.a * (1.0 - t)),
+                                  offset: s.offset,
+                                  blurRadius: s.blurRadius,
+                                  spreadRadius: s.spreadRadius,
+                                ),
+                              )
+                              .toList(growable: false),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // Layer 1, 2, 3: Halo Luar Simetris Horizontal (Violet->Cyan->Pink)
+                // yang memeluk siluet kapsul & berdenyut (radius blur + opasitas).
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      key: const ValueKey<String>('glow-search-outer-painter'),
+                      painter: _OuterGlowPainter(
+                        t: t,
+                        pulse: pulse,
+                        lightBackground: widget.lightBackground,
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Layer 4: Kapsul Putih Bersih (Idle) -> Frosted White + Inner Rim Glow (Active)
+                Positioned.fill(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                      child: CustomPaint(
+                        key: const ValueKey<String>('glow-search-inner-painter'),
+                        painter: _InnerGlassGlowPainter(
+                          t: t,
+                          lightBackground: widget.lightBackground,
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 18, right: 10),
+                            child: Row(
+                              children: [
+                                AppSvgIcon(
+                                  AppIcons.search,
+                                  size: 20,
+                                  color: fgColor,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: TextField(
+                                    focusNode: _effectiveFocusNode,
+                                    controller: widget.controller,
+                                    onChanged: widget.onChanged,
+                                    onSubmitted: widget.onSubmitted,
+                                    cursorColor: widget.lightBackground
+                                        ? AppColors.accentBlue
+                                        : GlowSearchColors.foregroundActive,
+                                    textInputAction: TextInputAction.search,
+                                    style: TextStyle(
+                                      fontFamily: AppTextStyles.fontFamily,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w500,
+                                      color: textColor,
+                                    ),
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      filled: false,
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      hintText: widget.voiceListening
+                                          ? 'Mendengarkan suara...'
+                                          : widget.hintText,
+                                      hintStyle: TextStyle(
+                                        fontFamily: AppTextStyles.fontFamily,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w400,
+                                        color: hintColor,
+                                      ),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (hasQuery && widget.onClear != null) ...[
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    tooltip: 'Hapus pencarian',
+                                    visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 34,
+                                      minHeight: 34,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    splashColor: rippleColor,
+                                    highlightColor: rippleColor,
+                                    onPressed: widget.onClear,
+                                    icon: AppSvgIcon(
+                                      AppIcons.close,
+                                      size: 17,
+                                      color: hintColor,
+                                    ),
+                                  ),
+                                ],
+                                if (widget.onVoiceSearch != null) ...[
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    key: const ValueKey<String>(
+                                      'search-voice-mic-button',
+                                    ),
+                                    tooltip: 'Cari dengan suara',
+                                    visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 38,
+                                      minHeight: 38,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    splashColor: rippleColor,
+                                    highlightColor: rippleColor,
+                                    onPressed: widget.voiceListening
+                                        ? null
+                                        : widget.onVoiceSearch,
+                                    icon: widget.voiceListening
+                                        ? SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: widget.lightBackground
+                                                  ? AppColors.accentBlue
+                                                  : GlowSearchColors
+                                                      .foregroundActive,
+                                            ),
+                                          )
+                                        : AppSvgIcon(
+                                            AppIcons.micFill,
+                                            size: 20,
+                                            color: fgColor,
+                                          ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Layer 5: Garis Tepi Idle 1.0px + Garis Bercahaya Aktif 1.5px
+                //          (statis & tajam seperti video referensi).
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      key: const ValueKey<String>('glow-search-core-painter'),
+                      painter: _CoreBorderPainter(
+                        t: t,
+                        lightBackground: widget.lightBackground,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Gradien horizontal 5-stop simetris atas-bawah sesuai ekstraksi piksel video
+/// "05 Glow": Kiri Violet -> Sky -> Tengah Cyan (atas & bawah) -> Orchid -> Pink.
+Shader _buildHorizontalGlowShader(Rect rect, double alpha) {
+  final a = alpha.clamp(0.0, 1.0);
+  return LinearGradient(
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+    stops: const <double>[0.0, 0.26, 0.50, 0.74, 1.0],
+    colors: <Color>[
+      GlowSearchColors.gradViolet.withValues(alpha: a),
+      GlowSearchColors.gradSky.withValues(alpha: a),
+      GlowSearchColors.gradCyan.withValues(alpha: a),
+      GlowSearchColors.gradOrchid.withValues(alpha: a),
+      GlowSearchColors.gradMagenta.withValues(alpha: a),
+    ],
+  ).createShader(rect);
+}
+
+/// Layer 1 (Short Soft Outward Backlight Glow) + Layer 2 (Sheer Translucent
+/// Breathing Outer Mist).
+///
+/// Menggunakan `PaintingStyle.fill` di belakang kapsul putih (BUKAN outline
+/// keras) sehingga cahaya warna **Violet -> Sky -> Cyan -> Orchid -> Pink**
+/// menyebar lembut pendek keluar dari balik tepi search bar, lalu meluruh
+/// menjadi kabut semi-transparan tipis yang berdenyut halus (~1.04 dtk).
+class _OuterGlowPainter extends CustomPainter {
+  const _OuterGlowPainter({
+    required this.t,
+    required this.pulse,
+    required this.lightBackground,
+  });
+
+  final double t;
+  final double pulse;
+  final bool lightBackground;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (t <= 0.001 || size.isEmpty) return;
+
+    final baseRect = Offset.zero & size;
+    final blend = lightBackground ? BlendMode.srcOver : BlendMode.screen;
+    final darkGain = lightBackground ? 1.0 : 1.25;
+
+    // -------------------------------------------------------------------------
+    // PASS 1: Kabut Semi-Transparan Tipis Berdenyut (sisa pendar halus di luar)
+    // Radius blur & opasitas bernapas organik (0.10 <-> 0.28).
+    // -------------------------------------------------------------------------
+    final mistInflate = (0.8 + 2.8 * pulse) * t;
+    final mistRect = baseRect.inflate(mistInflate);
+    final mistRRect = RRect.fromRectAndRadius(
+      mistRect,
+      Radius.circular(mistRect.height / 2),
+    );
+    final mistSigma = (9.5 + 8.5 * pulse) * (0.55 + 0.45 * t);
+    final mistAlpha = ((0.10 + 0.18 * pulse) * t * darkGain).clamp(0.0, 0.75);
+    canvas.drawRRect(
+      mistRRect,
+      Paint()
+        ..blendMode = blend
+        ..style = PaintingStyle.fill
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, mistSigma)
+        ..shader = _buildHorizontalGlowShader(mistRect, mistAlpha),
+    );
+
+    // -------------------------------------------------------------------------
+    // PASS 2: Pendar Warna Lembut Pendek Menyebar Keluar Tepi Kapsul
+    // Memeluk rapat dari balik kapsul putih tanpa garis outline kaku.
+    // -------------------------------------------------------------------------
+    final nearInflate = (0.4 + 1.0 * pulse) * t;
+    final nearRect = baseRect.inflate(nearInflate);
+    final nearRRect = RRect.fromRectAndRadius(
+      nearRect,
+      Radius.circular(nearRect.height / 2),
+    );
+    final nearSigma = (4.2 + 2.6 * pulse) * (0.60 + 0.40 * t);
+    final nearAlpha = ((0.44 + 0.24 * pulse) * t * darkGain).clamp(0.0, 0.90);
+    canvas.drawRRect(
+      nearRRect,
+      Paint()
+        ..blendMode = blend
+        ..style = PaintingStyle.fill
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, nearSigma)
+        ..shader = _buildHorizontalGlowShader(nearRect, nearAlpha),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _OuterGlowPainter oldDelegate) =>
+      oldDelegate.t != t ||
+      oldDelegate.pulse != pulse ||
+      oldDelegate.lightBackground != lightBackground;
+}
+
+/// Layer 4: Kapsul Putih Bersih (Idle) -> Putih Frosted Lembut dengan pantulan
+/// cahaya tepi dalam super halus agar menyatu mulus dengan glow di belakangnya.
+class _InnerGlassGlowPainter extends CustomPainter {
+  const _InnerGlassGlowPainter({
+    required this.t,
+    required this.lightBackground,
+  });
+
+  final double t;
+  final bool lightBackground;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(size.height / 2));
+
+    canvas
+      ..save()
+      ..clipRRect(rrect);
+
+    if (lightBackground) {
+      // Tetap putih bersih & frosted saat aktif agar konten tajam dan glow
+      // terasa memancar dari balik kapsul putih.
+      final baseColor = Color.lerp(
+        GlowSearchColors.lightBgGlassIdle,
+        GlowSearchColors.lightBgGlassActive,
+        t,
+      )!;
+      canvas.drawRRect(rrect, Paint()..color = baseColor);
+    } else {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: <Color>[
+              GlowSearchColors.glassIdleLeft,
+              GlowSearchColors.glassIdleRight,
+            ],
+          ).createShader(rect),
+      );
+    }
+
+    if (t > 0.001) {
+      // Pantulan cahaya tepi dalam yang sangat halus & terdifusi (tanpa garis keras).
+      final washAlpha = (lightBackground ? 0.05 : 0.22) * t;
+      canvas.drawRRect(
+        rrect,
+        Paint()..shader = _buildHorizontalGlowShader(rect, washAlpha),
+      );
+
+      final rimAlpha = (lightBackground ? 0.14 : 0.38) * t;
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6.0
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7.0)
+          ..shader = _buildHorizontalGlowShader(rect, rimAlpha),
+      );
+    }
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _InnerGlassGlowPainter oldDelegate) =>
+      oldDelegate.t != t || oldDelegate.lightBackground != lightBackground;
+}
+
+/// Layer 5: Hairline Idle 1.0px yang meluruh menjadi tepi kaca putih tipis saat
+/// fokus (TANPA outline warna keras agar fokus visual 100% pada soft outward glow).
+class _CoreBorderPainter extends CustomPainter {
+  const _CoreBorderPainter({
+    required this.t,
+    required this.lightBackground,
+  });
+
+  final double t;
+  final bool lightBackground;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(0.5),
+      Radius.circular((size.height - 1.0) / 2),
+    );
+
+    if (lightBackground) {
+      // Saat idle: border halus #DCE4EF. Saat aktif: meluruh ke tepi kaca putih
+      // transparan tipis sehingga tidak ada outline berwarna yang kaku.
+      final borderColor = Color.lerp(
+        GlowSearchColors.lightBgBorderIdle,
+        GlowSearchColors.foregroundActive.withValues(alpha: 0.72),
+        t,
+      )!;
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0
+          ..color = borderColor,
+      );
+      return;
+    }
+
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = GlowSearchColors.hairlineIdle,
+    );
+
+    if (t <= 0.001) return;
+
+    final activeRRect = RRect.fromRectAndRadius(
+      rect.deflate(0.75),
+      Radius.circular((size.height - 1.5) / 2),
+    );
+    canvas.drawRRect(
+      activeRRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          stops: const <double>[0.0, 0.26, 0.50, 0.74, 1.0],
+          colors: <Color>[
+            GlowSearchColors.borderViolet.withValues(alpha: 0.75 * t),
+            GlowSearchColors.borderSky.withValues(alpha: 0.75 * t),
+            GlowSearchColors.borderCyan.withValues(alpha: 0.75 * t),
+            GlowSearchColors.borderOrchid.withValues(alpha: 0.75 * t),
+            GlowSearchColors.borderPink.withValues(alpha: 0.75 * t),
+          ],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CoreBorderPainter oldDelegate) =>
+      oldDelegate.t != t || oldDelegate.lightBackground != lightBackground;
+}

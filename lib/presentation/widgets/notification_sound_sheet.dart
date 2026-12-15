@@ -1,0 +1,477 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/constants/notification_channels.dart';
+import '../../core/notifications/custom_sound_channel.dart';
+import '../../core/security/secure_vault_service.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../data/models/site_profile.dart';
+import '../../engine/notifications/local_notification_service.dart';
+import '../providers/academic_provider.dart';
+import '../providers/app_providers.dart';
+import 'app_icon.dart';
+import 'sound_picker_sheet.dart';
+
+enum _NotifCategoryKind {
+  material,
+  deadlineSoon,
+  deadlineClosed,
+  attendance,
+}
+
+/// Membuka pengaturan suara notifikasi massal (`Setel Suara`), penimpaan per
+/// kategori dengan kontrol pratinjau play/pause langsung, dan uji tunda 5 detik.
+Future<void> showNotificationSoundSettingsSheet(
+  BuildContext context,
+  WidgetRef ref,
+  SiteProfile site,
+) async {
+  final vault = ref.read(secureVaultProvider);
+  final initialCfg = await vault.readSecurityConfig();
+  final customs = await ref.read(academicRepositoryProvider).getCustomSounds();
+  if (!context.mounted) return;
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.surfaceCard,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AppRadii.cardRound),
+      ),
+    ),
+    builder: (_) => _NotificationSoundSettingsSheet(
+      site: site,
+      initialConfig: initialCfg,
+      initialCustomLabels: <String, String>{
+        for (final c in customs) c.uri: c.title,
+      },
+    ),
+  );
+}
+
+class _NotificationSoundSettingsSheet extends ConsumerStatefulWidget {
+  const _NotificationSoundSettingsSheet({
+    required this.site,
+    required this.initialConfig,
+    required this.initialCustomLabels,
+  });
+
+  final SiteProfile site;
+  final AppSecurityConfig initialConfig;
+  final Map<String, String> initialCustomLabels;
+
+  @override
+  ConsumerState<_NotificationSoundSettingsSheet> createState() =>
+      _NotificationSoundSettingsSheetState();
+}
+
+class _NotificationSoundSettingsSheetState
+    extends ConsumerState<_NotificationSoundSettingsSheet> {
+  late final CustomSoundChannel _soundChannel;
+  late AppSecurityConfig _config;
+  late Map<String, String> _customLabels;
+  String? _playingKey;
+  StreamSubscription<String>? _doneSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _soundChannel = ref.read(customSoundChannelProvider);
+    _config = widget.initialConfig;
+    _customLabels = Map<String, String>.of(widget.initialCustomLabels);
+    _doneSub = _soundChannel.onPreviewCompleted.listen((_) {
+      if (mounted && _playingKey != null) {
+        setState(() => _playingKey = null);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _doneSub?.cancel();
+    _soundChannel.stopPreview();
+    super.dispose();
+  }
+
+  Future<void> _saveConfig(AppSecurityConfig next) async {
+    setState(() => _config = next);
+    await ref.read(secureVaultProvider).writeSecurityConfig(next);
+    ref.invalidate(appSecurityConfigProvider);
+  }
+
+  Future<void> _refreshLabels() async {
+    final customs = await ref.read(academicRepositoryProvider).getCustomSounds();
+    if (!mounted) return;
+    setState(() {
+      _customLabels = <String, String>{
+        for (final c in customs) c.uri: c.title,
+      };
+    });
+  }
+
+  Future<void> _pickGlobalSound() async {
+    await _stopAnyPreview();
+    if (!mounted) return;
+    final res = await showCategorySoundPickerSheet(
+      context,
+      ref,
+      currentSound: _config.globalNotifSound ?? NotificationChannels.soundDefault,
+      title: 'Setel Suara',
+      allowReset: _config.globalNotifSound != null,
+      resetLabel: 'Gunakan bawaan masing-masing kategori',
+    );
+    if (res == null || !mounted) return;
+    await _refreshLabels();
+    if (!mounted) return;
+    await _saveConfig(
+      res.resetToDefault
+          ? _config.copyWith(globalNotifSound: null)
+          : _config.copyWith(globalNotifSound: res.sound),
+    );
+  }
+
+  Future<void> _pickCategorySound(_NotifCategoryKind kind) async {
+    await _stopAnyPreview();
+    if (!mounted) return;
+    final override = _overrideOf(kind);
+    final effective = _resolvedOf(kind);
+    final title = switch (kind) {
+      _NotifCategoryKind.material => 'Suara Materi Baru Masuk',
+      _NotifCategoryKind.deadlineSoon => 'Suara H-5 Jam Sebelum Deadline',
+      _NotifCategoryKind.deadlineClosed => 'Suara Deadline Ditutup',
+      _NotifCategoryKind.attendance => 'Suara Jam Presensi Matkul',
+    };
+    final res = await showCategorySoundPickerSheet(
+      context,
+      ref,
+      currentSound: effective,
+      title: title,
+      allowReset: override != null,
+      resetLabel: 'Ikuti Setel Suara',
+    );
+    if (res == null || !mounted) return;
+    await _refreshLabels();
+    if (!mounted) return;
+    final val = res.resetToDefault ? null : res.sound;
+    final updated = switch (kind) {
+      _NotifCategoryKind.material => _config.copyWith(materialNotifSound: val),
+      _NotifCategoryKind.deadlineSoon =>
+        _config.copyWith(deadlineSoonNotifSound: val),
+      _NotifCategoryKind.deadlineClosed =>
+        _config.copyWith(deadlineClosedNotifSound: val),
+      _NotifCategoryKind.attendance =>
+        _config.copyWith(attendanceNotifSound: val),
+    };
+    await _saveConfig(updated);
+  }
+
+  String? _overrideOf(_NotifCategoryKind kind) => switch (kind) {
+        _NotifCategoryKind.material => _config.materialNotifSound,
+        _NotifCategoryKind.deadlineSoon => _config.deadlineSoonNotifSound,
+        _NotifCategoryKind.deadlineClosed => _config.deadlineClosedNotifSound,
+        _NotifCategoryKind.attendance => _config.attendanceNotifSound,
+      };
+
+  String _resolvedOf(_NotifCategoryKind kind) => switch (kind) {
+        _NotifCategoryKind.material => _config.resolveMaterialSound(),
+        _NotifCategoryKind.deadlineSoon => _config.resolveDeadlineSoonSound(),
+        _NotifCategoryKind.deadlineClosed =>
+          _config.resolveDeadlineClosedSound(),
+        _NotifCategoryKind.attendance => _config.resolveAttendanceSound(),
+      };
+
+  String _subtitleOf(_NotifCategoryKind kind) {
+    final override = _overrideOf(kind);
+    if (override != null) {
+      return NotificationChannels.displaySoundLabel(
+        override,
+        customLabels: _customLabels,
+      );
+    }
+    final global = _config.globalNotifSound;
+    if (global != null) {
+      final label = NotificationChannels.displaySoundLabel(
+        global,
+        customLabels: _customLabels,
+      );
+      return 'Ikuti Setel Suara ($label)';
+    }
+    return NotificationChannels.displaySoundLabel(
+      _resolvedOf(kind),
+      customLabels: _customLabels,
+    );
+  }
+
+  Future<void> _stopAnyPreview() async {
+    if (_playingKey != null && mounted) {
+      setState(() => _playingKey = null);
+    }
+    await ref.read(customSoundChannelProvider).stopPreview();
+  }
+
+  Future<void> _toggleCategoryPreview(_NotifCategoryKind kind) async {
+    final override = _overrideOf(kind);
+    if (override == null) return;
+    final key = kind.name;
+    final channel = ref.read(customSoundChannelProvider);
+    if (_playingKey == key) {
+      await channel.stopPreview();
+      if (mounted) setState(() => _playingKey = null);
+      return;
+    }
+    setState(() => _playingKey = key);
+    final ok = await channel.previewSound(override);
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => _playingKey = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Audio tidak dapat diputar.')),
+      );
+    }
+  }
+
+  void _triggerDelayedTest() {
+    final messenger = ScaffoldMessenger.of(context);
+    final siteId = widget.site.id;
+    final targetUrl = widget.site.keepAliveUrl;
+    final testSound = _config.resolveDeadlineSoonSound();
+    final nid = LocalNotificationService.academicNotificationId(
+      'test_alarm:${DateTime.now().millisecondsSinceEpoch}',
+    );
+    Navigator.pop(context);
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Notifikasi uji akan muncul dalam 5 detik.'),
+      ),
+    );
+    unawaited(
+      Future<void>.delayed(const Duration(seconds: 5), () async {
+        await LocalNotificationService.instance.showAcademicNotification(
+          id: nid,
+          kind: 'deadline',
+          soundResourceName: testSound,
+          title: 'Pengingat Tunda 5 Detik · SPADA',
+          body: 'Notifikasi tetap masuk meski layar atau aplikasi terkunci.',
+          siteId: siteId,
+          targetUrl: targetUrl,
+        );
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final globalTitle = _config.globalNotifSound == null
+        ? 'Setel Suara'
+        : NotificationChannels.displaySoundLabel(
+            _config.globalNotifSound,
+            customLabels: _customLabels,
+          );
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.84,
+      ),
+      child: ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.fromLTRB(20, 14, 20, bottomInset + 20),
+        children: [
+          Center(
+            child: Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.progressTrack,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Text('Notifikasi', style: AppTextStyles.sectionHeading),
+          const SizedBox(height: 14),
+          Material(
+            color: AppColors.bgCanvas,
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: _pickGlobalSound,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    const CategoryBadge(
+                      icon: AppIcons.music,
+                      color: AppColors.accentPurple,
+                      size: 38,
+                      iconSize: 18,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        globalTitle,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.cardTitle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: _pickGlobalSound,
+                      child: Text(
+                        _config.globalNotifSound == null
+                            ? 'Pilih File'
+                            : 'Ubah',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _CategorySoundRow(
+            icon: AppIcons.document,
+            badgeColor: AppColors.accentBlue,
+            title: 'Materi Baru Masuk',
+            subtitle: _subtitleOf(_NotifCategoryKind.material),
+            hasOwnSound: _overrideOf(_NotifCategoryKind.material) != null,
+            playing: _playingKey == _NotifCategoryKind.material.name,
+            onTap: () => _pickCategorySound(_NotifCategoryKind.material),
+            onTogglePlay: () =>
+                _toggleCategoryPreview(_NotifCategoryKind.material),
+          ),
+          _CategorySoundRow(
+            icon: AppIcons.clock,
+            badgeColor: AppColors.accentPink,
+            title: 'H-5 Jam Sebelum Deadline',
+            subtitle: _subtitleOf(_NotifCategoryKind.deadlineSoon),
+            hasOwnSound: _overrideOf(_NotifCategoryKind.deadlineSoon) != null,
+            playing: _playingKey == _NotifCategoryKind.deadlineSoon.name,
+            onTap: () => _pickCategorySound(_NotifCategoryKind.deadlineSoon),
+            onTogglePlay: () =>
+                _toggleCategoryPreview(_NotifCategoryKind.deadlineSoon),
+          ),
+          _CategorySoundRow(
+            icon: AppIcons.warning,
+            badgeColor: AppColors.accentOrange,
+            title: 'Deadline Ditutup',
+            subtitle: _subtitleOf(_NotifCategoryKind.deadlineClosed),
+            hasOwnSound: _overrideOf(_NotifCategoryKind.deadlineClosed) != null,
+            playing: _playingKey == _NotifCategoryKind.deadlineClosed.name,
+            onTap: () => _pickCategorySound(_NotifCategoryKind.deadlineClosed),
+            onTogglePlay: () =>
+                _toggleCategoryPreview(_NotifCategoryKind.deadlineClosed),
+          ),
+          _CategorySoundRow(
+            icon: AppIcons.attendance,
+            badgeColor: AppColors.accentSky,
+            title: 'Jam Presensi Matkul',
+            subtitle: _subtitleOf(_NotifCategoryKind.attendance),
+            hasOwnSound: _overrideOf(_NotifCategoryKind.attendance) != null,
+            playing: _playingKey == _NotifCategoryKind.attendance.name,
+            onTap: () => _pickCategorySound(_NotifCategoryKind.attendance),
+            onTogglePlay: () =>
+                _toggleCategoryPreview(_NotifCategoryKind.attendance),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const CategoryBadge(
+              icon: AppIcons.timer,
+              color: AppColors.accentPurple,
+              size: 36,
+              iconSize: 17,
+            ),
+            title: const Text(
+              'Uji Notifikasi Tunda (5 detik lagi)',
+              style: AppTextStyles.cardTitle,
+            ),
+            subtitle: const Text(
+              'Tutup atau kunci layar setelah menekan tombol ini',
+              style: AppTextStyles.caption,
+            ),
+            onTap: _triggerDelayedTest,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CategorySoundRow extends StatelessWidget {
+  const _CategorySoundRow({
+    required this.icon,
+    required this.badgeColor,
+    required this.title,
+    required this.subtitle,
+    required this.hasOwnSound,
+    required this.playing,
+    required this.onTap,
+    required this.onTogglePlay,
+  });
+
+  final String icon;
+  final Color badgeColor;
+  final String title;
+  final String subtitle;
+  final bool hasOwnSound;
+  final bool playing;
+  final VoidCallback onTap;
+  final VoidCallback onTogglePlay;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: CategoryBadge(
+        icon: icon,
+        color: badgeColor,
+        size: 36,
+        iconSize: 17,
+      ),
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppTextStyles.cardTitle.copyWith(fontSize: 14.5),
+      ),
+      subtitle: Text(
+        subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppTextStyles.caption.copyWith(
+          color: hasOwnSound ? AppColors.accentBlue : AppColors.textSecondary,
+          fontWeight: hasOwnSound ? FontWeight.w500 : FontWeight.w400,
+        ),
+      ),
+      trailing: hasOwnSound
+          ? IconButton(
+              tooltip: playing ? 'Jeda suara' : 'Putar suara',
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              padding: EdgeInsets.zero,
+              onPressed: onTogglePlay,
+              icon: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: playing ? AppColors.infoBg : AppColors.bgCanvas,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: AppSvgIcon(
+                  playing ? AppIcons.pause : AppIcons.play,
+                  size: 14,
+                  color: playing ? AppColors.accentBlue : AppColors.textPrimary,
+                ),
+              ),
+            )
+          : null,
+      onTap: onTap,
+    );
+  }
+}

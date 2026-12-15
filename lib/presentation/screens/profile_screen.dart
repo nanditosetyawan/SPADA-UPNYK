@@ -1,0 +1,658 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/security/log_sanitizer.dart';
+import '../../core/security/screen_security_channel.dart';
+import '../../core/security/secure_vault_service.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../data/models/site_profile.dart';
+import '../../engine/moodle/account_session_cleaner.dart';
+import '../../engine/moodle/spada_avatar_helper.dart';
+import '../../engine/moodle/spada_sync_service.dart';
+import '../providers/app_providers.dart';
+import '../providers/service_status_provider.dart';
+import '../providers/site_list_provider.dart';
+import '../providers/spada_session_provider.dart';
+import '../widgets/app_icon.dart';
+import '../widgets/soft_bounce_refresh.dart';
+import '../widgets/soft_components.dart';
+import '../widgets/spada_auth_dialogs.dart';
+import '../widgets/spada_sync_dialog.dart';
+import 'browser_screen.dart';
+import 'courses_screen.dart' show formatEpochReadable;
+import 'credentials_screen.dart';
+import 'profile_detail_screen.dart';
+import 'settings_screen.dart';
+
+/// Halaman `Menu 4: Profile` dengan perilaku dinamis sesuai status login SPADA:
+/// menampilkan alur login saat belum masuk, atau identitas akun & pengaturan keamanan saat aktif.
+class ProfileScreen extends ConsumerStatefulWidget {
+  const ProfileScreen({super.key});
+
+  @override
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  late final SecureVaultService _vault;
+  late final ScreenSecurityChannel _screenSec;
+  bool _loggingOut = false;
+  bool _syncing = false;
+  bool _avatarFetchRequested = false;
+  bool _securityExpanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _vault = ref.read(secureVaultProvider);
+    _screenSec = ref.read(screenSecurityChannelProvider);
+  }
+
+  void _maybeCacheAvatar(SpadaAccountSnapshot account) {
+    if (_avatarFetchRequested ||
+        !account.isLoggedIn ||
+        account.avatarPath != null ||
+        account.avatarUrl == null ||
+        account.avatarUrl!.isEmpty) {
+      return;
+    }
+    _avatarFetchRequested = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final repo = ref.read(siteRepositoryProvider);
+      final cached = await SpadaAvatarHelper.syncAvatarToLocalCache(
+        site: account.site,
+        sites: repo,
+        avatarUrl: account.avatarUrl,
+      );
+      if (cached != null && mounted) {
+        ref.invalidate(spadaAccountProvider);
+      }
+    });
+  }
+
+  Widget _buildCenteredAvatar(SpadaAccountSnapshot account) {
+    final bytes = account.avatarBytes;
+    final cachedPath = account.avatarPath;
+    final hasBytes = bytes != null && bytes.isNotEmpty;
+    final hasFilePath = cachedPath != null && cachedPath.isNotEmpty;
+
+    Widget fallbackCircle() {
+      return Container(
+        width: 88,
+        height: 88,
+        decoration: BoxDecoration(
+          color: account.isLoggedIn
+              ? AppColors.accentBlue
+              : AppColors.accentOrange,
+          shape: BoxShape.circle,
+        ),
+        alignment: Alignment.center,
+        child: AppSvgIcon(
+          account.isLoggedIn
+              ? AppIcons.navProfileFill
+              : AppIcons.userAvatar,
+          size: account.isLoggedIn ? 38 : 42,
+          color: Colors.white,
+        ),
+      );
+    }
+
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final decodedPx = (88 * dpr).round().clamp(88, 352);
+
+    Widget imageContent() {
+      if (hasBytes) {
+        return ClipOval(
+          child: Image.memory(
+            bytes,
+            width: 88,
+            height: 88,
+            cacheWidth: decodedPx,
+            cacheHeight: decodedPx,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => fallbackCircle(),
+          ),
+        );
+      }
+      if (hasFilePath) {
+        return ClipOval(
+          child: Image.file(
+            File(cachedPath),
+            width: 88,
+            height: 88,
+            cacheWidth: decodedPx,
+            cacheHeight: decodedPx,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => fallbackCircle(),
+          ),
+        );
+      }
+      return fallbackCircle();
+    }
+
+    return Container(
+      width: 96,
+      height: 96,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.bgCanvas,
+        shape: BoxShape.circle,
+        boxShadow: AppShadows.card,
+      ),
+      alignment: Alignment.center,
+      child: imageContent(),
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_restoreGlobalSecure());
+    super.dispose();
+  }
+
+  Future<void> _restoreGlobalSecure() async {
+    try {
+      final cfg = await _vault.readSecurityConfig();
+      await _screenSec.restore(globalFlagSecure: cfg.globalFlagSecure);
+    } catch (_) {}
+  }
+
+  Future<void> _openProfileDetailScreen(SpadaAccountSnapshot account) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProfileDetailScreen(initialAccount: account),
+      ),
+    );
+    if (mounted) {
+      ref.invalidate(spadaAccountProvider);
+    }
+  }
+
+  Future<void> _openBrowser(SiteProfile site) async {
+    final authenticated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => BrowserScreen(site: site, initialUrl: site.baseUrl),
+      ),
+    );
+    if (!mounted) return;
+    await syncIfMissingAfterBrowserReturn(
+      context: context,
+      ref: ref,
+      site: site,
+      authenticated: authenticated ?? false,
+    );
+  }
+
+  Future<void> _refreshProfileAndKeepAlive(SpadaAccountSnapshot account) async {
+    if (!account.isLoggedIn && !account.hasSavedCredentials) {
+      await showSpadaLoginRequiredDialog(
+        context: context,
+        ref: ref,
+        site: account.site,
+      );
+      return;
+    }
+    if (SpadaSyncSessionManager.hasActiveSync) {
+      await reopenActiveSpadaSyncDialog(context);
+      return;
+    }
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      final res = await runSpadaSyncWithDialog(
+        context: context,
+        ref: ref,
+        site: account.site,
+        forceFullScan: true,
+        onBeforeSync: (setStage) async {
+          final showAll =
+              ref.read(appSecurityConfigProvider).value?.showAllSemesters ??
+                  false;
+          setStage(
+            SpadaSyncProgress(
+              stage: SpadaSyncStage.connecting,
+              message: 'Memverifikasi sesi SPADA...',
+              detail: showAll
+                  ? 'Menyegarkan sesi untuk semua semester'
+                  : 'Menyegarkan sesi untuk semester aktif',
+            ),
+          );
+          final refreshRes = await ref
+              .read(spadaProfileServiceProvider)
+              .refreshSessionAndProfile(account.site);
+          await ref.read(siteListProvider.notifier).refresh();
+          ref.invalidate(spadaAccountProvider);
+          return refreshRes.sessionActive;
+        },
+        onLoginPressed: () => startSpadaLoginFlow(
+          context: context,
+          ref: ref,
+          site: account.site,
+        ),
+        onOpenBrowser: () => _openBrowser(account.site),
+      );
+      if (mounted && res != null && res.ok) {
+        ref.invalidate(spadaAccountProvider);
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
+  Future<void> _openCredentialsScreen(SiteProfile site) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CredentialsScreen(site: site),
+      ),
+    );
+    if (mounted) {
+      ref.invalidate(spadaAccountProvider);
+    }
+  }
+
+  Future<void> _openSettingsScreen(SiteProfile site) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(site: site),
+      ),
+    );
+  }
+
+  Future<void> _logoutSession(SpadaAccountSnapshot account) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar dari sesi SPADA?'),
+        content: const Text(
+          'Cookie sesi aktif dan token latar akan dibersihkan dari perangkat. Data mata kuliah tersimpan tetap dipertahankan sampai Anda masuk kembali.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Keluar Sesi'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _loggingOut = true);
+    try {
+      final repo = ref.read(siteRepositoryProvider);
+      await AccountSessionCleaner.clearAccountData(
+        site: account.site,
+        sites: repo,
+        academic: ref.read(academicRepositoryProvider),
+        notificationLogs: ref.read(notificationLogRepositoryProvider),
+        sessionLogs: ref.read(sessionLogRepositoryProvider),
+        vault: ref.read(secureVaultProvider),
+        clearCookies: true,
+        clearWebViewCookies: true,
+        markManualLogout: true,
+        existingAvatarPathHint: account.avatarPath,
+      );
+      await repo.updateAuthStatus(account.site.id, AuthStatus.unknown);
+      await ref.read(siteListProvider.notifier).refresh();
+      await ref.read(serviceStatusProvider.notifier).reloadSitesIfRunning();
+      ref.invalidate(spadaAccountProvider);
+      invalidateSpadaAcademicProviders(ref, account.site.id);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Sesi SPADA telah dikeluarkan.')),
+      );
+    } finally {
+      if (mounted) setState(() => _loggingOut = false);
+    }
+  }
+
+  Future<void> _updateSecurityConfig(
+    AppSecurityConfig Function(AppSecurityConfig cur) transform, {
+    bool syncScreenFlag = false,
+  }) async {
+    final vault = ref.read(secureVaultProvider);
+    final cur = await vault.readSecurityConfig();
+    final updated = transform(cur);
+    await vault.writeSecurityConfig(updated);
+    ref.invalidate(appSecurityConfigProvider);
+    if (syncScreenFlag) {
+      await ref
+          .read(screenSecurityChannelProvider)
+          .restore(globalFlagSecure: updated.globalFlagSecure);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accountAsync = ref.watch(spadaAccountProvider);
+    final config =
+        ref.watch(appSecurityConfigProvider).asData?.value ??
+        const AppSecurityConfig();
+
+    return accountAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('Gagal memuat profil: ${LogSanitizer.sanitizeError(e)}'),
+        ),
+      ),
+      data: (account) {
+        _maybeCacheAvatar(account);
+        final site = account.site;
+        final reducedMotion =
+            MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+        final animDuration = reducedMotion
+            ? const Duration(milliseconds: 1)
+            : const Duration(milliseconds: 240);
+
+        final headerSubtitle = account.isLoggedIn
+            ? (account.lastKeepAliveAt != null && account.lastKeepAliveAt! > 0
+                ? 'Terakhir diperiksa: ${formatEpochReadable(account.lastKeepAliveAt!)}'
+                : 'Sesi SPADA terhubung')
+            : 'Masuk untuk sinkronisasi otomatis';
+
+        return SoftBounceRefreshScrollView(
+          handoffToHeaderSpinner: false,
+          triggerDistance: 56.0,
+          onRefresh: () => _refreshProfileAndKeepAlive(account),
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            MediaQuery.paddingOf(context).top + 24,
+            AppSpacing.lg,
+            AppSpacing.navbarClearance(context),
+          ),
+          children: [
+              Text(
+                account.isLoggedIn ? 'Profil Akun' : 'Masuk Akun',
+                style: AppTextStyles.displayTitle,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                headerSubtitle,
+                style: AppTextStyles.bodyMedium,
+              ),
+              const SizedBox(height: 20),
+
+              // Kartu Identitas Terpusat: Avatar Besar + Nama (tanpa NIM & tanpa badge Sesi Aktif).
+              // Saat sudah login, ketuk kartu membuka halaman Data Diri tanpa mengubah visual kartu.
+              SoftCard(
+                elevated: true,
+                radius: AppRadii.cardExtraLarge,
+                padding: const EdgeInsets.fromLTRB(20, 26, 20, 24),
+                onTap: account.isLoggedIn
+                    ? () => _openProfileDetailScreen(account)
+                    : null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    _buildCenteredAvatar(account),
+                    const SizedBox(height: 14),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Text(
+                        account.isLoggedIn
+                            ? account.profileDisplayName
+                            : 'Silahkan Login',
+                        textAlign: TextAlign.center,
+                        maxLines: 3,
+                        softWrap: true,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.sectionHeading.copyWith(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          height: 1.14,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                    ),
+                    if (account.isLoggedIn &&
+                        account.username != null &&
+                        account.username!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        account.username!.trim(),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                    if (!account.isLoggedIn) ...[
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        child: PrimaryGradientButton(
+                          label: 'Masuk SPADA UPNYK',
+                          icon: AppIcons.navLoginFill,
+                          onPressed: () => startSpadaLoginFlow(
+                            context: context,
+                            ref: ref,
+                            site: site,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+
+            const SizedBox(height: 18),
+
+            // Kartu Kredensial -> membuka halaman khusus multi-kredensial (tanpa navbar)
+            SoftCard(
+              radius: AppRadii.cardRound,
+              padding: const EdgeInsets.all(18),
+              onTap: () => _openCredentialsScreen(site),
+              child: Row(
+                children: const [
+                  CategoryBadge(
+                    icon: AppIcons.key,
+                    color: AppColors.accentOrange,
+                    size: 42,
+                    iconSize: 20,
+                  ),
+                  SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Kredensial', style: AppTextStyles.cardTitle),
+                        SizedBox(height: 2),
+                        Text(
+                          'Simpan otomatis kredensial anda',
+                          style: AppTextStyles.caption,
+                        ),
+                      ],
+                    ),
+                  ),
+                  AppSvgIcon(
+                    AppIcons.chevronRight,
+                    size: 20,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // Kartu Setting (di atas Keamanan) -> membuka halaman Setting terpisah (tanpa navbar)
+            SoftCard(
+              radius: AppRadii.cardRound,
+              padding: const EdgeInsets.all(18),
+              onTap: () => _openSettingsScreen(site),
+              child: const Row(
+                children: [
+                  CategoryBadge(
+                    icon: AppIcons.settings,
+                    color: AppColors.accentBlue,
+                    size: 42,
+                    iconSize: 20,
+                  ),
+                  SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Setting', style: AppTextStyles.cardTitle),
+                        SizedBox(height: 2),
+                        Text(
+                          'Mesin & notifikasi',
+                          style: AppTextStyles.caption,
+                        ),
+                      ],
+                    ),
+                  ),
+                  AppSvgIcon(
+                    AppIcons.chevronRight,
+                    size: 20,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // Kartu Keamanan model drawer slide-down ringkas tanpa teks berlebih
+            SoftCard(
+              radius: AppRadii.cardRound,
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () =>
+                        setState(() => _securityExpanded = !_securityExpanded),
+                    child: Row(
+                      children: [
+                        const CategoryBadge(
+                          icon: AppIcons.shield,
+                          color: AppColors.accentPurple,
+                          size: 42,
+                          iconSize: 20,
+                        ),
+                        const SizedBox(width: 14),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Keamanan', style: AppTextStyles.cardTitle),
+                              SizedBox(height: 2),
+                              Text(
+                                'Lindungi data anda',
+                                style: AppTextStyles.caption,
+                              ),
+                            ],
+                          ),
+                        ),
+                        AnimatedRotation(
+                          turns: _securityExpanded ? 0.25 : 0.0,
+                          duration: animDuration,
+                          curve: Curves.easeOutCubic,
+                          child: const AppSvgIcon(
+                            AppIcons.chevronRight,
+                            size: 20,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  AnimatedSize(
+                    duration: animDuration,
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    clipBehavior: Clip.hardEdge,
+                    child: _securityExpanded
+                        ? Column(
+                            children: [
+                              const SizedBox(height: 14),
+                              const Divider(
+                                height: 1,
+                                color: AppColors.dividerSoft,
+                              ),
+                              const SizedBox(height: 4),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'Kunci biometrik / PIN',
+                                  style: AppTextStyles.cardTitle,
+                                ),
+                                value: config.biometricEnabled,
+                                activeThumbColor: Colors.white,
+                                activeTrackColor: AppColors.accentBlue,
+                                onChanged: (v) => _updateSecurityConfig(
+                                  (c) => c.copyWith(biometricEnabled: v),
+                                ),
+                              ),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'Blokir tangkapan layar',
+                                  style: AppTextStyles.cardTitle,
+                                ),
+                                value: config.globalFlagSecure,
+                                activeThumbColor: Colors.white,
+                                activeTrackColor: AppColors.accentBlue,
+                                onChanged: (v) => _updateSecurityConfig(
+                                  (c) => c.copyWith(globalFlagSecure: v),
+                                  syncScreenFlag: true,
+                                ),
+                              ),
+                            ],
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+
+            if (account.isLoggedIn) ...[
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.dangerBg,
+                    foregroundColor: AppColors.dangerFg,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.cardRound),
+                    ),
+                    textStyle: AppTextStyles.cardTitle.copyWith(fontSize: 15),
+                  ),
+                  onPressed:
+                      _loggingOut ? null : () => _logoutSession(account),
+                  icon: const AppSvgIcon(
+                    AppIcons.logout,
+                    size: 19,
+                    color: AppColors.dangerFg,
+                  ),
+                  label: Text(
+                    _loggingOut ? 'Mengeluarkan sesi...' : 'Keluar Sesi',
+                  ),
+                ),
+              ),
+            ],
+            ],
+        );
+      },
+    );
+  }
+}
+

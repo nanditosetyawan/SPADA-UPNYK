@@ -1,0 +1,137 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/database/app_database.dart';
+import '../../core/security/biometric_gate.dart';
+import '../../core/security/screen_security_channel.dart';
+import '../../core/security/secure_vault_service.dart';
+import '../../core/telemetry/chipset_image_cache.dart';
+import '../../core/telemetry/chipset_visual_resolver.dart';
+import '../../core/telemetry/power_metrics_channel.dart';
+import '../../core/utils/speech_search_channel.dart';
+import '../../data/models/power_telemetry.dart';
+import '../../data/repositories/academic_repository.dart';
+import '../../data/repositories/notification_log_repository.dart';
+import '../../data/repositories/notification_rule_repository.dart';
+import '../../data/repositories/power_telemetry_repository.dart';
+import '../../data/repositories/session_log_repository.dart';
+import '../../data/repositories/site_repository.dart';
+import '../../engine/notifications/local_notification_service.dart';
+
+final appDatabaseProvider = Provider<AppDatabase>((ref) {
+  final db = AppDatabase();
+  ref.onDispose(db.close);
+  return db;
+});
+
+final academicRepositoryProvider = Provider<AcademicRepository>(
+  (ref) => AcademicRepository(ref.watch(appDatabaseProvider)),
+);
+
+final secureVaultProvider = Provider<SecureVaultService>(
+  (ref) => SecureVaultService(),
+);
+
+final biometricGateProvider = Provider<BiometricGate>((ref) => BiometricGate());
+
+final screenSecurityChannelProvider = Provider<ScreenSecurityChannel>(
+  (ref) => ScreenSecurityChannel(),
+);
+
+final speechSearchChannelProvider = Provider<SpeechSearchChannel>(
+  (ref) => const SpeechSearchChannel(),
+);
+
+final localNotificationServiceProvider = Provider<LocalNotificationService>(
+  (ref) => LocalNotificationService.instance,
+);
+
+final siteRepositoryProvider = Provider<SiteRepository>(
+  (ref) => SiteRepository(
+    ref.watch(appDatabaseProvider),
+    ref.watch(secureVaultProvider),
+  ),
+);
+
+final notificationRuleRepositoryProvider = Provider<NotificationRuleRepository>(
+  (ref) {
+    final notif = ref.watch(localNotificationServiceProvider);
+    return NotificationRuleRepository(
+      ref.watch(appDatabaseProvider),
+      deleteChannel: notif.deleteChannel,
+      registerChannel: notif.registerChannelForRule,
+    );
+  },
+);
+
+final notificationLogRepositoryProvider = Provider<NotificationLogRepository>(
+  (ref) => NotificationLogRepository(ref.watch(appDatabaseProvider)),
+);
+
+final sessionLogRepositoryProvider = Provider<SessionLogRepository>(
+  (ref) => SessionLogRepository(ref.watch(appDatabaseProvider)),
+);
+
+final powerMetricsChannelProvider = Provider<PowerMetricsChannel>(
+  (ref) => PowerMetricsChannel(),
+);
+
+final powerTelemetryRepositoryProvider = Provider<PowerTelemetryRepository>(
+  (ref) => PowerTelemetryRepository(ref.watch(appDatabaseProvider)),
+);
+
+/// Pengamat lifecycle untuk merekam snapshot CPU, trafik UID, dan baterai ke SQLite.
+final powerSnapshotLifecycleProvider = Provider<void>((ref) {
+  final repo = ref.watch(powerTelemetryRepositoryProvider);
+  final channel = ref.watch(powerMetricsChannelProvider);
+  unawaited(repo.captureAndSaveSnapshot(channel));
+
+  final observer = _PowerLifecycleObserver(
+    onEvent: (force) => unawaited(repo.captureAndSaveSnapshot(channel, force: force)),
+  );
+  WidgetsBinding.instance.addObserver(observer);
+  ref.onDispose(() => WidgetsBinding.instance.removeObserver(observer));
+});
+
+/// Laporan konsumsi daya 24 jam beserta snapshot perangkat terkini.
+final powerReport24hProvider =
+    FutureProvider.autoDispose<PowerReport24h>((ref) async {
+  final repo = ref.watch(powerTelemetryRepositoryProvider);
+  final channel = ref.watch(powerMetricsChannelProvider);
+  final live = await repo.captureAndSaveSnapshot(channel);
+  return repo.loadReport24h(liveSnapshot: live);
+});
+
+final chipsetImageCacheProvider = Provider<ChipsetImageCache>(
+  (ref) => ChipsetImageCache(),
+);
+
+/// Mengambil 1 gambar PNG/WebP resmi khusus chipset perangkat ini dari cache
+/// lokal atau CDN resmi vendor (fallback otomatis ke `.webp` offline bila null).
+final chipsetOnlineImageProvider = FutureProvider.autoDispose
+    .family<Uint8List?, ChipsetVisualProfile>((ref, profile) {
+  return ref.watch(chipsetImageCacheProvider).loadForProfile(profile);
+});
+
+/// Konfigurasi keamanan global. Panggil `ref.invalidate` setelah menyimpan.
+final appSecurityConfigProvider = FutureProvider<AppSecurityConfig>(
+  (ref) => ref.watch(secureVaultProvider).readSecurityConfig(),
+);
+
+class _PowerLifecycleObserver with WidgetsBindingObserver {
+  _PowerLifecycleObserver({required this.onEvent});
+
+  final void Function(bool force) onEvent;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.paused) {
+      onEvent(false);
+    }
+  }
+}
+
