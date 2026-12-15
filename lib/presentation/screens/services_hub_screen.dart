@@ -29,10 +29,14 @@ class _ServicesHubScreenState extends ConsumerState<ServicesHubScreen>
     with WidgetsBindingObserver {
   Timer? _livePollTimer;
   bool _reloading = false;
+  late bool _isForeground;
 
   @override
   void initState() {
     super.initState();
+    final initialState = WidgetsBinding.instance.lifecycleState;
+    _isForeground =
+        initialState == null || initialState == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     _syncPollingState(ref.read(spadaTabProvider) == 2);
   }
@@ -46,17 +50,20 @@ class _ServicesHubScreenState extends ConsumerState<ServicesHubScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        mounted &&
-        ref.read(spadaTabProvider) == 2) {
+    final activeNow = state == AppLifecycleState.resumed;
+    if (_isForeground != activeNow) {
+      _isForeground = activeNow;
+      _syncPollingState(ref.read(spadaTabProvider) == 2);
+    }
+    if (activeNow && mounted && ref.read(spadaTabProvider) == 2) {
       ref.invalidate(powerReport24hProvider);
     }
   }
 
   void _syncPollingState(bool isActiveTab) {
-    if (isActiveTab) {
+    if (isActiveTab && _isForeground) {
       _livePollTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
-        if (mounted && ref.read(spadaTabProvider) == 2) {
+        if (mounted && _isForeground && ref.read(spadaTabProvider) == 2) {
           ref.invalidate(powerReport24hProvider);
         }
       });

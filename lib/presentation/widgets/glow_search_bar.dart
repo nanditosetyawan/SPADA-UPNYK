@@ -52,7 +52,6 @@ class _GlowSearchBarState extends State<GlowSearchBar>
   late final AnimationController _pulseCtrl;
   late final Animation<double> _pulseCurve;
   FocusNode? _ownedFocusNode;
-  final Object _tapRegionGroupId = Object();
 
   FocusNode get _effectiveFocusNode =>
       widget.focusNode ?? (_ownedFocusNode ??= FocusNode());
@@ -73,12 +72,12 @@ class _GlowSearchBarState extends State<GlowSearchBar>
       reverseCurve: Curves.easeOut,
     );
 
-    // 520ms per setengah siklus = ~1.04s peak-to-peak (menyamai 1.00s video).
+    // 1150ms per setengah siklus = ~2.3s peak-to-peak agar denyut terasa tenang.
     // Mulai dari 1.0 (Peak 1) lalu bernapas turun ke 0.0 (Trough) dan naik ke 1.0.
     _pulseCtrl = AnimationController(
       vsync: this,
       value: 1.0,
-      duration: const Duration(milliseconds: 520),
+      duration: const Duration(milliseconds: 1150),
     );
     _pulseCurve = CurvedAnimation(
       parent: _pulseCtrl,
@@ -174,11 +173,11 @@ class _GlowSearchBarState extends State<GlowSearchBar>
   Widget build(BuildContext context) {
     final hasQuery = widget.controller.text.isNotEmpty;
 
-    return TapRegion(
-      groupId: _tapRegionGroupId,
-      onTapOutside: (_) {
-        if (_effectiveFocusNode.hasFocus) {
-          _effectiveFocusNode.unfocus();
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () {
+        if (!_effectiveFocusNode.hasFocus) {
+          _effectiveFocusNode.requestFocus();
         }
       },
       child: AnimatedBuilder(
@@ -287,6 +286,11 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                                     controller: widget.controller,
                                     onChanged: widget.onChanged,
                                     onSubmitted: widget.onSubmitted,
+                                    onTapOutside: (_) {
+                                      if (_effectiveFocusNode.hasFocus) {
+                                        _effectiveFocusNode.unfocus();
+                                      }
+                                    },
                                     cursorColor: widget.lightBackground
                                         ? AppColors.accentBlue
                                         : GlowSearchColors.foregroundActive,

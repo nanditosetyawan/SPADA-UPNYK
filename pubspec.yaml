@@ -36,6 +36,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  shaders:
+    - shaders/portal_liquid_canopy.frag
   assets:
     - assets/icons/
     - assets/images/chipsets/

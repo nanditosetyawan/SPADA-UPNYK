@@ -27,10 +27,14 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
   DateTime? _pausedAt;
   ({String siteId, String? targetUrl, String? action})? _pendingDeepLink;
   bool _startupPermissionsChecked = false;
+  late bool _isUiForeground;
 
   @override
   void initState() {
     super.initState();
+    final initialState = WidgetsBinding.instance.lifecycleState;
+    _isUiForeground =
+        initialState == null || initialState == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     unawaited(_initSecurityAndNotifications());
   }
@@ -117,8 +121,15 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
+    final activeNow = state == AppLifecycleState.resumed;
+    if (_isUiForeground != activeNow && mounted) {
+      setState(() => _isUiForeground = activeNow);
+    }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
       _pausedAt ??= DateTime.now();
+    } else if (state == AppLifecycleState.detached) {
+      PaintingBinding.instance.imageCache.clearLiveImages();
     } else if (state == AppLifecycleState.resumed) {
       final pausedAt = _pausedAt;
       _pausedAt = null;
@@ -150,21 +161,28 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       }
     });
 
-    return MaterialApp(
-      navigatorKey: _navigatorKey,
-      title: AppConstants.appName,
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      home: const AppShell(),
-      builder: (context, child) {
-        final locked = ref.watch(appLockProvider);
-        return Stack(
-          children: [
-            if (child != null) child,
-            if (locked) const Positioned.fill(child: AuthLockScreen()),
-          ],
-        );
-      },
+    // Pengaman baterai UI: saat aplikasi pindah ke Recents (inactive),
+    // diminimalkan (hidden/paused), atau ditutup total (detached), seluruh
+    // Ticker & AnimationController UI (termasuk shader GLSL, kilau, denyut)
+    // langsung dibekukan penuh (0 FPS / 0 GPU) tanpa mengganggu backend.
+    return TickerMode(
+      enabled: _isUiForeground,
+      child: MaterialApp(
+        navigatorKey: _navigatorKey,
+        title: AppConstants.appName,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        home: const AppShell(),
+        builder: (context, child) {
+          final locked = ref.watch(appLockProvider);
+          return Stack(
+            children: [
+              if (child != null) child,
+              if (locked) const Positioned.fill(child: AuthLockScreen()),
+            ],
+          );
+        },
+      ),
     );
   }
 }

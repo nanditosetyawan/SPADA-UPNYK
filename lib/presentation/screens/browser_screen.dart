@@ -223,15 +223,31 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     }
   }
 
+  bool _webViewTimersPaused = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+    if (state == AppLifecycleState.inactive) {
+      _slowLoadTimer?.cancel();
+      _slowLoadTimer = null;
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _slowLoadTimer?.cancel();
+      _slowLoadTimer = null;
       unawaited(_controller?.pause() ?? Future<void>.value());
+      if (_controller != null && !_webViewTimersPaused) {
+        _webViewTimersPaused = true;
+        unawaited(_controller!.pauseTimers());
+      }
       if (!_onLoginPage) {
         unawaited(_cookieSync.syncFromWebView(_site));
       }
     } else if (state == AppLifecycleState.resumed) {
+      if (_controller != null && _webViewTimersPaused) {
+        _webViewTimersPaused = false;
+        unawaited(_controller!.resumeTimers());
+      }
       unawaited(_controller?.resume() ?? Future<void>.value());
       unawaited(_restoreFreshVaultCookiesOnResume());
     }
@@ -313,6 +329,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
   @override
   void dispose() {
     _slowLoadTimer?.cancel();
+    if (_controller != null && _webViewTimersPaused) {
+      _webViewTimersPaused = false;
+      unawaited(_controller!.resumeTimers());
+    }
     WidgetsBinding.instance.removeObserver(this);
     _reauth.dispose();
     // Simpan cookie terakhir hanya jika bukan di halaman login agar cookie valid

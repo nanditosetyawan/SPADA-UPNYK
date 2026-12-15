@@ -818,9 +818,19 @@ class MainActivity : FlutterFragmentActivity() {
             "ERROR" to "Pengenalan suara gagal. Ketuk coba lagi."
     }
 
+    override fun onStop() {
+        // Lepas sumber daya khusus UI (mikrofon & pratinjau audio) segera saat
+        // aplikasi masuk Recents / latar belakang; biarkan backend tetap berjalan.
+        destroySpeechRecognizer()
+        stopActivePreview()
+        WebVaultScheduler.ensureScheduledIfActive(applicationContext)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         destroySpeechRecognizer()
         stopActivePreview()
+        WebVaultScheduler.ensureScheduledIfActive(applicationContext)
         super.onDestroy()
     }
 

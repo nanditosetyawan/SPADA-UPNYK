@@ -115,6 +115,29 @@ object WebVaultScheduler {
             .apply()
     }
 
+    /**
+     * Sabuk pengaman tanpa beban saat Activity masuk latar belakang / ditutup:
+     * tidak mereset jadwal yang sudah terdaftar, hanya mendaftar ulang bila
+     * OS/OEM sempat membuang job periodik padahal mode Hemat/Sedang aktif.
+     */
+    fun ensureScheduledIfActive(context: Context) {
+        val appCtx = context.applicationContext
+        val p = prefs(appCtx)
+        val enabled = p.getBoolean(KEY_ENABLED, false)
+        val stopped = p.getBoolean(KEY_USER_STOPPED, false)
+        if (!enabled || stopped) return
+        val scheduler = appCtx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
+            ?: return
+        val alreadyPending = scheduler.allPendingJobs.any { it.id == JOB_ID_PERIODIC }
+        if (alreadyPending) return
+        schedulePeriodic(
+            appCtx,
+            intervalMinutes = configuredIntervalMinutes(appCtx),
+            wifiOnly = p.getBoolean(KEY_WIFI_ONLY, false),
+            requireBatteryNotLow = false,
+        )
+    }
+
     fun recordRunResult(
         context: Context,
         durationMs: Long,

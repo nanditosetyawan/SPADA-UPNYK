@@ -69,7 +69,7 @@ class VoiceSearchSheet extends StatefulWidget {
 }
 
 class _VoiceSearchSheetState extends State<VoiceSearchSheet>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   StreamSubscription<SpeechStreamEvent>? _sub;
   Ticker? _ticker;
   Duration _lastTick = Duration.zero;
@@ -87,6 +87,7 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _sub = widget.channel.events.listen(_handleEvent);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -227,7 +228,30 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      if (!_closing &&
+          (_phase == _VoicePhase.connecting ||
+              _phase == _VoicePhase.listening ||
+              _phase == _VoicePhase.processing)) {
+        unawaited(widget.channel.cancelStream());
+        if (mounted) {
+          setState(() {
+            _targetRms = 0.0;
+            _smoothRms = 0.0;
+            _phase = _VoicePhase.error;
+            _errorMessage = 'Mikrofon dijeda saat aplikasi di latar belakang.';
+          });
+        }
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ticker?.dispose();
     _sub?.cancel();
     if (!_closing) {

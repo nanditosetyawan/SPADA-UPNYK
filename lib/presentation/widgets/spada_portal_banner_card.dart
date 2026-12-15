@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -38,23 +39,50 @@ class SpadaPortalBannerCard extends StatefulWidget {
 
 class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
     with TickerProviderStateMixin {
+  static const String _liquidShaderAsset = 'shaders/portal_liquid_canopy.frag';
+  static ui.FragmentProgram? _cachedLiquidProgram;
+
   late final AnimationController _ambientController;
   late final AnimationController _pressController;
+  ui.FragmentShader? _liquidShader;
   bool _pressed = false;
   double _touchXFraction = 0.5;
+
+  static Future<ui.FragmentProgram?> _loadLiquidProgram() async {
+    final cached = _cachedLiquidProgram;
+    if (cached != null) return cached;
+    try {
+      final loaded = await ui.FragmentProgram.fromAsset(_liquidShaderAsset);
+      _cachedLiquidProgram = loaded;
+      return loaded;
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _ambientController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 11),
+      duration: const Duration(seconds: 33),
       value: widget.debugPhase ?? 0.0,
     );
     _pressController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 180),
     );
+    _initLiquidShader();
+  }
+
+  Future<void> _initLiquidShader() async {
+    final program = await _loadLiquidProgram();
+    if (!mounted || program == null) return;
+    final shader = program.fragmentShader();
+    setState(() {
+      _liquidShader?.dispose();
+      _liquidShader = shader;
+    });
   }
 
   @override
@@ -90,6 +118,8 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
 
   @override
   void dispose() {
+    _liquidShader?.dispose();
+    _liquidShader = null;
     _ambientController.dispose();
     _pressController.dispose();
     super.dispose();
@@ -114,12 +144,12 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
   }
 
   /// Menghitung progres kilau diagonal [0..1] (atau null saat jeda tenang)
-  /// dari siklus 11 detik: 2 lintasan kilau cepat (~1.1s) diselingi jeda tenang.
+  /// dari siklus 33 detik: 6 lintasan kilau (~5.5s sekali, durasi ~1.2s).
   double? _resolveShieldGlint(double phase, double pressAmount) {
     if (pressAmount > 0.05) {
       return (pressAmount * 0.95).clamp(0.0, 1.0);
     }
-    final sub = (phase * 2.0) % 1.0; // 2 kali per 11 detik (~5.5s sekali)
+    final sub = (phase * 6.0) % 1.0; // 6 kali per 33 detik (~5.5s sekali)
     const sweepWindow = 0.22; // ~1.2 detik melintas mulus
     if (sub > sweepWindow) return null;
     return Curves.easeInOutCubic.transform(sub / sweepWindow);
@@ -179,6 +209,7 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
                                 phase: _ambientController.value,
                                 pressAmount: _pressController.value,
                                 touchXFraction: _touchXFraction,
+                                liquidShader: _liquidShader,
                               ),
                             ),
                           ),
@@ -299,11 +330,123 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     required this.phase,
     required this.pressAmount,
     required this.touchXFraction,
+    required this.liquidShader,
   });
 
   final double phase;
   final double pressAmount;
   final double touchXFraction;
+  final ui.FragmentShader? liquidShader;
+
+  void _paintFluidShader(
+    Canvas canvas,
+    double w,
+    double colorZoneBottom,
+    ui.FragmentShader shader,
+  ) {
+    void setColor(int startIndex, Color color) {
+      shader.setFloat(startIndex, color.r);
+      shader.setFloat(startIndex + 1, color.g);
+      shader.setFloat(startIndex + 2, color.b);
+    }
+
+    shader.setFloat(0, w);
+    shader.setFloat(1, colorZoneBottom);
+    shader.setFloat(2, phase);
+    shader.setFloat(3, pressAmount);
+    shader.setFloat(4, touchXFraction);
+    setColor(5, AppColors.portalTopBase);
+    setColor(8, AppColors.portalWashSky);
+    setColor(11, AppColors.portalWashPeriwinkle);
+    setColor(14, AppColors.portalWashApricot);
+    setColor(17, AppColors.portalWashBlueGlow);
+    setColor(20, AppColors.surfaceCard);
+
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, colorZoneBottom),
+      Paint()..shader = shader,
+    );
+  }
+
+  /// Fallback cat air lembut (bernapas membesar-kecil, bukan balok bergeser)
+  /// pada frame awal sebelum GLSL shader selesai dimuat atau saat headless test.
+  void _paintFallbackWatercolor(
+    Canvas canvas,
+    double w,
+    double colorZoneBottom,
+    double angle,
+  ) {
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, colorZoneBottom),
+      Paint()..color = AppColors.portalTopBase,
+    );
+
+    void drawGaussianBloom(
+      Offset center,
+      double radius,
+      Color color,
+      double alpha,
+    ) {
+      final paint = Paint()
+        ..shader = RadialGradient(
+          colors: <Color>[
+            color.withValues(alpha: alpha),
+            color.withValues(alpha: alpha * 0.78),
+            color.withValues(alpha: alpha * 0.42),
+            color.withValues(alpha: alpha * 0.12),
+            color.withValues(alpha: 0.0),
+          ],
+          stops: const <double>[0.0, 0.28, 0.56, 0.80, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: radius));
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    final theta = angle + 0.5235987756;
+    const off120 = 2.09439510239;
+    const off240 = 4.18879020479;
+    final apriBreath = 0.5 + 0.5 * math.sin(angle + 0.35);
+    final skyBreath = 0.5 + 0.5 * math.sin(angle + off120 + 0.35);
+    final periBreath = 0.5 + 0.5 * math.sin(angle + off240 + 0.35);
+    final boost = 1.0 + pressAmount * 0.12;
+    final baseR = math.max(w * 0.42, colorZoneBottom * 1.15);
+
+    drawGaussianBloom(
+      Offset(
+        w * (0.50 + 0.40 * math.cos(theta + off120)),
+        colorZoneBottom * (0.30 + 0.12 * math.sin(theta + off120)),
+      ),
+      baseR * (0.80 + 0.34 * skyBreath),
+      AppColors.portalWashSky,
+      (0.80 * boost).clamp(0.0, 0.95),
+    );
+    drawGaussianBloom(
+      Offset(
+        w * (0.50 + 0.40 * math.cos(theta + off240)),
+        colorZoneBottom * (0.30 + 0.12 * math.sin(theta + off240)),
+      ),
+      baseR * (0.78 + 0.32 * periBreath),
+      AppColors.portalWashPeriwinkle,
+      (0.76 * boost).clamp(0.0, 0.92),
+    );
+    drawGaussianBloom(
+      Offset(
+        w * (0.50 + 0.40 * math.cos(theta)),
+        colorZoneBottom * (0.30 + 0.12 * math.sin(theta)),
+      ),
+      baseR * (0.80 + 0.34 * apriBreath),
+      AppColors.portalWashApricot,
+      (0.82 * boost).clamp(0.0, 0.95),
+    );
+
+    if (pressAmount > 0.01) {
+      drawGaussianBloom(
+        Offset(w * touchXFraction, colorZoneBottom * 0.38),
+        math.max(w * 0.32, colorZoneBottom * 0.90),
+        AppColors.portalWashBlueGlow,
+        0.28 * pressAmount,
+      );
+    }
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -328,69 +471,19 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     final s3 = math.sin(angle * 3 + 1.4);
     final c3 = math.cos(angle * 3 - 0.9);
 
-    void drawPool(Offset center, double radius, Color color, double alpha) {
-      final paint = Paint()
-        ..shader = RadialGradient(
-          colors: <Color>[
-            color.withValues(alpha: alpha),
-            color.withValues(alpha: alpha * 0.56),
-            color.withValues(alpha: 0.0),
-          ],
-          stops: const <double>[0.0, 0.55, 1.0],
-        ).createShader(Rect.fromCircle(center: center, radius: radius));
-      canvas.drawCircle(center, radius, paint);
-    }
-
     // Klip ketat seluruh kanopi warna + elemen gerak agar berhenti bersih
     // sebelum masuk ke area putih bawah.
     canvas.save();
     canvas.clipRect(Rect.fromLTWH(0, 0, w, colorZoneBottom));
 
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, w, colorZoneBottom),
-      Paint()..color = AppColors.portalTopBase,
-    );
-
-    final boost = 1.0 + pressAmount * 0.14;
-
-    // 2. Tiga kolam warna pastel harmonis mengalir pelan di dalam zona atas.
-    drawPool(
-      Offset(
-        w * (0.18 + 0.12 * sx),
-        colorZoneBottom * (0.38 + 0.14 * cx),
-      ),
-      math.max(w * 0.44, colorZoneBottom * 1.15),
-      AppColors.portalWashSky,
-      (0.84 * boost).clamp(0.0, 0.95),
-    );
-
-    drawPool(
-      Offset(
-        w * (0.54 + 0.14 * cx),
-        colorZoneBottom * (0.32 + 0.15 * s2),
-      ),
-      math.max(w * 0.40, colorZoneBottom * 1.05),
-      AppColors.portalWashPeriwinkle,
-      (0.76 * boost).clamp(0.0, 0.92),
-    );
-
-    drawPool(
-      Offset(
-        w * (0.86 + 0.09 * c2),
-        colorZoneBottom * (0.42 + 0.14 * sx),
-      ),
-      math.max(w * 0.40, colorZoneBottom * 1.05),
-      AppColors.portalWashApricot,
-      (0.84 * boost).clamp(0.0, 0.95),
-    );
-
-    if (pressAmount > 0.01) {
-      drawPool(
-        Offset(w * touchXFraction, colorZoneBottom * 0.42),
-        math.max(w * 0.34, colorZoneBottom * 0.95),
-        AppColors.portalWashBlueGlow,
-        0.30 * pressAmount,
-      );
+    // 2. Kanopi cairan pastel GLSL per-piksel (domain-warped fluid yang
+    //    membesar-kecil seperti air & melebur mulus tanpa tepi balok),
+    //    dengan fallback cat air bernapas sebelum shader selesai dimuat.
+    final activeShader = liquidShader;
+    if (activeShader != null) {
+      _paintFluidShader(canvas, w, colorZoneBottom, activeShader);
+    } else {
+      _paintFallbackWatercolor(canvas, w, colorZoneBottom, angle);
     }
 
     // 3. Dua lengkung cahaya sutra lembut di dalam zona warna atas.
@@ -502,18 +595,24 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     );
     canvas.restore();
 
-    // 5. Scrim putih vertikal di ujung bawah zona warna agar transisi dari
-    //    kanopi warna + 3 bentuk ke bidang putih bawah meluruh mulus 100%
-    //    tanpa warna atau garis menyeberang ke area teks putih.
+    // 5. Scrim putih vertikal di ujung bawah zona warna agar 2 garis sutra
+    //    dan 3 bentuk tipis (serta fallback cat air) meluruh mulus ke bidang
+    //    putih bawah tanpa pernah terpotong tajam di batas kanopi.
     final scrimPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        stops: const <double>[0.0, 0.64, 0.84, 1.0],
+        stops: activeShader != null
+            ? const <double>[0.0, 0.78, 0.91, 1.0]
+            : const <double>[0.0, 0.64, 0.85, 1.0],
         colors: <Color>[
           AppColors.surfaceCard.withValues(alpha: 0.0),
-          AppColors.surfaceCard.withValues(alpha: 0.06),
-          AppColors.surfaceCard.withValues(alpha: 0.68),
+          AppColors.surfaceCard.withValues(
+            alpha: activeShader != null ? 0.0 : 0.04,
+          ),
+          AppColors.surfaceCard.withValues(
+            alpha: activeShader != null ? 0.56 : 0.68,
+          ),
           AppColors.surfaceCard,
         ],
       ).createShader(Rect.fromLTWH(0, 0, w, colorZoneBottom));
@@ -561,6 +660,7 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
   bool shouldRepaint(covariant _PortalBannerTopAmbientPainter oldDelegate) {
     return oldDelegate.phase != phase ||
         oldDelegate.pressAmount != pressAmount ||
-        oldDelegate.touchXFraction != touchXFraction;
+        oldDelegate.touchXFraction != touchXFraction ||
+        oldDelegate.liquidShader != liquidShader;
   }
 }

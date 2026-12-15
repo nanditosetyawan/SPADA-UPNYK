@@ -64,11 +64,23 @@ class AppShell extends ConsumerWidget {
           children: [
             IndexedStack(
               index: currentTab,
-              children: const [
-                HomeScreen(),
-                AttendanceHubScreen(),
-                ServicesHubScreen(),
-                ProfileScreen(),
+              children: [
+                TickerMode(
+                  enabled: currentTab == 0,
+                  child: const HomeScreen(),
+                ),
+                TickerMode(
+                  enabled: currentTab == 1,
+                  child: const AttendanceHubScreen(),
+                ),
+                TickerMode(
+                  enabled: currentTab == 2,
+                  child: const ServicesHubScreen(),
+                ),
+                TickerMode(
+                  enabled: currentTab == 3,
+                  child: const ProfileScreen(),
+                ),
               ],
             ),
             Positioned(

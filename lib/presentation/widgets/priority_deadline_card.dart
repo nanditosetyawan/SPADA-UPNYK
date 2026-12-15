@@ -13,7 +13,7 @@ import 'app_icon.dart';
 ///   mundur) dengan penanda vertikal `3px` semantik.
 /// - Judul tugas & nama mata kuliah diturunkan mendekati tanggal tenggat di
 ///   sisi bawah kartu sambil mempertahankan tinggi lega kartu (`minHeight: 158`).
-class PriorityDeadlineCard extends StatelessWidget {
+class PriorityDeadlineCard extends StatefulWidget {
   const PriorityDeadlineCard({
     super.key,
     required this.entry,
@@ -26,14 +26,57 @@ class PriorityDeadlineCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<PriorityDeadlineCard> createState() => _PriorityDeadlineCardState();
+}
+
+class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _glintController;
+
+  @override
+  void initState() {
+    super.initState();
+    _glintController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 6),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reducedMotion) {
+      _glintController.stop();
+    } else if (!_glintController.isAnimating) {
+      _glintController.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _glintController.dispose();
+    super.dispose();
+  }
+
+  double? _resolveCornerGlint(double phase) {
+    const sweepWindow = 0.24;
+    if (phase > sweepWindow) return null;
+    return Curves.easeInOutCubic.transform(phase / sweepWindow);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final item = entry.item;
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final item = widget.entry.item;
     final due = item.dueAt;
     final isUrgent = !item.isSubmitted &&
         due != null &&
-        due > nowMs &&
-        (due - nowMs) <= const Duration(hours: 5).inMilliseconds;
-    final isOverdue = !item.isSubmitted && due != null && due <= nowMs;
+        due > widget.nowMs &&
+        (due - widget.nowMs) <= const Duration(hours: 5).inMilliseconds;
+    final isOverdue = !item.isSubmitted && due != null && due <= widget.nowMs;
 
     final Color borderColor;
     final Color cornerWashPrimary;
@@ -73,7 +116,7 @@ class PriorityDeadlineCard extends StatelessWidget {
 
     final topStatusLabel = due == null
         ? (item.submissionStatus ?? 'Tanpa tenggat')
-        : formatCountdown(due, nowMs, isSubmitted: item.isSubmitted);
+        : formatCountdown(due, widget.nowMs, isSubmitted: item.isSubmitted);
     final bottomDeadlineDate =
         due == null ? 'Belum ada batas waktu' : formatEpochReadable(due);
     final radius = BorderRadius.circular(AppRadii.cardRound);
@@ -96,7 +139,7 @@ class PriorityDeadlineCard extends StatelessWidget {
             child: Material(
               color: Colors.transparent,
               child: InkWell(
-                onTap: onTap,
+                onTap: widget.onTap,
                 borderRadius: radius,
                 splashColor: accentColor.withValues(alpha: 0.06),
                 highlightColor: cornerWashPrimary.withValues(alpha: 0.24),
@@ -116,15 +159,48 @@ class PriorityDeadlineCard extends StatelessWidget {
                       ),
                     ),
 
-                    // Ikon segitiga polos di sudut kanan atas (tanpa kotak/bulat).
+                    // Ikon segitiga polos di sudut kanan atas (tanpa kotak/bulat)
+                    // dengan kilau cahaya diagonal berkala seperti perisai portal.
                     Positioned(
                       top: 18,
                       right: 20,
                       child: IgnorePointer(
-                        child: AppSvgIcon(
-                          cornerIcon,
-                          size: 18,
-                          color: accentColor,
+                        child: AnimatedBuilder(
+                          animation: _glintController,
+                          builder: (context, child) {
+                            final glint = reducedMotion
+                                ? null
+                                : _resolveCornerGlint(_glintController.value);
+                            if (glint == null) return child!;
+                            final center = -0.5 + glint * 2.0;
+                            return ShaderMask(
+                              blendMode: BlendMode.srcATop,
+                              shaderCallback: (bounds) => LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                stops: <double>[
+                                  (center - 0.34).clamp(0.0, 1.0),
+                                  (center - 0.12).clamp(0.0, 1.0),
+                                  center.clamp(0.0, 1.0),
+                                  (center + 0.12).clamp(0.0, 1.0),
+                                  (center + 0.34).clamp(0.0, 1.0),
+                                ],
+                                colors: <Color>[
+                                  AppColors.surfaceCard.withValues(alpha: 0.0),
+                                  AppColors.surfaceCard.withValues(alpha: 0.56),
+                                  AppColors.surfaceCard,
+                                  AppColors.surfaceCard.withValues(alpha: 0.56),
+                                  AppColors.surfaceCard.withValues(alpha: 0.0),
+                                ],
+                              ).createShader(bounds),
+                              child: child,
+                            );
+                          },
+                          child: AppSvgIcon(
+                            cornerIcon,
+                            size: 18,
+                            color: accentColor,
+                          ),
                         ),
                       ),
                     ),
@@ -150,7 +226,7 @@ class PriorityDeadlineCard extends StatelessWidget {
                                 children: [
                                   Container(
                                     width: 3,
-                                    height: 15,
+                                    height: 13,
                                     decoration: BoxDecoration(
                                       color: accentColor,
                                       borderRadius: BorderRadius.circular(99),
@@ -159,7 +235,7 @@ class PriorityDeadlineCard extends StatelessWidget {
                                   const SizedBox(width: 8),
                                   AppSvgIcon(
                                     AppIcons.clock,
-                                    size: 13,
+                                    size: 11.5,
                                     color: statusColor,
                                   ),
                                   const SizedBox(width: 5),
@@ -169,7 +245,7 @@ class PriorityDeadlineCard extends StatelessWidget {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: AppTextStyles.caption.copyWith(
-                                        fontSize: 12.5,
+                                        fontSize: 10.5,
                                         height: 1.2,
                                         fontWeight: FontWeight.w600,
                                         color: statusColor,
@@ -203,7 +279,7 @@ class PriorityDeadlineCard extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
-                                  entry.course.fullname,
+                                  widget.entry.course.fullname,
                                   softWrap: true,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,

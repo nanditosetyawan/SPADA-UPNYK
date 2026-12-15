@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webvault/core/theme/app_tokens.dart';
 import 'package:webvault/data/models/course_item.dart';
@@ -103,7 +106,8 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
 
       final narrowCardSize = tester.getSize(find.byType(SpadaPortalBannerCard));
       expect(narrowCardSize.width, closeTo(280, 1.0));
@@ -168,7 +172,8 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
 
       // Start width & end width kartu Deadline Prioritas harus sama persis
       // dengan kartu Portal Website meski judulnya pendek.
@@ -214,6 +219,139 @@ void main() {
       // Ikon segitiga berada di sudut kanan atas.
       expect(warningRect.center.dx, greaterThan(cardRect.center.dx));
       expect(warningRect.top, lessThan(titleRect.top));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'GLSL shader portal_liquid_canopy.frag terkompilasi, terikat 23 uniform, mulus pada DPR 3.0, loop seamless 0==1, dan tidak bocor ke area putih bawah',
+    (tester) async {
+      // 1. Verifikasi program shader benar-benar termuat dari asset bundle
+      //    dan seluruh 23 slot uniform (0..22) valid tanpa exception.
+      final program = await tester.runAsync(
+        () => ui.FragmentProgram.fromAsset('shaders/portal_liquid_canopy.frag'),
+      );
+      expect(program, isNotNull);
+      final rawShader = program!.fragmentShader();
+      addTearDown(rawShader.dispose);
+      for (var i = 0; i <= 22; i++) {
+        rawShader.setFloat(i, 0.5);
+      }
+
+      // 2. Uji render aktual pada devicePixelRatio 3.0 (setara vivo V2602)
+      //    di beberapa fase untuk memastikan:
+      //    - Kanopi atas berwarna pastel cair (bukan hitam/putih kosong)
+      //    - Warna berubah halus antar fase (0.0 vs 0.50)
+      //    - Fase 0.0 == Fase 1.0 (loop 100% seamless)
+      //    - Bidang putih bawah (x=90%, y=80%) tetap murni #FFFFFF
+      tester.view.physicalSize = const Size(390 * 3, 640 * 3);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.reset);
+
+      final boundaryKey = GlobalKey();
+
+      Future<
+          ({
+            List<int> topLeftSample,
+            List<int> topRightSample,
+            List<int> bottomRightSample,
+          })> sampleAt(
+        double phase,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              backgroundColor: AppColors.bgCanvas,
+              body: Padding(
+                padding: const EdgeInsets.all(20),
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: SpadaPortalBannerCard(
+                    onTap: () {},
+                    debugPhase: phase,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        // Beri waktu async FragmentProgram.fromAsset selesai & repaint.
+        await tester.runAsync(() => Future<void>.delayed(
+          const Duration(milliseconds: 50),
+        ));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        final boundary = boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+        final rgba = await tester.runAsync(() async {
+          final img = await boundary.toImage(pixelRatio: 3.0);
+          try {
+            final bytes = await img.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            );
+            return (
+              width: img.width,
+              height: img.height,
+              data: bytes!.buffer.asUint8List(),
+            );
+          } finally {
+            img.dispose();
+          }
+        });
+
+        List<int> pixelAt(double fx, double fy) {
+          final px = (rgba!.width * fx).round().clamp(0, rgba.width - 1);
+          final py = (rgba.height * fy).round().clamp(0, rgba.height - 1);
+          final off = (py * rgba.width + px) * 4;
+          return <int>[
+            rgba.data[off],
+            rgba.data[off + 1],
+            rgba.data[off + 2],
+            rgba.data[off + 3],
+          ];
+        }
+
+        return (
+          // Area atas kiri (x=14%, y=20%) & atas kanan (x=86%, y=20%).
+          topLeftSample: pixelAt(0.14, 0.20),
+          topRightSample: pixelAt(0.86, 0.20),
+          // Area kanan bawah (x=90%, y=80%) — bidang putih bebas teks.
+          bottomRightSample: pixelAt(0.90, 0.80),
+        );
+      }
+
+      final p0 = await sampleAt(0.0);
+      final pHalf = await sampleAt(0.5);
+      final p1 = await sampleAt(1.0);
+
+      // Phase 0.0: kiri dominan biru muda pekat (B jauh > R), kanan dominan oren pekat (R jauh > B).
+      expect(p0.topLeftSample[3], 255);
+      expect(p0.topLeftSample[2] - p0.topLeftSample[0], greaterThan(45));
+      expect(p0.topRightSample[0] - p0.topRightSample[2], greaterThan(45));
+
+      // Phase 0.5: oren BENAR-BENAR pindah ke KIRI (R jauh > B) & biru muda pindah ke KANAN (B jauh > R).
+      expect(pHalf.topLeftSample[0] - pHalf.topLeftSample[2], greaterThan(45));
+      expect(pHalf.topRightSample[2] - pHalf.topRightSample[0], greaterThan(45));
+
+      // Loop seamless: fase 0.0 dan fase 1.0 identik (toleransi 1-2 LSB dither).
+      expect((p0.topLeftSample[0] - p1.topLeftSample[0]).abs(), lessThanOrEqualTo(2));
+      expect((p0.topLeftSample[1] - p1.topLeftSample[1]).abs(), lessThanOrEqualTo(2));
+      expect((p0.topLeftSample[2] - p1.topLeftSample[2]).abs(), lessThanOrEqualTo(2));
+      expect((p0.topRightSample[0] - p1.topRightSample[0]).abs(), lessThanOrEqualTo(2));
+      expect((p0.topRightSample[2] - p1.topRightSample[2]).abs(), lessThanOrEqualTo(2));
+
+      // Area putih bawah 100% putih murni (#FFFFFF) di semua fase (tidak bocor).
+      for (final sample in <List<int>>[
+        p0.bottomRightSample,
+        pHalf.bottomRightSample,
+        p1.bottomRightSample,
+      ]) {
+        expect(sample[0], 255);
+        expect(sample[1], 255);
+        expect(sample[2], 255);
+      }
       expect(tester.takeException(), isNull);
     },
   );
