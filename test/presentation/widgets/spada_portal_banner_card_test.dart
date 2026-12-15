@@ -255,6 +255,7 @@ void main() {
             List<int> topLeftSample,
             List<int> topRightSample,
             List<int> bottomRightSample,
+            List<List<int>> row,
           })> sampleAt(
         double phase,
       ) async {
@@ -319,28 +320,70 @@ void main() {
           topRightSample: pixelAt(0.86, 0.20),
           // Area kanan bawah (x=90%, y=80%) — bidang putih bebas teks.
           bottomRightSample: pixelAt(0.90, 0.80),
+          // Satu baris penuh kiri->kanan (101 titik) untuk uji kehalusan gradasi.
+          row: <List<int>>[
+            for (var i = 0; i <= 100; i++) pixelAt(0.02 + 0.96 * i / 100, 0.15),
+          ],
         );
       }
 
+      bool isOrange(List<int> c) => c[0] - c[2] > 45;
+      bool isBlue(List<int> c) => c[2] - c[0] > 30;
+
       final p0 = await sampleAt(0.0);
+      final pQ = await sampleAt(0.25);
       final pHalf = await sampleAt(0.5);
+      final pTQ = await sampleAt(0.75);
       final p1 = await sampleAt(1.0);
 
-      // Phase 0.0: kiri dominan biru muda pekat (B jauh > R), kanan dominan oren pekat (R jauh > B).
-      expect(p0.topLeftSample[3], 255);
-      expect(p0.topLeftSample[2] - p0.topLeftSample[0], greaterThan(45));
-      expect(p0.topRightSample[0] - p0.topRightSample[2], greaterThan(45));
+      // Di SETIAP fase ketiga warna selalu hadir bersamaan (tidak pernah ada
+      // posisi satu warna minim/hilang) & gradasi antar-tetangga sangat halus.
+      for (final p in <dynamic>[p0, pQ, pHalf, pTQ]) {
+        final row = p.row as List<List<int>>;
+        expect(row.any(isOrange), isTrue);
+        expect(row.any(isBlue), isTrue);
+        expect(
+          row.any((c) => c[1] - c[0] > 8 && c[2] > 235 && c[0] < 175),
+          isTrue,
+          reason: 'biru muda (cyan lembut) harus selalu hadir',
+        );
+        final orangeShare = row.where(isOrange).length / row.length;
+        final blueShare = row.where(isBlue).length / row.length;
+        expect(orangeShare, greaterThan(0.12));
+        expect(blueShare, greaterThan(0.25));
+        // Gradasi halus: loncatan tajam hanya boleh muncul dari garis tipis
+        // putih (sutra/bentuk tipis) yang menyilang baris, bukan dari warna.
+        var sharp = 0;
+        var worstSmooth = 0;
+        for (var i = 1; i < row.length; i++) {
+          for (var ch = 0; ch < 3; ch++) {
+            final d = (row[i][ch] - row[i - 1][ch]).abs();
+            if (d > 12) {
+              sharp++;
+            } else if (d > worstSmooth) {
+              worstSmooth = d;
+            }
+          }
+        }
+        expect(sharp, lessThanOrEqualTo(12), reason: 'gradasi warna bertabrakan');
+      }
 
-      // Phase 0.5: oren BENAR-BENAR pindah ke KIRI (R jauh > B) & biru muda pindah ke KANAN (B jauh > R).
-      expect(pHalf.topLeftSample[0] - pHalf.topLeftSample[2], greaterThan(45));
-      expect(pHalf.topRightSample[2] - pHalf.topRightSample[0], greaterThan(45));
+      // Warna benar-benar bergeser antar fase.
+      var moved = 0;
+      for (var i = 0; i < p0.row.length; i++) {
+        moved += (p0.row[i][0] - pHalf.row[i][0]).abs();
+      }
+      expect(moved / p0.row.length, greaterThan(8));
 
-      // Loop seamless: fase 0.0 dan fase 1.0 identik (toleransi 1-2 LSB dither).
-      expect((p0.topLeftSample[0] - p1.topLeftSample[0]).abs(), lessThanOrEqualTo(2));
-      expect((p0.topLeftSample[1] - p1.topLeftSample[1]).abs(), lessThanOrEqualTo(2));
-      expect((p0.topLeftSample[2] - p1.topLeftSample[2]).abs(), lessThanOrEqualTo(2));
-      expect((p0.topRightSample[0] - p1.topRightSample[0]).abs(), lessThanOrEqualTo(2));
-      expect((p0.topRightSample[2] - p1.topRightSample[2]).abs(), lessThanOrEqualTo(2));
+      // Loop seamless: fase 0.0 dan fase 1.0 identik (toleransi dither).
+      for (var i = 0; i < p0.row.length; i += 10) {
+        for (var ch = 0; ch < 3; ch++) {
+          expect(
+            (p0.row[i][ch] - p1.row[i][ch]).abs(),
+            lessThanOrEqualTo(2),
+          );
+        }
+      }
 
       // Area putih bawah 100% putih murni (#FFFFFF) di semua fase (tidak bocor).
       for (final sample in <List<int>>[

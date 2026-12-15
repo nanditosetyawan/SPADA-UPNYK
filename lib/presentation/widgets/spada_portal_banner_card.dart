@@ -376,78 +376,55 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     double colorZoneBottom,
     double angle,
   ) {
+    // Palet siklis sama dengan shader GLSL: Biru Muda -> Biru -> Oren -> ulang.
+    // Gradien horizontal 24 titik, ketiga warna selalu berdampingan & halus.
+    const stops = 24;
+    final colors = <Color>[];
+    final positions = <double>[];
+    for (var i = 0; i <= stops; i++) {
+      final x = i / stops;
+      final t = x * 0.96 + phase;
+      colors.add(_cyclicPaletteColor(t));
+      positions.add(x);
+    }
     canvas.drawRect(
       Rect.fromLTWH(0, 0, w, colorZoneBottom),
-      Paint()..color = AppColors.portalTopBase,
-    );
-
-    void drawGaussianBloom(
-      Offset center,
-      double radius,
-      Color color,
-      double alpha,
-    ) {
-      final paint = Paint()
-        ..shader = RadialGradient(
-          colors: <Color>[
-            color.withValues(alpha: alpha),
-            color.withValues(alpha: alpha * 0.78),
-            color.withValues(alpha: alpha * 0.42),
-            color.withValues(alpha: alpha * 0.12),
-            color.withValues(alpha: 0.0),
-          ],
-          stops: const <double>[0.0, 0.28, 0.56, 0.80, 1.0],
-        ).createShader(Rect.fromCircle(center: center, radius: radius));
-      canvas.drawCircle(center, radius, paint);
-    }
-
-    final theta = angle + 0.5235987756;
-    const off120 = 2.09439510239;
-    const off240 = 4.18879020479;
-    final apriBreath = 0.5 + 0.5 * math.sin(angle + 0.35);
-    final skyBreath = 0.5 + 0.5 * math.sin(angle + off120 + 0.35);
-    final periBreath = 0.5 + 0.5 * math.sin(angle + off240 + 0.35);
-    final boost = 1.0 + pressAmount * 0.12;
-    final baseR = math.max(w * 0.42, colorZoneBottom * 1.15);
-
-    drawGaussianBloom(
-      Offset(
-        w * (0.50 + 0.40 * math.cos(theta + off120)),
-        colorZoneBottom * (0.30 + 0.12 * math.sin(theta + off120)),
-      ),
-      baseR * (0.80 + 0.34 * skyBreath),
-      AppColors.portalWashSky,
-      (0.80 * boost).clamp(0.0, 0.95),
-    );
-    drawGaussianBloom(
-      Offset(
-        w * (0.50 + 0.40 * math.cos(theta + off240)),
-        colorZoneBottom * (0.30 + 0.12 * math.sin(theta + off240)),
-      ),
-      baseR * (0.78 + 0.32 * periBreath),
-      AppColors.portalWashPeriwinkle,
-      (0.76 * boost).clamp(0.0, 0.92),
-    );
-    drawGaussianBloom(
-      Offset(
-        w * (0.50 + 0.40 * math.cos(theta)),
-        colorZoneBottom * (0.30 + 0.12 * math.sin(theta)),
-      ),
-      baseR * (0.80 + 0.34 * apriBreath),
-      AppColors.portalWashApricot,
-      (0.82 * boost).clamp(0.0, 0.95),
+      Paint()
+        ..shader = LinearGradient(colors: colors, stops: positions)
+            .createShader(Rect.fromLTWH(0, 0, w, colorZoneBottom)),
     );
 
     if (pressAmount > 0.01) {
-      drawGaussianBloom(
-        Offset(w * touchXFraction, colorZoneBottom * 0.38),
-        math.max(w * 0.32, colorZoneBottom * 0.90),
-        AppColors.portalWashBlueGlow,
-        0.28 * pressAmount,
+      final center = Offset(w * touchXFraction, colorZoneBottom * 0.38);
+      final radius = math.max(w * 0.32, colorZoneBottom * 0.90);
+      final alpha = 0.28 * pressAmount;
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..shader = RadialGradient(
+            colors: <Color>[
+              AppColors.portalWashBlueGlow.withValues(alpha: alpha),
+              AppColors.portalWashBlueGlow.withValues(alpha: 0.0),
+            ],
+          ).createShader(Rect.fromCircle(center: center, radius: radius)),
       );
     }
   }
 
+  /// Padanan Dart dari `cyclicPalette` di shader GLSL.
+  static Color _cyclicPaletteColor(double t) {
+    final colors = <Color>[
+      AppColors.portalWashSky,
+      AppColors.portalWashPeriwinkle,
+      AppColors.portalWashApricot,
+    ];
+    final s = (t - t.floorToDouble()) * 3.0;
+    final idx = s.floor() % 3;
+    var f = s - s.floorToDouble();
+    f = f * f * (3.0 - 2.0 * f);
+    return Color.lerp(colors[idx], colors[(idx + 1) % 3], f)!;
+  }
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
