@@ -285,6 +285,7 @@ void main() {
         }
 
         var maxGradientStep = 0;
+        var maxVerticalMeltStep = 0;
         var minOrange = 999;
         var minSky = 999;
         var minPeri = 999;
@@ -318,6 +319,23 @@ void main() {
               final d = (b[ch] - a[ch]).abs();
               if (d > maxGradientStep) maxGradientStep = d;
             }
+          }
+          // Kehalusan peluruhan vertikal menuju putih (1 piksel demi 1 piksel)
+          // agar tidak tampak seperti garis blur sempit, dan baris paling bawah
+          // murni #FFFFFF.
+          for (final sampleX in <int>[70, 175, 280]) {
+            for (var y = 1; y < h.toInt(); y++) {
+              final prev = at(sampleX, y - 1);
+              final curr = at(sampleX, y);
+              for (var ch = 0; ch < 3; ch++) {
+                final d = (curr[ch] - prev[ch]).abs();
+                if (d > maxVerticalMeltStep) maxVerticalMeltStep = d;
+              }
+            }
+            final bottomPx = at(sampleX, h.toInt() - 1);
+            expect(bottomPx[0], 255);
+            expect(bottomPx[1], 255);
+            expect(bottomPx[2], 255);
           }
           // Puncak tiap warna + pastikan hanya ada TEPAT 1 gugus oren kontras
           // serta oren benar-benar turun mengunjungi sisi bawah dekat gradasi putih.
@@ -363,6 +381,7 @@ void main() {
         final minOrangeY = orangeYs.reduce(math.min);
         return (
           maxGradientStep: maxGradientStep,
+          maxVerticalMeltStep: maxVerticalMeltStep,
           minOrange: minOrange,
           minSky: minSky,
           minPeri: minPeri,
@@ -373,6 +392,8 @@ void main() {
         );
       });
       expect(pureShaderCheck!.maxGradientStep, lessThanOrEqualTo(8));
+      // Peluruhan vertikal 1px->1px wajib ekstra halus (<= 5/255) tanpa efek garis blur.
+      expect(pureShaderCheck.maxVerticalMeltStep, lessThanOrEqualTo(5));
       // Ketiga warna selalu hadir di SETIAP fase (tidak ada yang pucat/hilang).
       expect(pureShaderCheck.minOrange, greaterThan(65));
       expect(pureShaderCheck.minSky, greaterThan(35));

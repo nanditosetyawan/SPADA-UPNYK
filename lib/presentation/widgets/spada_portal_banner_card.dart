@@ -458,10 +458,10 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // Batas ketat zona warna atas: 0.0..0.60 tinggi kartu.
-    // Zona putih teks (0.60..1.00) 100% dilindungi agar warna maupun 3 bentuk
-    // yang bergerak tidak pernah menyeberang ke bidang putih.
-    final colorZoneBottom = h * 0.60;
+    // Batas zona gradasi atas: 0.0..0.64 tinggi kartu agar ruang peluruhan
+    // ke putih terasa lega & tak terputus, sementara zona teks putih bawah
+    // tetap 100% murni (#FFFFFF) tanpa pernah tersentuh warna.
+    final colorZoneBottom = h * 0.64;
 
     // 1. Dasar putih murni di seluruh banner.
     canvas.drawRect(rect, Paint()..color = AppColors.surfaceCard);
@@ -601,28 +601,27 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     );
     canvas.restore();
 
-    // 5. Scrim putih vertikal di ujung bawah zona warna agar 2 garis sutra
-    //    dan 3 bentuk tipis (serta fallback cat air) meluruh mulus ke bidang
-    //    putih bawah tanpa pernah terpotong tajam di batas kanopi.
-    final scrimPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        stops: activeShader != null
-            ? const <double>[0.0, 0.78, 0.91, 1.0]
-            : const <double>[0.0, 0.64, 0.85, 1.0],
-        colors: <Color>[
-          AppColors.surfaceCard.withValues(alpha: 0.0),
-          AppColors.surfaceCard.withValues(
-            alpha: activeShader != null ? 0.0 : 0.04,
-          ),
-          AppColors.surfaceCard.withValues(
-            alpha: activeShader != null ? 0.56 : 0.68,
-          ),
-          AppColors.surfaceCard,
-        ],
-      ).createShader(Rect.fromLTWH(0, 0, w, colorZoneBottom));
-    canvas.drawRect(Rect.fromLTWH(0, 0, w, colorZoneBottom), scrimPaint);
+    // 5. Saat shader aktif, peluruhan warna ke #FFFFFF sudah ditangani penuh
+    //    di dalam shader (OKLab C2 smootherstep), dan bentuk/garis putih
+    //    otomatis menyatu ke putih tanpa perlu scrim kedua yang memotong.
+    //    Scrim lembut hanya dipakai pada fallback Dart sebelum shader siap.
+    if (activeShader == null) {
+      final scrimPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const <double>[0.0, 0.34, 0.58, 0.80, 0.94, 1.0],
+          colors: <Color>[
+            AppColors.surfaceCard.withValues(alpha: 0.0),
+            AppColors.surfaceCard.withValues(alpha: 0.02),
+            AppColors.surfaceCard.withValues(alpha: 0.28),
+            AppColors.surfaceCard.withValues(alpha: 0.76),
+            AppColors.surfaceCard.withValues(alpha: 0.97),
+            AppColors.surfaceCard,
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, w, colorZoneBottom));
+      canvas.drawRect(Rect.fromLTWH(0, 0, w, colorZoneBottom), scrimPaint);
+    }
 
     canvas.restore();
   }

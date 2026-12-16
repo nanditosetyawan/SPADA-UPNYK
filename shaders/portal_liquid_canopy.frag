@@ -172,25 +172,32 @@ void main() {
   vec3 bridgedCool = mix(coolLab, labPeri, skirt * 0.28);
   vec3 lab = mix(bridgedCool, labApri, warmMask * 0.96);
 
-  vec3 liquidColor = fromOklab(lab);
-
-  // Cahaya sentuhan lembut menyatu (tanpa tepi).
+  // Cahaya sentuhan lembut menyatu (tanpa tepi) di ruang OKLab.
   if (uPress > 0.001) {
     vec2 d = (uv - vec2(clamp(uTouchX, 0.10, 0.90), 0.34)) / vec2(0.34, 0.60);
     float g = exp(-dot(d, d)) * 0.55 * uPress;
-    liquidColor = mix(liquidColor, uTouchGlow, g);
+    lab = mix(lab, toOklab(uTouchGlow), g);
   }
 
-  // Peluruhan vertikal mulus ke putih murni (#FFFFFF) di bawah kanopi.
-  float edgeWave = sin(uv.x * 5.0 + a) * 0.020 + cos(uv.x * 3.0 - a * 2.0) * 0.010;
-  float yFade = smoothstep(0.62 + edgeWave, 0.97, uv.y);
-  yFade = yFade * yFade * (3.0 - 2.0 * yFade);
+  // Peluruhan vertikal ekstra-panjang & mulus di ruang OKLab dengan kurva
+  // C2 smootherstep (turunan ke-1 & ke-2 nol di kedua ujung -> bebas garis
+  // blur/Mach-band) dari uv.y = 0.30 hingga 0.98 agar warna benar-benar
+  // meluruh menyatu tak terlihat ke bidang putih murni (#FFFFFF) di bawah.
+  float edgeWave = 0.042 * sin(uv.x * 3.2 + a) + 0.022 * cos(uv.x * 2.1 - a + 0.8);
+  float meltStart = 0.38 + edgeWave;
+  float tMelt = clamp((uv.y - meltStart) / max(0.99 - meltStart, 0.01), 0.0, 1.0);
+  float yFade = tMelt * tMelt * tMelt * (tMelt * (tMelt * 6.0 - 15.0) + 10.0);
 
-  vec3 finalColor = mix(liquidColor, uSurface, yFade);
+  vec3 labSurface = toOklab(uSurface);
+  vec3 finalColor = fromOklab(mix(lab, labSurface, yFade));
 
-  // Dithering 1/255 area berwarna untuk mencegah banding 8-bit OLED.
+  // Dithering 1/255 area berwarna untuk mencegah banding 8-bit OLED,
+  // berhenti penuh saat sudah menyentuh putih murni (#FFFFFF).
   float dither = fract(sin(dot(fragCoord, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
   finalColor = clamp(finalColor + (dither / 255.0) * (1.0 - yFade), 0.0, 1.0);
+  if (yFade >= 0.999) {
+    finalColor = uSurface;
+  }
 
   fragColor = vec4(finalColor, 1.0);
 }
