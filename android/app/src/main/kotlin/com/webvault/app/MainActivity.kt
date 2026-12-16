@@ -43,6 +43,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        AppIconManager.reconcileIfNeeded(applicationContext)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
         MethodChannel(messenger, CHANNEL)
@@ -206,6 +207,33 @@ class MainActivity : FlutterFragmentActivity() {
                     "tick" -> {
                         val strong = call.argument<Boolean>("strong") ?: false
                         result.success(triggerHapticTick(strong = strong))
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(messenger, APP_ICON_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getActiveIcon" -> {
+                        result.success(AppIconManager.getActiveIcon(applicationContext))
+                    }
+                    "setActiveIcon" -> {
+                        val iconId = call.argument<String>("iconId")
+                        if (iconId.isNullOrBlank() || !AppIconManager.isValidId(iconId)) {
+                            result.error("ARG", "iconId tidak valid.", null)
+                        } else {
+                            val ok = AppIconManager.setActiveIcon(applicationContext, iconId)
+                            if (ok) {
+                                result.success(iconId)
+                            } else {
+                                result.error(
+                                    "ICON_SWITCH_FAILED",
+                                    "Gagal mengganti ikon aplikasi.",
+                                    null,
+                                )
+                            }
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -840,6 +868,7 @@ class MainActivity : FlutterFragmentActivity() {
         const val POWER_CHANNEL = "webvault/power"
         const val SCHEDULER_CHANNEL = "webvault/scheduler"
         const val HAPTICS_CHANNEL = "webvault/haptics"
+        const val APP_ICON_CHANNEL = "webvault/app_icon"
         const val SPEECH_CHANNEL = "webvault/speech"
         const val SPEECH_EVENTS_CHANNEL = "webvault/speech_events"
         private const val REQ_PICK_AUDIO = 9401

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_bg">#ECEFEE</color>
+    <color name="ic_launcher_dark_bg">#343B47</color>
+    <color name="ic_launcher_lebaran_bg">#EEF0EA</color>
+    <color name="ic_launcher_lebaran_dark_bg">#16171A</color>
+    <color name="ic_launcher_christmas_bg">#E3E6E7</color>
+    <color name="ic_launcher_christmas_dark_bg">#191B20</color>
+    <color name="ic_launcher_imlek_bg">#F2ECE3</color>
+    <color name="ic_launcher_imlek_dark_bg">#191923</color>
+</resources>

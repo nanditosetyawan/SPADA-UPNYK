@@ -286,6 +286,16 @@ abstract final class AppSpacing {
 
 abstract final class AppTextStyles {
   static const String fontFamily = 'PlusJakartaSans';
+  static const String brandFontFamily = 'LemonMilk';
+
+  static const TextStyle homeBrandTitle = TextStyle(
+    fontFamily: brandFontFamily,
+    fontSize: 25,
+    fontWeight: FontWeight.w500,
+    height: 1.2,
+    color: AppColors.textPrimary,
+    letterSpacing: 0.5,
+  );
 
   static const TextStyle displayTitle = TextStyle(
     fontFamily: fontFamily,

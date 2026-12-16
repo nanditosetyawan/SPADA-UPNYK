@@ -11,6 +11,7 @@ import '../../core/security/secure_vault_service.dart';
 import '../../core/telemetry/chipset_image_cache.dart';
 import '../../core/telemetry/chipset_visual_resolver.dart';
 import '../../core/telemetry/power_metrics_channel.dart';
+import '../../core/utils/app_icon_channel.dart';
 import '../../core/utils/speech_search_channel.dart';
 import '../../data/models/power_telemetry.dart';
 import '../../data/repositories/academic_repository.dart';
@@ -43,6 +44,10 @@ final screenSecurityChannelProvider = Provider<ScreenSecurityChannel>(
 
 final speechSearchChannelProvider = Provider<SpeechSearchChannel>(
   (ref) => const SpeechSearchChannel(),
+);
+
+final appIconChannelProvider = Provider<AppIconChannel>(
+  (ref) => const AppIconChannel(),
 );
 
 final localNotificationServiceProvider = Provider<LocalNotificationService>(
@@ -119,6 +124,68 @@ final chipsetOnlineImageProvider = FutureProvider.autoDispose
 /// Konfigurasi keamanan global. Panggil `ref.invalidate` setelah menyimpan.
 final appSecurityConfigProvider = FutureProvider<AppSecurityConfig>(
   (ref) => ref.watch(secureVaultProvider).readSecurityConfig(),
+);
+
+/// Pengelola state ikon peluncur aplikasi yang menyinkronkan `AppIconChannel`
+/// (Android PackageManager + SharedPreferences) dengan `SecureVaultService`
+/// sehingga pilihan pengguna tidak pernah kembali ke default sendiri.
+class ActiveAppIconNotifier extends AsyncNotifier<String> {
+  @override
+  Future<String> build() async {
+    final channel = ref.watch(appIconChannelProvider);
+    final vault = ref.watch(secureVaultProvider);
+
+    final nativeId = await channel.getActiveIcon();
+    final config = await vault.readSecurityConfig();
+    final vaultId = AppIconCatalog.normalizeId(config.appIconId);
+
+    if (nativeId != null && AppIconCatalog.isValidId(nativeId)) {
+      if (nativeId == AppIconCatalog.defaultId &&
+          vaultId != AppIconCatalog.defaultId) {
+        // Pulihkan bila penyimpanan native sempat tereset namun vault
+        // masih menyimpan pilihan non-default milik pengguna.
+        await channel.setActiveIcon(vaultId);
+        return vaultId;
+      }
+      if (nativeId != vaultId) {
+        await vault.writeSecurityConfig(config.copyWith(appIconId: nativeId));
+      }
+      return nativeId;
+    }
+
+    return vaultId;
+  }
+
+  /// Menerapkan dan menyimpan pilihan ikon baru secara atomik.
+  Future<bool> selectIcon(String iconId) async {
+    final targetId = AppIconCatalog.normalizeId(iconId);
+    final previousId = state.value ?? AppIconCatalog.defaultId;
+    if (previousId == targetId) return true;
+
+    final channel = ref.read(appIconChannelProvider);
+    final vault = ref.read(secureVaultProvider);
+
+    state = AsyncData<String>(targetId);
+    final current = await vault.readSecurityConfig();
+    final updated = current.copyWith(appIconId: targetId);
+    await vault.writeSecurityConfig(updated);
+
+    final nativeResult = await channel.setActiveIcon(targetId);
+    if (nativeResult == false) {
+      await vault.writeSecurityConfig(current.copyWith(appIconId: previousId));
+      state = AsyncData<String>(previousId);
+      ref.invalidate(appSecurityConfigProvider);
+      return false;
+    }
+
+    ref.invalidate(appSecurityConfigProvider);
+    return true;
+  }
+}
+
+final activeAppIconProvider =
+    AsyncNotifierProvider<ActiveAppIconNotifier, String>(
+  ActiveAppIconNotifier.new,
 );
 
 class _PowerLifecycleObserver with WidgetsBindingObserver {

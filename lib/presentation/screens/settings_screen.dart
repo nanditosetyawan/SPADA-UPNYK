@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/security/secure_vault_service.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/utils/app_icon_channel.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
 import '../providers/app_providers.dart';
@@ -13,6 +14,7 @@ import '../widgets/notification_sound_sheet.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_auth_dialogs.dart';
 import '../widgets/spada_sync_dialog.dart';
+import 'app_icon_picker_screen.dart';
 import 'permissions_onboarding_screen.dart';
 import 'session_logs_screen.dart';
 
@@ -120,6 +122,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final securityConfig = ref.watch(appSecurityConfigProvider).value ??
         const AppSecurityConfig();
     final showAllSemesters = securityConfig.showAllSemesters;
+    final activeIconId =
+        ref.watch(activeAppIconProvider).value ?? securityConfig.appIconId;
+    final activeIcon = AppIconCatalog.byId(activeIconId);
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final animDuration = reduceMotion
         ? const Duration(milliseconds: 1)
@@ -131,7 +136,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         children: [
           const SoftSubPageHeader(
             title: 'Setting',
-            subtitle: 'Mesin, akademik & notifikasi',
+            subtitle: 'Mesin, tampilan & notifikasi',
           ),
           Expanded(
             child: ListView(
@@ -291,6 +296,53 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: Column(
                     children: [
                       _SettingNavRow(
+                        title: 'Icon Aplikasi',
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(7),
+                                border: Border.all(
+                                  color: activeIcon.isDark
+                                      ? AppColors.dividerSoft
+                                      : AppColors.searchBorder,
+                                  width: 1,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Image.asset(
+                                activeIcon.assetPath,
+                                fit: BoxFit.cover,
+                                cacheWidth: 120,
+                                filterQuality: FilterQuality.high,
+                                errorBuilder: (_, __, ___) => const ColoredBox(
+                                  color: AppColors.trackEmpty,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 96),
+                              child: Text(
+                                activeIcon.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.caption,
+                              ),
+                            ),
+                          ],
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AppIconPickerScreen(),
+                          ),
+                        ),
+                      ),
+                      const Divider(height: 1, color: AppColors.dividerSoft),
+                      _SettingNavRow(
                         title: 'Notifikasi',
                         onTap: () => showNotificationSoundSettingsSheet(
                           context,
@@ -429,10 +481,12 @@ class _SettingNavRow extends StatelessWidget {
   const _SettingNavRow({
     required this.title,
     required this.onTap,
+    this.trailing,
   });
 
   final String title;
   final VoidCallback onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -451,6 +505,10 @@ class _SettingNavRow extends StatelessWidget {
                 style: AppTextStyles.cardTitle.copyWith(fontSize: 14.5),
               ),
             ),
+            if (trailing != null) ...[
+              const SizedBox(width: 8),
+              Flexible(flex: 0, child: trailing!),
+            ],
             const SizedBox(width: 8),
             const AppSvgIcon(
               AppIcons.chevronRight,

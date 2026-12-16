@@ -7,6 +7,7 @@ import 'package:timezone/data/latest_10y.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/constants/notification_channels.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../data/models/notification_rule.dart';
 import '../../data/models/web_notification_payload.dart';
 
@@ -34,6 +35,10 @@ typedef NotificationTapCallback = void Function(String? payload);
 class LocalNotificationService implements NotificationDispatcher {
   static final LocalNotificationService instance = LocalNotificationService();
 
+  /// Nama drawable monokrom khusus status bar / panel notifikasi Android
+  /// (menggantikan ikon bawaan Flutter).
+  static const String notificationSmallIcon = 'ic_stat_spada';
+
   LocalNotificationService({
     FlutterLocalNotificationsPlugin? plugin,
     int Function()? clock,
@@ -59,7 +64,7 @@ class LocalNotificationService implements NotificationDispatcher {
     if (_initialized) return;
     _ensureTimezoneInitialized();
     const settings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings(notificationSmallIcon),
     );
     await _plugin.initialize(
       settings: settings,
@@ -230,6 +235,8 @@ class LocalNotificationService implements NotificationDispatcher {
       android: AndroidNotificationDetails(
         channelId,
         channelName,
+        icon: notificationSmallIcon,
+        color: AppColors.accentBlue,
         importance: Importance.max,
         priority: Priority.high,
         sound: NotificationChannels.androidSoundFromString(soundName),
@@ -266,6 +273,8 @@ class LocalNotificationService implements NotificationDispatcher {
           android: AndroidNotificationDetails(
             channelId,
             channelName,
+            icon: notificationSmallIcon,
+            color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
             enableVibration: true,
@@ -293,6 +302,8 @@ class LocalNotificationService implements NotificationDispatcher {
         android: AndroidNotificationDetails(
           rule.channelId,
           rule.ruleName,
+          icon: notificationSmallIcon,
+          color: AppColors.accentBlue,
           importance: Importance.max,
           priority: Priority.high,
           sound: NotificationChannels.androidSoundFromString(
@@ -327,6 +338,8 @@ class LocalNotificationService implements NotificationDispatcher {
             NotificationChannels.alertChannelId,
             NotificationChannels.alertChannelName,
             channelDescription: NotificationChannels.alertChannelDescription,
+            icon: notificationSmallIcon,
+            color: AppColors.accentBlue,
             importance: Importance.high,
             priority: Priority.high,
             sound: RawResourceAndroidNotificationSound(
@@ -347,6 +360,8 @@ class LocalNotificationService implements NotificationDispatcher {
             NotificationChannels.alertChannelId,
             NotificationChannels.alertChannelName,
             channelDescription: NotificationChannels.alertChannelDescription,
+            icon: notificationSmallIcon,
+            color: AppColors.accentBlue,
             importance: Importance.high,
             priority: Priority.high,
           ),
@@ -410,6 +425,8 @@ class LocalNotificationService implements NotificationDispatcher {
       NotificationChannels.syncProgressChannelId,
       NotificationChannels.syncProgressChannelName,
       channelDescription: NotificationChannels.syncProgressChannelDescription,
+      icon: notificationSmallIcon,
+      color: AppColors.accentBlue,
       importance: Importance.defaultImportance,
       priority: Priority.defaultPriority,
       ongoing: true,
@@ -551,6 +568,8 @@ class LocalNotificationService implements NotificationDispatcher {
           android: AndroidNotificationDetails(
             channelId,
             'Notifikasi Akademik',
+            icon: notificationSmallIcon,
+            color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
             sound: NotificationChannels.androidSoundFromString(sound),
@@ -569,6 +588,8 @@ class LocalNotificationService implements NotificationDispatcher {
           android: AndroidNotificationDetails(
             channelId,
             'Notifikasi Akademik',
+            icon: notificationSmallIcon,
+            color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
             enableVibration: true,
@@ -624,6 +645,8 @@ class LocalNotificationService implements NotificationDispatcher {
           android: AndroidNotificationDetails(
             channelId,
             'Notifikasi Akademik',
+            icon: notificationSmallIcon,
+            color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
             sound: NotificationChannels.androidSoundFromString(sound),
@@ -644,6 +667,8 @@ class LocalNotificationService implements NotificationDispatcher {
           android: AndroidNotificationDetails(
             channelId,
             'Notifikasi Akademik',
+            icon: notificationSmallIcon,
+            color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
             enableVibration: true,

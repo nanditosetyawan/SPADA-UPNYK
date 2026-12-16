@@ -335,9 +335,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'SPADA UPNYK',
-                    style: AppTextStyles.displayTitle,
+                  const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'SPADA UPNYK',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: AppTextStyles.homeBrandTitle,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(

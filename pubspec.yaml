@@ -41,7 +41,12 @@ flutter:
   assets:
     - assets/icons/
     - assets/images/chipsets/
+    - assets/images/app_icons/
   fonts:
+    - family: LemonMilk
+      fonts:
+        - asset: assets/fonts/LEMONMILK-Medium.otf
+          weight: 500
     - family: PlusJakartaSans
       fonts:
         - asset: assets/fonts/PlusJakartaSans-Regular.ttf

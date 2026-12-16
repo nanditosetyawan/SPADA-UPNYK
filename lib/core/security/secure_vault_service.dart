@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../constants/app_constants.dart';
 import '../constants/notification_channels.dart';
+import '../utils/app_icon_channel.dart';
 
 /// Profil konsumsi baterai Watchdog latar belakang.
 enum WatchdogBatteryMode {
@@ -121,6 +122,7 @@ class AppSecurityConfig {
     this.wifiOnlySync = false,
     this.startupPermissionsPrompted = false,
     this.showAllSemesters = false,
+    this.appIconId = AppIconCatalog.defaultId,
     this.globalNotifSound,
     this.materialNotifSound,
     this.deadlineSoonNotifSound,
@@ -138,6 +140,9 @@ class AppSecurityConfig {
 
   /// Preferensi tampilan semester akademik (`false` = Semester Ini, `true` = Semua).
   final bool showAllSemesters;
+
+  /// ID ikon aplikasi aktif (`AppIconCatalog.all`), default `'default'`.
+  final String appIconId;
 
   /// Suara global ("Setel Suara") untuk semua kategori yang tidak di-override.
   final String? globalNotifSound;
@@ -197,6 +202,7 @@ class AppSecurityConfig {
       startupPermissionsPrompted:
           map['startupPermissionsPrompted'] as bool? ?? false,
       showAllSemesters: map['showAllSemesters'] as bool? ?? false,
+      appIconId: AppIconCatalog.normalizeId(map['appIconId'] as String?),
       globalNotifSound: _validSoundOrNull(map['globalNotifSound']),
       materialNotifSound: _validSoundOrNull(map['materialNotifSound']),
       deadlineSoonNotifSound: _validSoundOrNull(map['deadlineSoonNotifSound']),
@@ -215,6 +221,7 @@ class AppSecurityConfig {
         'wifiOnlySync': wifiOnlySync,
         'startupPermissionsPrompted': startupPermissionsPrompted,
         'showAllSemesters': showAllSemesters,
+        'appIconId': appIconId,
         if (globalNotifSound != null) 'globalNotifSound': globalNotifSound,
         if (materialNotifSound != null) 'materialNotifSound': materialNotifSound,
         if (deadlineSoonNotifSound != null)
@@ -234,6 +241,7 @@ class AppSecurityConfig {
     bool? wifiOnlySync,
     bool? startupPermissionsPrompted,
     bool? showAllSemesters,
+    String? appIconId,
     Object? globalNotifSound = _unset,
     Object? materialNotifSound = _unset,
     Object? deadlineSoonNotifSound = _unset,
@@ -250,6 +258,9 @@ class AppSecurityConfig {
       startupPermissionsPrompted:
           startupPermissionsPrompted ?? this.startupPermissionsPrompted,
       showAllSemesters: showAllSemesters ?? this.showAllSemesters,
+      appIconId: appIconId != null
+          ? AppIconCatalog.normalizeId(appIconId)
+          : this.appIconId,
       globalNotifSound: identical(globalNotifSound, _unset)
           ? this.globalNotifSound
           : globalNotifSound as String?,
@@ -270,7 +281,7 @@ class AppSecurityConfig {
 
   @override
   String toString() =>
-      'AppSecurityConfig(biometric: $biometricEnabled, lock: ${autoLockTimeoutSec}s, secure: $globalFlagSecure, battery: ${batteryMode.value}, engine: ${engineMode.value}, startupPerm: $startupPermissionsPrompted, allSemesters: $showAllSemesters)';
+      'AppSecurityConfig(biometric: $biometricEnabled, lock: ${autoLockTimeoutSec}s, secure: $globalFlagSecure, battery: ${batteryMode.value}, engine: ${engineMode.value}, startupPerm: $startupPermissionsPrompted, allSemesters: $showAllSemesters, icon: $appIconId)';
 }
 
 /// Pembungkus flutter_secure_storage (Android Keystore) untuk data rahasia.
