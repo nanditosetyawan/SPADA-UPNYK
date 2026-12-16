@@ -4,13 +4,13 @@
 
 // Uniforms wajib selaras urutan slot float di SpadaPortalBannerCard:
 // [0..1]   uSize       : lebar & tinggi zona warna atas (0..colorZoneBottom)
-// [2]      uPhase      : fase loop mulus [0.0..1.0] (siklus 33 detik)
+// [2]      uPhase      : fase loop mulus [0.0..1.0] (siklus 54 detik)
 // [3]      uPress      : intensitas sentuhan [0.0..1.0]
 // [4]      uTouchX     : posisi horizontal sentuhan ternormalisasi [0.0..1.0]
 // [5..7]   uBase       : AppColors.portalTopBase
 // [8..10]  uSky        : AppColors.portalWashSky (biru muda)
 // [11..13] uPeriwinkle : AppColors.portalWashPeriwinkle (biru)
-// [14..16] uApricot    : AppColors.portalWashApricot (oren hangat)
+// [14..16] uApricot    : AppColors.portalWashApricot (oren hangat - 1 aksen utama)
 // [17..19] uTouchGlow  : AppColors.portalWashBlueGlow
 // [20..22] uSurface    : AppColors.surfaceCard (#FFFFFF)
 uniform vec2 uSize;
@@ -28,7 +28,7 @@ out vec4 fragColor;
 
 const float TWO_PI = 6.28318530718;
 
-// ---- OKLab: pencampuran perseptual (biru <-> oren tidak lewat abu-abu keruh) ----
+// ---- OKLab: pencampuran perseptual konstan-luminans (anti keruh/abu-abu) ----
 vec3 srgbToLinear(vec3 c) {
   return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }
@@ -68,26 +68,29 @@ vec3 fromOklab(vec3 lab) {
   return linearToSrgb(lin);
 }
 
-// Satu "kolam" warna: elips Gaussian miring yang mengorbit mandiri.
-// home  : titik pusat orbit (uv)      orbit : radius orbit (uv)
-// kx,ky : harmonik BULAT bertanda (arah & kecepatan beda tiap kolam)
-// ph    : fase awal                  rot0  : kemiringan dasar (rad, ~±20°)
-float pool(
-  vec2 uv, float a, vec2 home, vec2 orbit, vec2 k, vec2 ph,
-  float rot0, float rotVar, float size
-) {
-  vec2 c = home + vec2(
-    orbit.x * sin(k.x * a + ph.x),
-    orbit.y * cos(k.y * a + ph.y)
-  );
-  float rot = rot0 + rotVar * sin((k.y - k.x) * a + ph.x + 1.1);
-  float breathe = 1.0 + 0.13 * sin((k.x - k.y) * a + ph.y * 1.7);
-  vec2 radii = vec2(0.17, 0.30) * size * breathe;
-  vec2 d = uv - c;
+// Elips Gaussian miring halus (C-tak-hingga tanpa tepi/cincin).
+float softBlob(vec2 pos, vec2 center, vec2 radii, float rot) {
+  vec2 d = pos - center;
   float cr = cos(rot);
   float sr = sin(rot);
-  vec2 r = vec2(d.x * cr + d.y * sr, -d.x * sr + d.y * cr) / radii;
+  vec2 r = vec2(d.x * cr + d.y * sr, -d.x * sr + d.y * cr) / max(radii, vec2(0.001));
   return exp(-dot(r, r));
+}
+
+// Lintasan penjelajahan LUAS & tak-monoton untuk 1 sorotan oren tunggal:
+// memadukan harmonik bulat 1x + 2x + 3x sehingga menjelajahi seluruh lebar
+// (x: 0.12..0.89) maupun kedalaman vertikal dari atas hingga turun mendekati
+// batas gradasi putih bawah (y: 0.22..0.72) dalam siklus 54 detik.
+vec2 orangeWanderPos(float a) {
+  float x = 0.50
+          + 0.31 * cos(a)
+          + 0.13 * sin(2.0 * a + 1.15)
+          + 0.045 * cos(3.0 * a - 0.70);
+  float y = 0.46
+          + 0.17 * sin(2.0 * a + 0.45)
+          + 0.09 * cos(a - 0.80)
+          + 0.05 * sin(3.0 * a + 1.85);
+  return vec2(x, y);
 }
 
 void main() {
@@ -95,37 +98,79 @@ void main() {
   vec2 fragCoord = FlutterFragCoord().xy;
   vec2 uv = clamp(fragCoord / safeSize, 0.0, 1.0);
 
-  // Seluruh harmonik bilangan BULAT dari 2*pi*uPhase -> loop 33 detik 100%
-  // seamless. Tiap kolam punya harmonik, arah, fase, dan sudut kemiringan
-  // sendiri sehingga tidak ada gerak "kereta" yang saling mengikuti.
+  // Seluruh harmonik kelipatan bulat dari 2*pi*uPhase -> loop 54 detik 100% seamless.
   float a = uPhase * TWO_PI;
 
-  // Enam kolam (2 per warna) tersebar di kanopi, orbit dijaga di dalam frame
-  // dan ukurannya tidak pernah menyusut jauh -> tiap warna selalu hadir.
-  float wS1 = pool(uv, a, vec2(0.16, 0.30), vec2(0.12, 0.14), vec2( 1.0,  2.0), vec2(0.4, 1.9),  0.35, 0.14, 1.00);
-  float wS2 = pool(uv, a, vec2(0.58, 0.50), vec2(0.14, 0.10), vec2(-1.0,  1.0), vec2(2.6, 0.7), -0.30, 0.12, 0.95);
-  float wP1 = pool(uv, a, vec2(0.40, 0.28), vec2(0.16, 0.12), vec2( 2.0, -1.0), vec2(1.2, 3.3),  0.42, 0.15, 1.00);
-  float wP2 = pool(uv, a, vec2(0.88, 0.50), vec2(0.10, 0.12), vec2(-1.0,  2.0), vec2(5.1, 2.2), -0.36, 0.13, 0.95);
-  float wO1 = pool(uv, a, vec2(0.78, 0.28), vec2(0.16, 0.14), vec2( 1.0, -2.0), vec2(3.7, 0.3),  0.30, 0.16, 1.05);
-  float wO2 = pool(uv, a, vec2(0.30, 0.55), vec2(0.14, 0.10), vec2(-2.0,  1.0), vec2(0.9, 4.4), -0.40, 0.14, 0.95);
+  // 1. Domain Warping cair lembut: melengkungkan batas antar-warna seperti
+  //    aliran tinta halus di dalam air sehingga tidak ada bentuk elips kaku.
+  vec2 flow = uv + vec2(
+    0.055 * sin(uv.y * 3.4 + a + 0.6) + 0.028 * cos(uv.x * 2.6 - 2.0 * a + 1.4),
+    0.075 * cos(uv.x * 3.0 - a + 1.1) + 0.032 * sin(uv.y * 2.8 + 2.0 * a - 0.5)
+  );
 
-  // Latar sangat tipis agar tidak ada titik berbobot 0 (cakupan penuh).
-  const float BG = 0.008;
-  float wSum = wS1 + wS2 + wP1 + wP2 + wO1 + wO2 + BG;
+  // 2. Hamparan arus dingin (Biru Muda & Biru Periwinkle) yang luas, sangat
+  //    halus, dan terus bernapas/mengalir mandiri di seluruh kanopi.
+  vec2 s1Pos = vec2(
+    0.34 + 0.26 * sin(a + 0.4) + 0.08 * cos(2.0 * a + 2.1),
+    0.26 + 0.14 * cos(2.0 * a + 0.8)
+  );
+  vec2 s2Pos = vec2(
+    0.72 + 0.22 * cos(a + 2.2) - 0.08 * sin(3.0 * a + 0.5),
+    0.44 + 0.12 * sin(a - 1.3)
+  );
+  vec2 p1Pos = vec2(
+    0.54 + 0.28 * cos(a + 3.9) + 0.09 * sin(2.0 * a - 0.6),
+    0.28 + 0.15 * sin(2.0 * a + 2.4)
+  );
+  vec2 p2Pos = vec2(
+    0.22 + 0.22 * sin(2.0 * a + 1.7) + 0.07 * cos(a + 4.3),
+    0.46 + 0.11 * cos(a + 0.9)
+  );
+
+  float wSky = softBlob(flow, s1Pos, vec2(0.34, 0.52) * (1.0 + 0.12 * sin(a + 1.0)), 0.30 * sin(a))
+             + softBlob(flow, s2Pos, vec2(0.32, 0.48) * (1.0 + 0.11 * cos(2.0 * a)), -0.26 * cos(a));
+  float wPeri = softBlob(flow, p1Pos, vec2(0.34, 0.52) * (1.0 + 0.12 * cos(a + 2.1)), -0.32 * sin(a + 0.8))
+              + softBlob(flow, p2Pos, vec2(0.30, 0.46) * (1.0 + 0.11 * sin(2.0 * a + 1.2)), 0.28 * cos(2.0 * a));
 
   vec3 labSky = toOklab(uSky);
   vec3 labPeri = toOklab(uPeriwinkle);
   vec3 labApri = toOklab(uApricot);
   vec3 labBase = toOklab(uBase);
 
-  // Pencampuran ternormalisasi di ruang OKLab: halus tak-hingga, tanpa tepi,
-  // dan warna berseberangan melebur lewat jalur bersih (bukan abu-abu).
-  vec3 lab = (
-    labSky * (wS1 + wS2) +
-    labPeri * (wP1 + wP2) +
-    labApri * (wO1 + wO2) +
+  // Jaga agar biru muda & biru tetap hidup lembut satu sama lain di seluruh
+  // kanopi dingin tanpa pinggiran tajam maupun pucat.
+  float wSkySharp = pow(max(wSky, 0.0001), 1.55);
+  float wPeriSharp = pow(max(wPeri, 0.0001), 1.55);
+  const float BG = 0.012;
+  vec3 coolLab = (
+    labSky * wSkySharp +
+    labPeri * wPeriSharp +
     labBase * BG
-  ) / wSum;
+  ) / (wSkySharp + wPeriSharp + BG);
+
+  // 3. SATU (1) sorotan oren hangat tunggal (one deliberate focal accent):
+  //    - Inti hangat tunggal yang menjelajah luas kiri <-> tengah <-> kanan.
+  //    - Ekor gradasi super halus di belakang lintasan (selalu menyatu dengan
+  //      inti, tidak pernah terpisah menjadi 2 titik oren).
+  vec2 oCenter = orangeWanderPos(a);
+  vec2 oTrail = orangeWanderPos(a - 0.24);
+  float oBreath = 1.0 + 0.14 * sin(2.0 * a + 0.7) + 0.06 * cos(3.0 * a - 1.1);
+  float oRot = 0.34 * sin(a + 0.5) + 0.16 * cos(2.0 * a - 0.4);
+
+  // Inti oren utama (pekat hangat) + selubung gradasi ekstra-lebar menyatu.
+  // Gaussian murni (tanpa steepening smoothstep) menjaga transisi ekstra halus.
+  float coreField = softBlob(flow, oCenter, vec2(0.26, 0.42) * oBreath, oRot);
+  float wakeField = softBlob(flow, oTrail, vec2(0.35, 0.54) * oBreath, oRot * 0.7);
+
+  // Gabungan tunggal monoton: memuncak tepat di 1 inti oren, melandai ekstra
+  // lembut ke seluruh tepi gradasi tanpa pernah membentuk puncak kedua.
+  float warmMask = clamp(coreField * 1.02 + wakeField * 0.28 * (1.0 - coreField), 0.0, 1.0);
+
+  // Sentuhan tipis periwinkle tepat di pinggiran pertemuan oren <-> biru muda
+  // agar gradasi peralihan selalu tampak jernih pastel (tidak keruh).
+  float skirt = 4.0 * warmMask * (1.0 - warmMask);
+  vec3 bridgedCool = mix(coolLab, labPeri, skirt * 0.28);
+  vec3 lab = mix(bridgedCool, labApri, warmMask * 0.96);
 
   vec3 liquidColor = fromOklab(lab);
 

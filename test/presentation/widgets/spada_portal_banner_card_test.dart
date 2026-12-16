@@ -288,8 +288,19 @@ void main() {
         var minOrange = 999;
         var minSky = 999;
         var minPeri = 999;
-        final gaps = <double>[];
-        for (final phase in <double>[0.0, 0.2, 0.4, 0.6, 0.8]) {
+        var maxOrangeClusters = 0;
+        final orangeXs = <double>[];
+        final orangeYs = <double>[];
+        for (final phase in <double>[
+          0.0,
+          0.125,
+          0.25,
+          0.375,
+          0.5,
+          0.625,
+          0.75,
+          0.875,
+        ]) {
           final px = await renderPhase(phase);
           List<int> at(int x, int y) {
             final o = (y * w.toInt() + x) * 4;
@@ -308,52 +319,71 @@ void main() {
               if (d > maxGradientStep) maxGradientStep = d;
             }
           }
-          // Puncak tiap warna di kanopi (y 0..64): oren (R-B), biru muda (G-R),
-          // biru (B-G). Ketiganya wajib selalu hadir di setiap fase.
+          // Puncak tiap warna + pastikan hanya ada TEPAT 1 gugus oren kontras
+          // serta oren benar-benar turun mengunjungi sisi bawah dekat gradasi putih.
           var orangeScore = -999;
           var skyScore = -999;
           var periScore = -999;
           var orangeX = 0;
-          var skyX = 0;
-          for (var y = 2; y < 64; y += 2) {
-            for (var x = 2; x < w.toInt() - 2; x += 2) {
+          var orangeY = 0;
+          var clusters = 0;
+          var inOrangeCol = false;
+          for (var x = 2; x < w.toInt() - 2; x += 2) {
+            var colMaxOrange = -999;
+            for (var y = 2; y < 82; y += 2) {
               final c = at(x, y);
               final o = c[0] - c[2];
               final s = c[1] - c[0];
               final pw = c[2] - c[1];
+              if (o > colMaxOrange) colMaxOrange = o;
               if (o > orangeScore) {
                 orangeScore = o;
                 orangeX = x;
+                orangeY = y;
               }
-              if (s > skyScore) {
-                skyScore = s;
-                skyX = x;
-              }
+              if (s > skyScore) skyScore = s;
               if (pw > periScore) periScore = pw;
             }
+            final isStrongOrangeCol = colMaxOrange > 50;
+            if (isStrongOrangeCol && !inOrangeCol) {
+              clusters++;
+            }
+            inOrangeCol = isStrongOrangeCol;
           }
+          if (clusters > maxOrangeClusters) maxOrangeClusters = clusters;
           if (orangeScore < minOrange) minOrange = orangeScore;
           if (skyScore < minSky) minSky = skyScore;
           if (periScore < minPeri) minPeri = periScore;
-          gaps.add((orangeX - skyX).toDouble());
+          orangeXs.add(orangeX.toDouble());
+          orangeYs.add(orangeY.toDouble());
         }
-        final gapRange = gaps.reduce(math.max) - gaps.reduce(math.min);
+        final orangeTravelSpan =
+            orangeXs.reduce(math.max) - orangeXs.reduce(math.min);
+        final maxOrangeY = orangeYs.reduce(math.max);
+        final minOrangeY = orangeYs.reduce(math.min);
         return (
           maxGradientStep: maxGradientStep,
           minOrange: minOrange,
           minSky: minSky,
           minPeri: minPeri,
-          gapRange: gapRange,
+          maxOrangeClusters: maxOrangeClusters,
+          orangeTravelSpan: orangeTravelSpan,
+          maxOrangeY: maxOrangeY,
+          minOrangeY: minOrangeY,
         );
       });
-      expect(pureShaderCheck!.maxGradientStep, lessThanOrEqualTo(10));
-      // Ketiga warna selalu hadir pekat di SETIAP fase (tidak ada yang minim).
-      expect(pureShaderCheck.minOrange, greaterThan(60));
+      expect(pureShaderCheck!.maxGradientStep, lessThanOrEqualTo(8));
+      // Ketiga warna selalu hadir di SETIAP fase (tidak ada yang pucat/hilang).
+      expect(pureShaderCheck.minOrange, greaterThan(65));
       expect(pureShaderCheck.minSky, greaterThan(35));
-      expect(pureShaderCheck.minPeri, greaterThan(35));
-      // Bukan "kereta": jarak horizontal puncak oren-biru muda berubah-ubah
-      // karena tiap kolam bergerak mandiri (bukan satu pita yang bergeser).
-      expect(pureShaderCheck.gapRange, greaterThan(40));
+      expect(pureShaderCheck.minPeri, greaterThan(30));
+      // WAJIB tepat 1 sorotan oren kontras (tidak pernah terpecah jadi 2).
+      expect(pureShaderCheck.maxOrangeClusters, 1);
+      // Area jelajah sorotan oren tunggal luas dari kiri ke kanan (> 190px dari 350px)
+      // dan turun mengunjungi zona bawah dekat gradasi putih (maxOrangeY >= 56).
+      expect(pureShaderCheck.orangeTravelSpan, greaterThan(190));
+      expect(pureShaderCheck.maxOrangeY, greaterThanOrEqualTo(56));
+      expect(pureShaderCheck.minOrangeY, lessThanOrEqualTo(36));
 
       // 2. Uji render aktual pada devicePixelRatio 3.0 (setara vivo V2602)
       //    di beberapa fase untuk memastikan:
