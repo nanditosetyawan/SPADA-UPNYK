@@ -46,6 +46,7 @@ abstract final class AppIcons {
   static const String sound = '$_dir/ic_sound.svg';
   static const String timer = '$_dir/ic_timer.svg';
   static const String warning = '$_dir/ic_warning.svg';
+  static const String wavyCheck = '$_dir/ic_wavy_check.svg';
 
   // Utilitas outline
   static const String back = '$_dir/ic_back.svg';
@@ -70,6 +71,7 @@ abstract final class AppIcons {
   static const String settings = '$_dir/ic_settings.svg';
   static const String sync = '$_dir/ic_sync.svg';
   static const String trash = '$_dir/ic_trash.svg';
+  static const String undo = '$_dir/ic_undo.svg';
   static const String userAvatar = '$_dir/ic_user_avatar.svg';
   static const String wifi = '$_dir/ic_wifi.svg';
 }

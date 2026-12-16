@@ -28,6 +28,8 @@ android/app/release/
 # Documentation (excluded per request)
 inspection_spada_upnyk.md
 inspection_spada_upnyk.json
+docs/spada_architecture_and_api_blueprint.md
+docs/TODO_NATIVE_ACTIONS_SAFETY_AUDIT.md
 PROGRESS.md
 
 # IDE & OS

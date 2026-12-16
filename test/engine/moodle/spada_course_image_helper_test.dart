@@ -139,8 +139,8 @@ void main() {
       expect(c2.completionProgress, isNull);
     });
 
-    test('SiteCourse toMap/fromMap/copyWith & databaseVersion v5 menjaga metadata banner utuh', () {
-      expect(AppConstants.databaseVersion, 5);
+    test('SiteCourse toMap/fromMap/copyWith & databaseVersion >= v5 menjaga metadata banner utuh', () {
+      expect(AppConstants.databaseVersion, greaterThanOrEqualTo(5));
       const course = SiteCourse(
         id: 's1:55',
         siteId: 's1',

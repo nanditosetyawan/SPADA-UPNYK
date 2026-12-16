@@ -79,14 +79,18 @@ abstract final class AppColors {
   static const Color portalWashApricot = Color(0xFFFCC892);
   static const Color portalWashBlueGlow = Color(0xFF7CB8FA);
 
-  // Kartu Deadline Prioritas (Beranda) — aksen sudut hangat non-monoton
+  // Kartu Deadline Prioritas (Beranda & Tab Deadline)
   static const Color deadlineBorderWarm = Color(0xFFF6E6DA);
   static const Color deadlineBorderUrgent = Color(0xFFF7DCE1);
+  static const Color deadlineBorderSuccess = Color(0xFFD6F5E3);
   static const Color deadlineWashAmber = Color(0xFFFED7AA);
   static const Color deadlineWashCoral = Color(0xFFFECDD3);
   static const Color deadlineWashInfo = Color(0xFFDBEAFE);
-  static const Color deadlineWashSuccess = Color(0xFFD1FAE5);
+  static const Color deadlineWashSuccess = Color(0xFFDCFCE7);
+  static const Color deadlineWashMint = Color(0xFFD1FAE5);
   static const Color deadlineWarningIcon = Color(0xFFEA580C);
+  static const Color deadlineSuccessIcon = Color(0xFF16A34A);
+  static const Color deadlineSuccessText = Color(0xFF15803D);
 
   static const LinearGradient primaryButtonGradient = LinearGradient(
     begin: Alignment.topLeft,

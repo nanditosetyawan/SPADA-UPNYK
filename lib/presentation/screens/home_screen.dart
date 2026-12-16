@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/security/log_sanitizer.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../data/models/course_item.dart';
 import '../../data/models/course_summary.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
@@ -21,6 +22,7 @@ import '../widgets/soft_components.dart';
 import '../widgets/spada_auth_dialogs.dart';
 import '../widgets/spada_portal_banner_card.dart';
 import '../widgets/spada_sync_dialog.dart';
+import '../widgets/task_manual_done_button.dart';
 import '../widgets/voice_search_sheet.dart';
 import 'browser_screen.dart';
 import 'course_detail_screen.dart';
@@ -41,6 +43,154 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String _query = '';
   bool _syncing = false;
   bool _voiceListening = false;
+  final Set<String> _togglingTaskIds = <String>{};
+
+  Future<DeadlineToggleActionResult> _executeToggleTaskDone(
+    SiteProfile site,
+    CourseItem item, {
+    required bool completed,
+  }) async {
+    if (_togglingTaskIds.contains(item.id)) {
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'Sedang memproses perubahan status...',
+      );
+    }
+    setState(() => _togglingTaskIds.add(item.id));
+    try {
+      final res = await ref
+          .read(spadaSyncServiceProvider)
+          .toggleTaskManualCompletion(site, item, completed: completed);
+      if (!mounted) return res;
+      if (res.ok) {
+        _invalidateAcademic(site.id);
+        ref.invalidate(courseDetailProvider(item.courseId));
+      }
+      return res;
+    } finally {
+      if (mounted) {
+        setState(() => _togglingTaskIds.remove(item.id));
+      }
+    }
+  }
+
+  void _showToggleSuccessSnackBar(
+    SiteProfile site,
+    CourseItem item, {
+    required bool completed,
+    required bool isLoggedIn,
+  }) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          completed
+              ? '"${item.title}" ditandai selesai di SPADA.'
+              : 'Tanda selesai "${item.title}" dibatalkan.',
+        ),
+        action: completed
+            ? SnackBarAction(
+                label: 'Urungkan',
+                textColor: AppColors.accentSky,
+                onPressed: () => unawaited(
+                  _toggleTaskDone(
+                    site,
+                    item.copyWith(manualCompleted: true),
+                    completed: false,
+                    isLoggedIn: isLoggedIn,
+                  ),
+                ),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _openDeadlineFocusOverlay(
+    SiteProfile site,
+    CourseTaskWithCourse entry, {
+    required int nowMs,
+    required Rect cardRect,
+    required bool isLoggedIn,
+  }) async {
+    if (!isLoggedIn) {
+      await showSpadaLoginRequiredDialog(
+        context: context,
+        ref: ref,
+        site: site,
+      );
+      return;
+    }
+    if (_togglingTaskIds.contains(entry.item.id)) return;
+    final nextCompleted = !entry.item.manualCompleted;
+    final confirmed = await showDeadlineFocusActionOverlay(
+      context: context,
+      entry: entry,
+      nowMs: nowMs,
+      cardRect: cardRect,
+      onConfirmToggle: () => _executeToggleTaskDone(
+        site,
+        entry.item,
+        completed: nextCompleted,
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    _showToggleSuccessSnackBar(
+      site,
+      entry.item,
+      completed: nextCompleted,
+      isLoggedIn: isLoggedIn,
+    );
+  }
+
+  Future<void> _toggleTaskDone(
+    SiteProfile site,
+    CourseItem item, {
+    required bool completed,
+    required bool isLoggedIn,
+  }) async {
+    if (!isLoggedIn) {
+      await showSpadaLoginRequiredDialog(
+        context: context,
+        ref: ref,
+        site: site,
+      );
+      return;
+    }
+    final res = await _executeToggleTaskDone(
+      site,
+      item,
+      completed: completed,
+    );
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (res.ok) {
+      _showToggleSuccessSnackBar(
+        site,
+        item,
+        completed: completed,
+        isLoggedIn: isLoggedIn,
+      );
+    } else if (res.authExpired) {
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text('Sesi SPADA habis. Silakan masuk kembali dulu.'),
+        ),
+      );
+    } else {
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            res.errorMessage ?? 'Gagal mengubah status selesai di SPADA.',
+          ),
+        ),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -165,7 +315,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  Future<void> _openBrowser(SiteProfile site, {String? url}) async {
+  Future<void> _openBrowser(
+    SiteProfile site, {
+    String? url,
+    String? courseId,
+  }) async {
     final authenticated = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => BrowserScreen(site: site, initialUrl: url),
@@ -177,6 +331,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ref: ref,
       site: site,
       authenticated: authenticated ?? false,
+      targetCourseId: courseId,
     );
   }
 
@@ -281,13 +436,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
     )..sort((a, b) {
         int rank(CourseTaskWithCourse t) {
-          if (!t.item.isSubmitted &&
+          if (!t.item.isCompleted &&
               t.item.dueAt != null &&
               t.item.dueAt! >= nowMs) {
             return 0;
           }
-          if (!t.item.isSubmitted && t.item.dueAt != null) return 1;
-          if (!t.item.isSubmitted) return 2;
+          if (!t.item.isCompleted && t.item.dueAt != null) return 1;
+          if (!t.item.isCompleted) return 2;
           return 3;
         }
 
@@ -356,18 +511,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
             const SizedBox(width: 12),
-            ValueListenableBuilder<bool>(
-              valueListenable: SpadaSyncSessionManager.isRunning,
-              builder: (context, globalSyncing, _) {
-                final busy = _syncing || globalSyncing;
+            ListenableBuilder(
+              listenable: Listenable.merge(<Listenable>[
+                SpadaSyncSessionManager.isRunning,
+                SpadaSyncSessionManager.isQuietSyncing,
+              ]),
+              builder: (context, _) {
+                final globalSyncing = SpadaSyncSessionManager.isRunning.value;
+                final quietSyncing =
+                    SpadaSyncSessionManager.isQuietSyncing.value;
+                final busy = _syncing || globalSyncing || quietSyncing;
                 return SoftCircleIconButton(
                   icon: AppIcons.sync,
-                  tooltip: busy
+                  tooltip: globalSyncing
                       ? 'Lihat progres sinkronisasi SPADA'
                       : 'Sinkronkan data SPADA',
                   busy: busy,
                   spinWhenBusy: true,
-                  onBusyPressed: () => reopenActiveSpadaSyncDialog(context),
+                  onBusyPressed: globalSyncing
+                      ? () => reopenActiveSpadaSyncDialog(context)
+                      : null,
                   onPressed: () =>
                       _syncNow(site, isLoggedIn: account.isLoggedIn),
                 );
@@ -521,7 +684,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               },
                             ),
                           )
-                        else if (sortedTasks.where((t) => !t.item.isSubmitted).isEmpty)
+                        else if (sortedTasks.where((t) => !t.item.isCompleted).isEmpty)
                           SizedBox(
                             width: double.infinity,
                             child: DecoratedBox(
@@ -550,16 +713,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               for (final t in sortedTasks
-                                  .where((t) => !t.item.isSubmitted)
+                                  .where((t) => !t.item.isCompleted)
                                   .take(2))
                                 PriorityDeadlineCard(
+                                  key: ValueKey<String>(
+                                    'home_deadline_card_${t.item.id}',
+                                  ),
                                   entry: t,
                                   nowMs: nowMs,
+                                  onLongPress: canShowManualDoneToggle(t.item)
+                                      ? (cardRect) => unawaited(
+                                            _openDeadlineFocusOverlay(
+                                              site,
+                                              t,
+                                              nowMs: nowMs,
+                                              cardRect: cardRect,
+                                              isLoggedIn: account.isLoggedIn,
+                                            ),
+                                          )
+                                      : null,
                                   onTap: () => account.isLoggedIn
                                       ? _openBrowser(
                                           site,
                                           url: t.item.itemUrl ??
                                               t.course.viewUrl,
+                                          courseId: t.course.id,
                                         )
                                       : showSpadaLoginRequiredDialog(
                                           context: context,
@@ -715,6 +893,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ? _openBrowser(
                               site,
                               url: t.item.itemUrl ?? t.course.viewUrl,
+                              courseId: t.course.id,
                             )
                           : showSpadaLoginRequiredDialog(
                               context: context,
@@ -767,19 +946,23 @@ class _ActivityTaskRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = entry.item;
     final due = item.dueAt;
-    final isUrgent = !item.isSubmitted &&
+    final done = item.isCompleted;
+    final isUrgent = !done &&
         due != null &&
         due > nowMs &&
         (due - nowMs) <= const Duration(hours: 5).inMilliseconds;
-    final isOverdue = !item.isSubmitted && due != null && due <= nowMs;
+    final isOverdue = !done && due != null && due <= nowMs;
 
     final Color badgeColor;
     final String badgeIcon;
     final StatusPill statusPill;
-    if (item.isSubmitted) {
+    if (done) {
       badgeColor = AppColors.accentBlue;
       badgeIcon = AppIcons.assignmentDone;
-      statusPill = const StatusPill(label: 'Selesai', tone: StatusTone.success);
+      statusPill = StatusPill(
+        label: item.isMarkedDoneOnly ? 'Ditandai' : 'Selesai',
+        tone: StatusTone.success,
+      );
     } else if (isUrgent) {
       badgeColor = AppColors.accentPink;
       badgeIcon = AppIcons.clock;
@@ -795,8 +978,10 @@ class _ActivityTaskRow extends StatelessWidget {
     }
 
     final dueMeta = due == null
-        ? (item.submissionStatus ?? 'Tanpa tenggat')
-        : '${formatCountdown(due, nowMs, isSubmitted: item.isSubmitted)} · ${formatEpochReadable(due)}';
+        ? (item.isMarkedDoneOnly
+            ? 'Ditandai selesai'
+            : (item.submissionStatus ?? 'Tanpa tenggat'))
+        : '${formatCountdown(due, nowMs, isSubmitted: item.isSubmitted, isManualDone: item.isMarkedDoneOnly)} · ${formatEpochReadable(due)}';
 
     return InkWell(
       onTap: onTap,

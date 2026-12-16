@@ -1,29 +1,44 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/theme/app_tokens.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../screens/courses_screen.dart';
 import 'app_icon.dart';
 
-/// Kartu `Deadline Prioritas` spesial (non-monoton, penuh-lebar sejajar kartu
-/// lain, tanpa bayangan, tanpa badge pil):
-/// - Sudut kanan atas menampilkan ikon segitiga peringatan polos (tanpa kotak
-///   atau lingkaran) di atas pendar sudut hangat + dua busur suar tipis.
-/// - Sisi kiri atas menampilkan status batas waktu (`Sudah lewat`, hitungan
-///   mundur) dengan penanda vertikal `3px` semantik.
-/// - Judul tugas & nama mata kuliah diturunkan mendekati tanggal tenggat di
-///   sisi bawah kartu sambil mempertahankan tinggi lega kartu (`minHeight: 158`).
+typedef DeadlineToggleActionResult = ({
+  bool ok,
+  bool authExpired,
+  String? errorMessage,
+});
+
+/// Kartu `Deadline Prioritas` dan kartu tab `Deadline` (penuh-lebar sejajar
+/// kartu lain, tanpa bayangan pada kondisi istirahat, tanpa tombol fisik):
+/// - Tugas aktif/lewat/mendesak: sudut kanan atas menampilkan ikon segitiga
+///   peringatan polos di atas pendar sudut hangat + dua busur suar tipis.
+/// - Tugas selesai (terkumpul maupun ditandai selesai): bentuk, ukuran, dan
+///   layout identik dengan warna hijau muda kalem + ikon `wavyCheck` Coolicons
+///   dengan efek kilau cahaya diagonal yang sama.
+/// - Menekan lama kartu (bila tugas boleh ditandai manual) memunculkan overlay
+///   fokus blur bergaya menu Kredensial dengan tombol melayang `Tandai selesai`
+///   atau `Batal tandai selesai`.
 class PriorityDeadlineCard extends StatefulWidget {
   const PriorityDeadlineCard({
     super.key,
     required this.entry,
     required this.nowMs,
     required this.onTap,
+    this.onLongPress,
+    this.highlightedPreview = false,
   });
 
   final CourseTaskWithCourse entry;
   final int nowMs;
   final VoidCallback onTap;
+  final ValueChanged<Rect>? onLongPress;
+  final bool highlightedPreview;
 
   @override
   State<PriorityDeadlineCard> createState() => _PriorityDeadlineCardState();
@@ -31,6 +46,7 @@ class PriorityDeadlineCard extends StatefulWidget {
 
 class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
     with SingleTickerProviderStateMixin {
+  final GlobalKey _cardKey = GlobalKey();
   late final AnimationController _glintController;
 
   @override
@@ -66,17 +82,27 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
     return Curves.easeInOutCubic.transform(phase / sweepWindow);
   }
 
+  void _triggerLongPress() {
+    if (widget.highlightedPreview || widget.onLongPress == null) return;
+    final box = _cardKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    HapticFeedback.mediumImpact();
+    final origin = box.localToGlobal(Offset.zero);
+    widget.onLongPress!(origin & box.size);
+  }
+
   @override
   Widget build(BuildContext context) {
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final item = widget.entry.item;
     final due = item.dueAt;
-    final isUrgent = !item.isSubmitted &&
+    final done = item.isCompleted;
+    final isUrgent = !done &&
         due != null &&
         due > widget.nowMs &&
         (due - widget.nowMs) <= const Duration(hours: 5).inMilliseconds;
-    final isOverdue = !item.isSubmitted && due != null && due <= widget.nowMs;
+    final isOverdue = !done && due != null && due <= widget.nowMs;
 
     final Color borderColor;
     final Color cornerWashPrimary;
@@ -84,13 +110,15 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
     final Color accentColor;
     final Color statusColor;
     final String cornerIcon;
-    if (item.isSubmitted) {
-      borderColor = AppColors.portalBannerBorder;
+    final double cornerIconSize;
+    if (done) {
+      borderColor = AppColors.deadlineBorderSuccess;
       cornerWashPrimary = AppColors.deadlineWashSuccess;
-      cornerWashSecondary = AppColors.deadlineWashInfo;
-      accentColor = AppColors.successFg;
-      statusColor = AppColors.successFg;
-      cornerIcon = AppIcons.assignmentDone;
+      cornerWashSecondary = AppColors.deadlineWashMint;
+      accentColor = AppColors.deadlineSuccessIcon;
+      statusColor = AppColors.deadlineSuccessText;
+      cornerIcon = AppIcons.wavyCheck;
+      cornerIconSize = 19;
     } else if (isUrgent) {
       borderColor = AppColors.deadlineBorderUrgent;
       cornerWashPrimary = AppColors.deadlineWashCoral;
@@ -98,6 +126,7 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
       accentColor = AppColors.dangerFg;
       statusColor = AppColors.dangerFg;
       cornerIcon = AppIcons.warning;
+      cornerIconSize = 18;
     } else if (isOverdue) {
       borderColor = AppColors.deadlineBorderWarm;
       cornerWashPrimary = AppColors.deadlineWashAmber;
@@ -105,6 +134,7 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
       accentColor = AppColors.deadlineWarningIcon;
       statusColor = AppColors.warningFg;
       cornerIcon = AppIcons.warning;
+      cornerIconSize = 18;
     } else {
       borderColor = AppColors.portalBannerBorder;
       cornerWashPrimary = AppColors.deadlineWashAmber;
@@ -112,203 +142,581 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
       accentColor = AppColors.deadlineWarningIcon;
       statusColor = AppColors.infoFg;
       cornerIcon = AppIcons.warning;
+      cornerIconSize = 18;
     }
 
     final topStatusLabel = due == null
-        ? (item.submissionStatus ?? 'Tanpa tenggat')
-        : formatCountdown(due, widget.nowMs, isSubmitted: item.isSubmitted);
+        ? (item.isSubmitted
+            ? 'Sudah dikumpulkan'
+            : item.isMarkedDoneOnly
+                ? 'Ditandai selesai'
+                : (item.submissionStatus ?? 'Tanpa tenggat'))
+        : formatCountdown(
+            due,
+            widget.nowMs,
+            isSubmitted: item.isSubmitted,
+            isManualDone: item.isMarkedDoneOnly,
+          );
     final bottomDeadlineDate =
         due == null ? 'Belum ada batas waktu' : formatEpochReadable(due);
     final radius = BorderRadius.circular(AppRadii.cardRound);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: SizedBox(
-        width: double.infinity,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: AppColors.surfaceCard,
-            borderRadius: radius,
-            border: Border.all(
-              color: borderColor,
-              width: 1,
-            ),
+    final cardBody = SizedBox(
+      width: double.infinity,
+      child: DecoratedBox(
+        key: _cardKey,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceCard,
+          borderRadius: radius,
+          border: Border.all(
+            color: borderColor,
+            width: 1,
           ),
-          child: ClipRRect(
-            borderRadius: radius,
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: widget.onTap,
-                borderRadius: radius,
-                splashColor: accentColor.withValues(alpha: 0.06),
-                highlightColor: cornerWashPrimary.withValues(alpha: 0.24),
-                child: Stack(
-                  children: [
-                    // Aksen warna spesial sudut kanan atas (spotlight lembut +
-                    // dua busur suar tipis) agar berbeda dari kanopi atas lain.
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: CustomPaint(
-                          painter: _PriorityCornerBeaconPainter(
-                            primaryWash: cornerWashPrimary,
-                            secondaryWash: cornerWashSecondary,
-                            arcTint: accentColor,
-                          ),
+          boxShadow: widget.highlightedPreview
+              ? AppShadows.floatingNavbar
+              : null,
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: widget.highlightedPreview ? null : widget.onTap,
+              // Tahan gesture long-press agar menahan kartu yang sudah
+              // dikumpulkan tidak salah memicu onTap (buka WebView) saat dilepas.
+              onLongPress: widget.highlightedPreview
+                  ? null
+                  : (widget.onLongPress != null ? _triggerLongPress : () {}),
+              borderRadius: radius,
+              splashColor: accentColor.withValues(alpha: 0.06),
+              highlightColor: cornerWashPrimary.withValues(alpha: 0.24),
+              child: Stack(
+                children: [
+                  // Aksen warna spesial sudut kanan atas (spotlight lembut +
+                  // dua busur suar tipis) agar berbeda dari kanopi atas lain.
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: _PriorityCornerBeaconPainter(
+                          primaryWash: cornerWashPrimary,
+                          secondaryWash: cornerWashSecondary,
+                          arcTint: accentColor,
                         ),
                       ),
                     ),
+                  ),
 
-                    // Ikon segitiga polos di sudut kanan atas (tanpa kotak/bulat)
-                    // dengan kilau cahaya diagonal berkala seperti perisai portal.
-                    Positioned(
-                      top: 18,
-                      right: 20,
-                      child: IgnorePointer(
-                        child: AnimatedBuilder(
-                          animation: _glintController,
-                          builder: (context, child) {
-                            final glint = reducedMotion
-                                ? null
-                                : _resolveCornerGlint(_glintController.value);
-                            if (glint == null) return child!;
-                            final center = -0.5 + glint * 2.0;
-                            return ShaderMask(
-                              blendMode: BlendMode.srcATop,
-                              shaderCallback: (bounds) => LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                stops: <double>[
-                                  (center - 0.34).clamp(0.0, 1.0),
-                                  (center - 0.12).clamp(0.0, 1.0),
-                                  center.clamp(0.0, 1.0),
-                                  (center + 0.12).clamp(0.0, 1.0),
-                                  (center + 0.34).clamp(0.0, 1.0),
-                                ],
-                                colors: <Color>[
-                                  AppColors.surfaceCard.withValues(alpha: 0.0),
-                                  AppColors.surfaceCard.withValues(alpha: 0.56),
-                                  AppColors.surfaceCard,
-                                  AppColors.surfaceCard.withValues(alpha: 0.56),
-                                  AppColors.surfaceCard.withValues(alpha: 0.0),
-                                ],
-                              ).createShader(bounds),
-                              child: child,
-                            );
-                          },
-                          child: AppSvgIcon(
-                            cornerIcon,
-                            size: 18,
-                            color: accentColor,
-                          ),
+                  // Ikon polos di sudut kanan atas (segitiga peringatan atau
+                  // segel centang kalem) dengan kilau cahaya diagonal berkala.
+                  Positioned(
+                    top: 18,
+                    right: 20,
+                    child: IgnorePointer(
+                      child: AnimatedBuilder(
+                        animation: _glintController,
+                        builder: (context, child) {
+                          final glint = reducedMotion
+                              ? null
+                              : _resolveCornerGlint(_glintController.value);
+                          if (glint == null) return child!;
+                          final center = -0.5 + glint * 2.0;
+                          return ShaderMask(
+                            blendMode: BlendMode.srcATop,
+                            shaderCallback: (bounds) => LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              stops: <double>[
+                                (center - 0.34).clamp(0.0, 1.0),
+                                (center - 0.12).clamp(0.0, 1.0),
+                                center.clamp(0.0, 1.0),
+                                (center + 0.12).clamp(0.0, 1.0),
+                                (center + 0.34).clamp(0.0, 1.0),
+                              ],
+                              colors: <Color>[
+                                AppColors.surfaceCard.withValues(alpha: 0.0),
+                                AppColors.surfaceCard.withValues(alpha: 0.56),
+                                AppColors.surfaceCard,
+                                AppColors.surfaceCard.withValues(alpha: 0.56),
+                                AppColors.surfaceCard.withValues(alpha: 0.0),
+                              ],
+                            ).createShader(bounds),
+                            child: child,
+                          );
+                        },
+                        child: AppSvgIcon(
+                          cornerIcon,
+                          size: cornerIconSize,
+                          color: accentColor,
                         ),
                       ),
                     ),
+                  ),
 
-                    // Konten utama penuh-lebar: status di atas, lalu judul +
-                    // matkul dirapatkan turun mendekati tanggal di sisi bawah.
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minWidth: double.infinity,
-                        minHeight: 158,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            // Baris kiri atas: penanda prioritas + status waktu
-                            Padding(
-                              padding: const EdgeInsets.only(right: 34),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 3,
-                                    height: 13,
-                                    decoration: BoxDecoration(
-                                      color: accentColor,
-                                      borderRadius: BorderRadius.circular(99),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  AppSvgIcon(
-                                    AppIcons.clock,
-                                    size: 11.5,
-                                    color: statusColor,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
-                                      topStatusLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyles.caption.copyWith(
-                                        fontSize: 10.5,
-                                        height: 1.2,
-                                        fontWeight: FontWeight.w600,
-                                        color: statusColor,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            const SizedBox(height: 26),
-
-                            // Blok bawah: judul tugas + nama matkul turun
-                            // mendekati tanggal tenggat di paling bawah.
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                  // Konten utama penuh-lebar: status di atas, lalu judul +
+                  // matkul dirapatkan turun mendekati tanggal di sisi bawah.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: double.infinity,
+                      minHeight: 158,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          // Baris kiri atas: penanda prioritas + status waktu
+                          Padding(
+                            padding: const EdgeInsets.only(right: 34),
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 12),
+                                Container(
+                                  width: 3,
+                                  height: 13,
+                                  decoration: BoxDecoration(
+                                    color: accentColor,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                AppSvgIcon(
+                                  done ? AppIcons.check : AppIcons.clock,
+                                  size: 11.5,
+                                  color: statusColor,
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
                                   child: Text(
-                                    item.title,
-                                    softWrap: true,
-                                    style: AppTextStyles.cardTitle.copyWith(
-                                      fontSize: 16,
-                                      height: 1.24,
-                                      letterSpacing: -0.2,
-                                      color: AppColors.textPrimary,
+                                    topStatusLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.caption.copyWith(
+                                      fontSize: 10.5,
+                                      height: 1.2,
+                                      fontWeight: FontWeight.w600,
+                                      color: statusColor,
                                     ),
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  widget.entry.course.fullname,
-                                  softWrap: true,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyles.bodyMedium.copyWith(
-                                    fontSize: 12.5,
-                                    height: 1.3,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  bottomDeadlineDate,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyles.caption.copyWith(
-                                    fontSize: 12,
-                                    height: 1.25,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.textSecondary,
                                   ),
                                 ),
                               ],
                             ),
-                          ],
+                          ),
+
+                          const SizedBox(height: 26),
+
+                          // Blok bawah: judul tugas + nama matkul turun
+                          // mendekati tanggal tenggat di paling bawah.
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(right: 12),
+                                child: Text(
+                                  item.title,
+                                  softWrap: true,
+                                  style: AppTextStyles.cardTitle.copyWith(
+                                    fontSize: 16,
+                                    height: 1.24,
+                                    letterSpacing: -0.2,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                widget.entry.course.fullname,
+                                softWrap: true,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.bodyMedium.copyWith(
+                                  fontSize: 12.5,
+                                  height: 1.3,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                bottomDeadlineDate,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.caption.copyWith(
+                                  fontSize: 12,
+                                  height: 1.25,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (widget.highlightedPreview) return cardBody;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: cardBody,
+    );
+  }
+}
+
+/// Menampilkan overlay sorotan blur bergaya menu Kredensial saat pengguna
+/// menekan lama kartu deadline yang mendukung centang manual (`Mark as done`).
+/// - Latar belakang abu-abu tipis blur transparan; ketuk di luar kartu & tombol
+///   aksi langsung menutup mode sorot.
+/// - Ketuk pada kartu yang sedang disorot tidak membatalkan mode sorot.
+/// - Menekan tombol melayang `Tandai selesai` / `Batal tandai selesai`
+///   menjalankan aksi non-destruktif ke SPADA dengan indikator muat & error.
+Future<bool?> showDeadlineFocusActionOverlay({
+  required BuildContext context,
+  required CourseTaskWithCourse entry,
+  required int nowMs,
+  required Rect cardRect,
+  required Future<DeadlineToggleActionResult> Function() onConfirmToggle,
+}) {
+  final reduceMotion = MediaQuery.disableAnimationsOf(context);
+  return Navigator.of(context).push<bool>(
+    PageRouteBuilder<bool>(
+      opaque: false,
+      barrierDismissible: false,
+      transitionDuration:
+          reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
+      reverseTransitionDuration:
+          reduceMotion ? Duration.zero : const Duration(milliseconds: 170),
+      pageBuilder: (routeCtx, animation, _) => _DeadlineFocusBlurOverlay(
+        entry: entry,
+        nowMs: nowMs,
+        cardRect: cardRect,
+        animation: animation,
+        onConfirmToggle: onConfirmToggle,
+      ),
+    ),
+  );
+}
+
+class _DeadlineFocusBlurOverlay extends StatefulWidget {
+  const _DeadlineFocusBlurOverlay({
+    required this.entry,
+    required this.nowMs,
+    required this.cardRect,
+    required this.animation,
+    required this.onConfirmToggle,
+  });
+
+  final CourseTaskWithCourse entry;
+  final int nowMs;
+  final Rect cardRect;
+  final Animation<double> animation;
+  final Future<DeadlineToggleActionResult> Function() onConfirmToggle;
+
+  @override
+  State<_DeadlineFocusBlurOverlay> createState() =>
+      _DeadlineFocusBlurOverlayState();
+}
+
+class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
+  bool _busy = false;
+  String? _errorNotice;
+
+  void _dismiss() {
+    if (_busy) return;
+    Navigator.of(context).pop(false);
+  }
+
+  Future<void> _handleActionTap() async {
+    if (_busy) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _busy = true;
+      _errorNotice = null;
+    });
+    DeadlineToggleActionResult res;
+    try {
+      res = await widget.onConfirmToggle();
+    } catch (_) {
+      res = (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'Gagal mengubah status selesai di SPADA.',
+      );
+    }
+    if (!mounted) return;
+    if (res.ok) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _errorNotice = res.authExpired
+          ? 'Sesi SPADA habis. Silakan masuk kembali dulu.'
+          : (res.errorMessage ?? 'Gagal mengubah status selesai di SPADA.');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final screen = media.size;
+    final safeTop = media.padding.top + 16.0;
+    final safeBottom = media.padding.bottom + 16.0;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final isMarkedDone = widget.entry.item.manualCompleted;
+
+    final curved = CurvedAnimation(
+      parent: widget.animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    final flyCurve = CurvedAnimation(
+      parent: widget.animation,
+      curve: Curves.easeOutBack,
+      reverseCurve: Curves.easeInCubic,
+    );
+
+    const menuHeight = 50.0;
+    const menuGap = 10.0;
+    final maxCardWidth = (screen.width - AppSpacing.lg * 2).clamp(220.0, 9999.0);
+    final cardWidth = widget.cardRect.width.clamp(220.0, maxCardWidth);
+    final cardLeft = widget.cardRect.left.clamp(
+      AppSpacing.lg,
+      (screen.width - cardWidth - AppSpacing.lg).clamp(AppSpacing.lg, screen.width),
+    );
+    final maxCardTop = (screen.height - safeBottom - widget.cardRect.height)
+        .clamp(safeTop, screen.height);
+    final cardTop = widget.cardRect.top.clamp(safeTop, maxCardTop);
+    final spaceBelow =
+        screen.height - safeBottom - (cardTop + widget.cardRect.height);
+    final placeMenuBelow = spaceBelow >= menuHeight + menuGap + 8.0;
+    final menuTop = placeMenuBelow
+        ? (cardTop + widget.cardRect.height + menuGap)
+        : (cardTop - menuHeight - menuGap)
+            .clamp(safeTop, (screen.height - safeBottom - menuHeight).clamp(safeTop, screen.height));
+
+    final cardHighlight = GestureDetector(
+      key: const ValueKey<String>('deadline-highlighted-card'),
+      behavior: HitTestBehavior.opaque,
+      // Ketuk pada kartu yang sedang disorot TIDAK membatalkan mode blur.
+      onTap: () {},
+      child: PriorityDeadlineCard(
+        entry: widget.entry,
+        nowMs: widget.nowMs,
+        onTap: () {},
+        highlightedPreview: true,
+      ),
+    );
+
+    final actionLabel = _busy
+        ? 'Menyimpan...'
+        : (isMarkedDone ? 'Batal tandai selesai' : 'Tandai selesai');
+    final actionIcon = isMarkedDone ? AppIcons.undo : AppIcons.wavyCheck;
+    final actionIconColor =
+        isMarkedDone ? AppColors.textPrimary : AppColors.deadlineSuccessIcon;
+
+    final flyActionButton = ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: 168,
+        maxWidth: cardWidth,
+        minHeight: 48,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.surfaceCard,
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          boxShadow: AppShadows.floatingNavbar,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const ValueKey<String>('deadline-fly-action-button'),
+            onTap: _busy ? null : _handleActionTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_busy)
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.textPrimary,
+                      ),
+                    )
+                  else
+                    AppSvgIcon(
+                      actionIcon,
+                      size: 18,
+                      color: actionIconColor,
+                    ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      actionLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.cardTitle.copyWith(
+                        fontSize: 15,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final errorBanner = _errorNotice == null
+        ? null
+        : GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {},
+            child: Container(
+              key: const ValueKey<String>('deadline-action-error-notice'),
+              width: cardWidth,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceCard,
+                borderRadius: BorderRadius.circular(AppRadii.card),
+                boxShadow: AppShadows.card,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 1),
+                    child: AppSvgIcon(
+                      AppIcons.warning,
+                      size: 16,
+                      color: AppColors.dangerFg,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _errorNotice!,
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.dangerFg,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+
+    final menuAndNotice = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: placeMenuBelow
+          ? [
+              flyActionButton,
+              if (errorBanner != null) ...[
+                const SizedBox(height: 8),
+                errorBanner,
+              ],
+            ]
+          : [
+              if (errorBanner != null) ...[
+                errorBanner,
+                const SizedBox(height: 8),
+              ],
+              flyActionButton,
+            ],
+    );
+
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): _dismiss,
+      },
+      child: Focus(
+        autofocus: true,
+        child: PopScope(
+          canPop: !_busy,
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            resizeToAvoidBottomInset: false,
+            body: AnimatedBuilder(
+              animation: curved,
+              builder: (context, child) {
+                final blurSigma = 10.5 * curved.value;
+                final tintAlpha = 0.22 * curved.value;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fill(
+                      child: GestureDetector(
+                        key: const ValueKey<String>('deadline-blur-backdrop'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _dismiss,
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(
+                            sigmaX: blurSigma,
+                            sigmaY: blurSigma,
+                          ),
+                          child: ColoredBox(
+                            color: AppColors.textPrimary
+                                .withValues(alpha: tintAlpha),
+                          ),
                         ),
                       ),
                     ),
+                    if (child != null) child,
                   ],
-                ),
+                );
+              },
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: cardLeft,
+                    top: cardTop,
+                    width: cardWidth,
+                    child: reduceMotion
+                        ? cardHighlight
+                        : ScaleTransition(
+                            scale: Tween<double>(begin: 0.985, end: 1.02)
+                                .animate(flyCurve),
+                            child: cardHighlight,
+                          ),
+                  ),
+                  Positioned(
+                    left: cardLeft,
+                    top: placeMenuBelow ? menuTop : null,
+                    bottom: placeMenuBelow
+                        ? null
+                        : (screen.height - cardTop + menuGap)
+                            .clamp(16.0, screen.height),
+                    child: reduceMotion
+                        ? menuAndNotice
+                        : FadeTransition(
+                            opacity: curved,
+                            child: ScaleTransition(
+                              scale: Tween<double>(begin: 0.86, end: 1.0)
+                                  .animate(flyCurve),
+                              alignment: placeMenuBelow
+                                  ? Alignment.topLeft
+                                  : Alignment.bottomLeft,
+                              child: menuAndNotice,
+                            ),
+                          ),
+                  ),
+                ],
               ),
             ),
           ),

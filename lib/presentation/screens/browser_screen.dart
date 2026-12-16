@@ -64,9 +64,20 @@ class BrowserScreen extends ConsumerStatefulWidget {
   final WidgetBuilder? webContentBuilder;
 
   static final CircuitBreaker _sharedBreaker = CircuitBreaker();
+  static final Map<String, List<String>> _lastVisitedUrlsBySite =
+      <String, List<String>>{};
 
   /// Breaker bersama di Main Isolate untuk mencegah loop auto-login gagal.
   static CircuitBreaker get sharedBreaker => _sharedBreaker;
+
+  /// Mengambil & mengosongkan daftar URL SPADA yang dikunjungi selama
+  /// sesi [BrowserScreen] terakhir untuk [siteId].
+  static List<String> takeLastVisitedUrls(String siteId) =>
+      _lastVisitedUrlsBySite.remove(siteId) ?? const <String>[];
+
+  /// Khusus pengujian untuk membersihkan riwayat URL kunjungan terakhir.
+  @visibleForTesting
+  static void clearVisitedUrlsForTest() => _lastVisitedUrlsBySite.clear();
 
   /// Mengatur ulang breaker Main Isolate dan memberi tahu Background Isolate.
   static void resetCircuitBreaker(String siteId) {
@@ -108,8 +119,22 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
   bool _hasFirstPaint = false;
   bool _slowServerWarning = false;
   Timer? _slowLoadTimer;
+  final Set<String> _visitedUrls = <String>{};
 
   SiteProfile get _site => widget.site;
+
+  void _recordVisitedUrl(String? rawUrl) {
+    final trimmed = rawUrl?.trim();
+    if (trimmed == null || trimmed.isEmpty || trimmed == 'about:blank') return;
+    if (!_validator.isAllowed(trimmed)) return;
+    _visitedUrls.add(trimmed);
+  }
+
+  void _persistVisitedUrlsForReturn() {
+    if (_visitedUrls.isEmpty) return;
+    BrowserScreen._lastVisitedUrlsBySite[_site.id] =
+        _visitedUrls.toList(growable: false);
+  }
 
   String _loginHookScript() => JsScripts.loginInteractionHook(
         usernameSelector: _site.usernameSelector,
@@ -131,6 +156,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
             _validator.isAllowed(candidate))
         ? candidate
         : _site.baseUrl;
+    _recordVisitedUrl(_startUrl);
     _notifRouter = NotificationRouter(
       notificationLogs: ref.read(notificationLogRepositoryProvider),
       rules: ref.read(notificationRuleRepositoryProvider),
@@ -328,6 +354,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
 
   @override
   void dispose() {
+    _persistVisitedUrlsForReturn();
     _slowLoadTimer?.cancel();
     if (_controller != null && _webViewTimersPaused) {
       _webViewTimersPaused = false;
@@ -587,6 +614,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
       _markFirstPaint();
     }
     if (urlStr == null || !_validator.isAllowed(urlStr)) return;
+    _recordVisitedUrl(urlStr);
 
     // Pastikan skrip anti-idle, hook 401, override Notification, dan hook login
     // terpasang meski fitur DOCUMENT_START_SCRIPT tidak didukung perangkat.
@@ -818,6 +846,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
   Future<void> _exitToApp() async {
     if (_exiting) return;
     _exiting = true;
+    _persistVisitedUrlsForReturn();
     if (!_onLoginPage &&
         _controller != null &&
         widget.webContentBuilder == null) {
@@ -832,6 +861,21 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     }
   }
 
+  Future<void> _handleSystemBack() async {
+    final ctrl = _controller;
+    if (ctrl != null) {
+      try {
+        if (await ctrl.canGoBack()) {
+          await ctrl.goBack();
+          return;
+        }
+      } catch (_) {
+        // Fallback keluar ke aplikasi jika controller belum siap/disposed.
+      }
+    }
+    await _exitToApp();
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(browserSessionProvider(_site.id));
@@ -840,7 +884,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) unawaited(_exitToApp());
+        if (!didPop) unawaited(_handleSystemBack());
       },
       child: Scaffold(
         backgroundColor: AppColors.bgCanvas,
@@ -994,10 +1038,15 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
                               },
                               onLoadStart: (c, url) {
                                 _startSlowLoadWatch();
+                                final u = url?.toString();
+                                _recordVisitedUrl(u);
                                 ref
                                     .read(browserSessionProvider(_site.id)
                                         .notifier)
-                                    .loadStarted(url?.toString());
+                                    .loadStarted(u);
+                              },
+                              onUpdateVisitedHistory: (c, url, isReload) {
+                                _recordVisitedUrl(url?.toString());
                               },
                               onPageCommitVisible: (c, url) {
                                 final u = url?.toString();

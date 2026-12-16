@@ -16,9 +16,11 @@ import '../providers/app_providers.dart';
 import '../providers/spada_session_provider.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/notification_sound_sheet.dart';
+import '../widgets/priority_deadline_card.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_auth_dialogs.dart';
 import '../widgets/spada_sync_dialog.dart';
+import '../widgets/task_manual_done_button.dart';
 import 'browser_screen.dart';
 import 'course_detail_screen.dart';
 
@@ -44,6 +46,69 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
   bool _initialCheckDone = false;
   bool _pastLoadedOnce = false;
   String? _selectedSemesterCode;
+  final Set<String> _togglingTaskIds = <String>{};
+
+  Future<DeadlineToggleActionResult> _executeManualDoneToggle(
+    CourseItem item, {
+    required bool completed,
+  }) async {
+    if (_togglingTaskIds.contains(item.id)) {
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'Sedang memproses perubahan status...',
+      );
+    }
+    setState(() => _togglingTaskIds.add(item.id));
+    try {
+      final res = await ref
+          .read(spadaSyncServiceProvider)
+          .toggleTaskManualCompletion(
+            widget.site,
+            item,
+            completed: completed,
+          );
+      if (!mounted) return res;
+      if (res.ok) {
+        _invalidateProviders();
+        ref.invalidate(courseDetailProvider(item.courseId));
+      }
+      return res;
+    } finally {
+      if (mounted) setState(() => _togglingTaskIds.remove(item.id));
+    }
+  }
+
+  Future<void> _openDeadlineFocusOverlay(
+    CourseTaskWithCourse entry, {
+    required int nowMs,
+    required Rect cardRect,
+  }) async {
+    if (_togglingTaskIds.contains(entry.item.id)) return;
+    final nextCompleted = !entry.item.manualCompleted;
+    final confirmed = await showDeadlineFocusActionOverlay(
+      context: context,
+      entry: entry,
+      nowMs: nowMs,
+      cardRect: cardRect,
+      onConfirmToggle: () => _executeManualDoneToggle(
+        entry.item,
+        completed: nextCompleted,
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          nextCompleted
+              ? '"${entry.item.title}" ditandai selesai di SPADA.'
+              : 'Tanda selesai "${entry.item.title}" dibatalkan.',
+        ),
+      ),
+    );
+  }
 
   bool get _showAllSemesters =>
       ref.read(appSecurityConfigProvider).value?.showAllSemesters ??
@@ -137,7 +202,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
     invalidateSpadaAcademicProviders(ref, widget.site.id);
   }
 
-  Future<void> _openUrl(String url) async {
+  Future<void> _openUrl(String url, {String? courseId}) async {
     final authenticated = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => BrowserScreen(site: widget.site, initialUrl: url),
@@ -149,6 +214,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
       ref: ref,
       site: widget.site,
       authenticated: authenticated ?? false,
+      targetCourseId: courseId,
     );
   }
 
@@ -511,11 +577,11 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
         final sorted = List<CourseTaskWithCourse>.of(filteredRaw)
           ..sort((a, b) {
             int rank(CourseItem it) {
-              if (!it.isSubmitted && it.dueAt != null && it.dueAt! >= nowMs) {
+              if (!it.isCompleted && it.dueAt != null && it.dueAt! >= nowMs) {
                 return 0;
               }
-              if (!it.isSubmitted && it.dueAt != null) return 1;
-              if (!it.isSubmitted) return 2;
+              if (!it.isCompleted && it.dueAt != null) return 1;
+              if (!it.isCompleted) return 2;
               return 3;
             }
 
@@ -526,100 +592,35 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
 
         return RefreshIndicator(
           onRefresh: _syncNow,
-          child: ListView.separated(
+          child: ListView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(
-              16,
+              AppSpacing.lg,
               14,
-              16,
+              AppSpacing.lg,
               AppSpacing.subPageBottomPadding(context),
             ),
             itemCount: sorted.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, i) {
               final entry = sorted[i];
               final it = entry.item;
-              final due = it.dueAt;
-              final isWithin5h = !it.isSubmitted &&
-                  due != null &&
-                  due > nowMs &&
-                  (due - nowMs) <= const Duration(hours: 5).inMilliseconds;
-              final isOverdue = !it.isSubmitted && due != null && due <= nowMs;
-
-              final badgeColor = it.isSubmitted
-                  ? AppColors.accentBlue
-                  : isWithin5h
-                      ? AppColors.accentPink
-                      : isOverdue
-                          ? AppColors.accentOrange
-                          : AppColors.accentPurple;
-
-              final iconAsset = it.isSubmitted
-                  ? AppIcons.assignmentDone
-                  : isWithin5h
-                      ? AppIcons.clock
-                      : AppIcons.assignment;
-
-              final pill = it.isSubmitted
-                  ? const StatusPill(label: 'Selesai', tone: StatusTone.success)
-                  : isWithin5h
-                      ? const StatusPill(
-                          label: '< 5 jam', tone: StatusTone.danger)
-                      : isOverdue
-                          ? const StatusPill(
-                              label: 'Lewat', tone: StatusTone.warning)
-                          : const StatusPill(
-                              label: 'Aktif', tone: StatusTone.info);
-
-              return SoftCard(
-                padding: const EdgeInsets.all(14),
-                onTap: () => _openUrl(it.itemUrl ?? entry.course.viewUrl),
-                child: Row(
-                  children: [
-                    CategoryBadge(
-                      icon: iconAsset,
-                      color: badgeColor,
-                      size: 40,
-                      iconSize: 18,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            it.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${entry.course.fullname} · ${entry.pendingCountInCourse} blm selesai',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.caption,
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            due == null
-                                ? (it.submissionStatus ?? 'Tanpa batas waktu')
-                                : '${formatEpochReadable(due)} · ${formatCountdown(due, nowMs, isSubmitted: it.isSubmitted)}',
-                            style: AppTextStyles.caption.copyWith(
-                              fontWeight:
-                                  isWithin5h ? FontWeight.w700 : FontWeight.w500,
-                              color: isWithin5h
-                                  ? AppColors.dangerFg
-                                  : AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    pill,
-                  ],
+              return PriorityDeadlineCard(
+                key: ValueKey<String>('deadline_tab_card_${it.id}'),
+                entry: entry,
+                nowMs: nowMs,
+                onTap: () => _openUrl(
+                  it.itemUrl ?? entry.course.viewUrl,
+                  courseId: entry.course.id,
                 ),
+                onLongPress: canShowManualDoneToggle(it)
+                    ? (cardRect) => unawaited(
+                          _openDeadlineFocusOverlay(
+                            entry,
+                            nowMs: nowMs,
+                            cardRect: cardRect,
+                          ),
+                        )
+                    : null,
               );
             },
           ),
@@ -716,6 +717,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                       ),
                       onPressed: () => _openUrl(
                         entry.course.attendanceUrl ?? entry.course.viewUrl,
+                        courseId: entry.course.id,
                       ),
                     ),
                   ],
@@ -866,8 +868,10 @@ String formatCountdown(
   int dueMs,
   int nowMs, {
   required bool isSubmitted,
+  bool isManualDone = false,
 }) {
   if (isSubmitted) return 'Sudah dikumpulkan';
+  if (isManualDone) return 'Ditandai selesai';
   final diff = dueMs - nowMs;
   if (diff <= 0) return 'Sudah lewat batas waktu';
   final hours = diff ~/ 3600000;

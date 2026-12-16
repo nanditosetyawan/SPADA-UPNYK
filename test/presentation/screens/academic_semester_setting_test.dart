@@ -470,7 +470,8 @@ void main() {
 
         // Buka tab Deadline: hanya tugas semester aktif, tugas lampau TIDAK bocor!
         await tester.tap(find.text('Deadline'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
         expect(find.text('Tugas Aktif Semester Ini'), findsOneWidget);
         expect(find.text('Tugas Lampau Sudah Lewat'), findsNothing);
         expect(tester.takeException(), isNull);

@@ -372,7 +372,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           children: [
               Text(
                 account.isLoggedIn ? 'Profil Akun' : 'Masuk Akun',
-                style: AppTextStyles.displayTitle,
+                style: AppTextStyles.homeBrandTitle,
               ),
               const SizedBox(height: 4),
               Text(

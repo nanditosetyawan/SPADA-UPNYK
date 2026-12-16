@@ -173,7 +173,7 @@ class AcademicReminderEvaluator {
     for (final t in tasks) {
       final item = t.item;
       final dueAt = item.dueAt;
-      if (dueAt == null || item.isSubmitted) continue;
+      if (dueAt == null || item.isCompleted) continue;
 
       final trigger5h = dueAt - leadMs;
       if (item.reminded5hAt == null && nowMs < dueAt) {
@@ -265,7 +265,7 @@ class AcademicReminderEvaluator {
 
       if (!entry.course.isCurrentSemester ||
           !entry.course.monitorEnabled ||
-          entry.item.isSubmitted ||
+          entry.item.isCompleted ||
           dueAt == null) {
         await _cancel(id5h);
         await _cancel(idClosed);
@@ -473,7 +473,7 @@ class AcademicReminderEvaluator {
       final item = t.item;
       final course = t.course;
       final dueAt = item.dueAt;
-      if (dueAt == null || item.isSubmitted) continue;
+      if (dueAt == null || item.isCompleted) continue;
 
       final deadlineSoonSound = soundConfig != null
           ? soundConfig.resolveDeadlineSoonSound(course.deadlineSound)

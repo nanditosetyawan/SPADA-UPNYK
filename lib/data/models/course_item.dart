@@ -60,6 +60,8 @@ class CourseItem {
     this.dueAt,
     this.isSubmitted = false,
     this.submissionStatus,
+    this.manualCompleted = false,
+    this.canToggleCompletion = false,
     this.reminded5hAt,
     this.remindedClosedAt,
     required this.firstSeenAt,
@@ -78,17 +80,33 @@ class CourseItem {
   final int? dueAt;
   final bool isSubmitted;
   final String? submissionStatus;
+
+  /// Status checklist `Mark as done` Moodle (`course_modules_completion`),
+  /// terpisah sepenuhnya dari [isSubmitted] agar tidak pernah menyentuh
+  /// pengiriman tugas (`mod_assign`).
+  final bool manualCompleted;
+
+  /// Apakah aktivitas memiliki tombol `toggle-manual-completion` di Moodle.
+  final bool canToggleCompletion;
+
   final int? reminded5hAt;
   final int? remindedClosedAt;
   final int firstSeenAt;
   final int updatedAt;
+
+  /// Tugas dianggap tuntas di daftar aktif jika benar-benar dikumpulkan/ditutup
+  /// ATAU ditandai selesai (`Mark as done`) oleh mahasiswa.
+  bool get isCompleted => isSubmitted || manualCompleted;
+
+  /// Benar jika selesai khusus lewat checklist `Mark as done` (bukan upload).
+  bool get isMarkedDoneOnly => manualCompleted && !isSubmitted;
 
   static String makeId(String siteId, String remoteCmid) =>
       '$siteId:$remoteCmid';
 
   bool isDueSoon({required int nowMs, required int leadMs}) {
     final due = dueAt;
-    if (due == null || isSubmitted) return false;
+    if (due == null || isCompleted) return false;
     return nowMs >= due - leadMs && nowMs < due;
   }
 
@@ -106,6 +124,9 @@ class CourseItem {
       dueAt: (map['due_at'] as num?)?.toInt(),
       isSubmitted: ((map['is_submitted'] as num?)?.toInt() ?? 0) != 0,
       submissionStatus: map['submission_status'] as String?,
+      manualCompleted: ((map['manual_completed'] as num?)?.toInt() ?? 0) != 0,
+      canToggleCompletion:
+          ((map['can_toggle_completion'] as num?)?.toInt() ?? 0) != 0,
       reminded5hAt: (map['reminded_5h_at'] as num?)?.toInt(),
       remindedClosedAt: (map['reminded_closed_at'] as num?)?.toInt(),
       firstSeenAt: (map['first_seen_at']! as num).toInt(),
@@ -126,6 +147,8 @@ class CourseItem {
         'due_at': dueAt,
         'is_submitted': isSubmitted ? 1 : 0,
         'submission_status': submissionStatus,
+        'manual_completed': manualCompleted ? 1 : 0,
+        'can_toggle_completion': canToggleCompletion ? 1 : 0,
         'reminded_5h_at': reminded5hAt,
         'reminded_closed_at': remindedClosedAt,
         'first_seen_at': firstSeenAt,
@@ -145,6 +168,8 @@ class CourseItem {
     Object? dueAt = _unset,
     bool? isSubmitted,
     Object? submissionStatus = _unset,
+    bool? manualCompleted,
+    bool? canToggleCompletion,
     Object? reminded5hAt = _unset,
     Object? remindedClosedAt = _unset,
     int? firstSeenAt,
@@ -167,6 +192,8 @@ class CourseItem {
       submissionStatus: identical(submissionStatus, _unset)
           ? this.submissionStatus
           : submissionStatus as String?,
+      manualCompleted: manualCompleted ?? this.manualCompleted,
+      canToggleCompletion: canToggleCompletion ?? this.canToggleCompletion,
       reminded5hAt: identical(reminded5hAt, _unset)
           ? this.reminded5hAt
           : reminded5hAt as int?,

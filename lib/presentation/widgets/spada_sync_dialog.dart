@@ -7,13 +7,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/power_telemetry.dart';
+import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
+import '../../data/repositories/academic_repository.dart';
 import '../../engine/moodle/spada_sync_service.dart';
 import '../../engine/notifications/local_notification_service.dart';
 import '../providers/academic_provider.dart';
 import '../providers/app_providers.dart';
 import '../providers/service_status_provider.dart';
 import '../providers/spada_session_provider.dart';
+import '../screens/browser_screen.dart';
 import 'app_icon.dart';
 import 'soft_components.dart';
 import 'spada_auth_dialogs.dart';
@@ -40,16 +43,32 @@ void invalidateSpadaAcademicProviders(WidgetRef ref, String siteId) {
 ///   membuka kembali pop-up progres yang sama tanpa memulai proses ganda.
 abstract final class SpadaSyncSessionManager {
   static final ValueNotifier<bool> isRunning = ValueNotifier<bool>(false);
+  static final ValueNotifier<bool> isQuietSyncing = ValueNotifier<bool>(false);
+  static int _quietSyncCount = 0;
   static _ActiveSpadaSyncHandle? _active;
 
   static bool get hasActiveSync =>
       _active != null && !_active!.completed && !_active!.disposed;
+
+  static void beginQuietSync() {
+    _quietSyncCount++;
+    if (!isQuietSyncing.value) isQuietSyncing.value = true;
+  }
+
+  static void endQuietSync() {
+    if (_quietSyncCount > 0) _quietSyncCount--;
+    if (_quietSyncCount == 0 && isQuietSyncing.value) {
+      isQuietSyncing.value = false;
+    }
+  }
 
   /// Khusus unit/widget test untuk membersihkan state global antar skenario.
   static void resetForTest() {
     final cur = _active;
     _active = null;
     isRunning.value = false;
+    _quietSyncCount = 0;
+    isQuietSyncing.value = false;
     if (cur != null && !cur.disposed) {
       cur.completed = true;
       cur.modalOpen = false;
@@ -203,34 +222,196 @@ Future<void> _presentSyncModal(
   }
 }
 
-/// Memeriksa apakah akun baru masuk namun belum memiliki data mata kuliah di DB;
-/// bila ya, langsung menampilkan pop-up sinkronisasi agar pengguna tidak bingung
-/// melihat halaman beranda atau presensi yang masih kosong.
+bool _isActivitySubmissionUrl(String rawUrl) {
+  final path = (Uri.tryParse(rawUrl)?.path ?? rawUrl).toLowerCase();
+  return path.contains('/mod/attendance/') ||
+      path.contains('/mod/assign/') ||
+      path.contains('/mod/quiz/') ||
+      path.contains('/mod/workshop/') ||
+      path.contains('/mod/forum/');
+}
+
+Future<List<String>> _resolveTouchedCourseIds({
+  required String siteId,
+  required String? targetCourseId,
+  required List<String> visitedUrls,
+  required List<SiteCourse> existingCourses,
+  required AcademicRepository academicRepo,
+}) async {
+  final matched = <String>{};
+  if (targetCourseId != null && targetCourseId.isNotEmpty) {
+    matched.add(targetCourseId);
+  }
+  if (visitedUrls.isEmpty) return matched.toList(growable: false);
+
+  final byRemoteCourseId = <int, String>{
+    for (final c in existingCourses) c.remoteCourseId: c.id,
+  };
+  final byAttendanceCmid = <int, String>{
+    for (final c in existingCourses)
+      if (c.attendanceCmid != null) c.attendanceCmid!: c.id,
+  };
+
+  final candidateTaskCmids = <String>{};
+  final candidateSessIds = <String>{};
+  var visitedAttendanceWithoutId = false;
+
+  for (final raw in visitedUrls) {
+    final uri = Uri.tryParse(raw);
+    if (uri == null) continue;
+    final path = uri.path.toLowerCase();
+    final idParam = uri.queryParameters['id']?.trim();
+    final idInt = idParam != null ? int.tryParse(idParam) : null;
+
+    if (path.contains('/course/view.php') && idInt != null) {
+      final cid = byRemoteCourseId[idInt];
+      if (cid != null) matched.add(cid);
+    } else if (path.contains('/mod/attendance/')) {
+      final cid = idInt != null ? byAttendanceCmid[idInt] : null;
+      if (cid != null) {
+        matched.add(cid);
+      } else {
+        final sessId = uri.queryParameters['sessid']?.trim();
+        if (sessId != null && sessId.isNotEmpty) {
+          candidateSessIds.add(sessId);
+        } else {
+          visitedAttendanceWithoutId = true;
+        }
+      }
+    } else if ((path.contains('/mod/assign/') || path.contains('/mod/quiz/')) &&
+        idParam != null &&
+        idParam.isNotEmpty) {
+      candidateTaskCmids.add(idParam);
+    }
+  }
+
+  if (candidateTaskCmids.isNotEmpty) {
+    try {
+      final tasks = await academicRepo.getAllTasksForSite(
+        siteId,
+        currentSemesterOnly: false,
+      );
+      for (final entry in tasks) {
+        if (candidateTaskCmids.contains(entry.item.remoteCmid)) {
+          matched.add(entry.course.id);
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (candidateSessIds.isNotEmpty || visitedAttendanceWithoutId) {
+    try {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final sessions = await academicRepo.getAttendanceSessionsForSite(
+        siteId,
+        currentSemesterOnly: false,
+      );
+      for (final entry in sessions) {
+        final submitUrl = entry.session.submitUrl ?? '';
+        final hitSess = candidateSessIds.any(
+          (sid) => submitUrl.contains('sessid=$sid'),
+        );
+        final openFallback = visitedAttendanceWithoutId &&
+            (entry.session.canSubmitNow || entry.session.isOpenAt(nowMs)) &&
+            !entry.session.isRecordedPresent;
+        if (hitSess || openFallback) {
+          matched.add(entry.course.id);
+        }
+      }
+    } catch (_) {}
+  }
+
+  return matched.toList(growable: false);
+}
+
+/// Memeriksa tindak lanjut sinkronisasi segera setelah pengguna kembali dari
+/// [BrowserScreen]:
+/// 1. Bila akun baru masuk dan DB masih kosong -> tampilkan pop-up sinkronisasi awal.
+/// 2. Bila pengguna baru saja mengunjungi halaman presensi, tugas, kuis, atau
+///    mata kuliah -> jalankan pembaruan senyap khusus matkul terkait agar status
+///    presensi/tugas langsung berubah tanpa perlu refresh manual.
 Future<void> syncIfMissingAfterBrowserReturn({
   required BuildContext context,
   required WidgetRef ref,
   required SiteProfile site,
   required bool authenticated,
+  String? targetCourseId,
+  List<String> visitedUrls = const <String>[],
 }) async {
   invalidateSpadaAcademicProviders(ref, site.id);
-  if (!authenticated || !context.mounted) return;
+  if (!context.mounted) return;
   if (SpadaSyncSessionManager.hasActiveSync) {
-    await reopenActiveSpadaSyncDialog(context);
+    if (authenticated) {
+      await reopenActiveSpadaSyncDialog(context);
+    }
     return;
   }
+
+  final effectiveVisited = visitedUrls.isNotEmpty
+      ? visitedUrls
+      : BrowserScreen.takeLastVisitedUrls(site.id);
+
   final academicRepo = ref.read(academicRepositoryProvider);
   final existingCourses = await academicRepo.getCoursesBySite(
     site.id,
     currentSemesterOnly: false,
   );
-  if (!context.mounted || existingCourses.isNotEmpty) return;
-  await runSpadaSyncWithDialog(
-    context: context,
-    ref: ref,
-    site: site,
-    forceFullScan: true,
-    triggerReason: 'Menyiapkan data SPADA Anda',
+  if (!context.mounted) return;
+
+  if (existingCourses.isEmpty) {
+    if (!authenticated) return;
+    await runSpadaSyncWithDialog(
+      context: context,
+      ref: ref,
+      site: site,
+      forceFullScan: true,
+      triggerReason: 'Menyiapkan data SPADA Anda',
+    );
+    return;
+  }
+
+  final hasActiveSession = authenticated || site.authStatus == AuthStatus.active;
+  if (!hasActiveSession) return;
+
+  final touchedCourseIds = await _resolveTouchedCourseIds(
+    siteId: site.id,
+    targetCourseId: targetCourseId,
+    visitedUrls: effectiveVisited,
+    existingCourses: existingCourses,
+    academicRepo: academicRepo,
   );
+  final touchedActivityPath = effectiveVisited.any(_isActivitySubmissionUrl);
+  if (touchedCourseIds.isEmpty && !touchedActivityPath) return;
+
+  ref.read(secureVaultProvider).invalidateSiteCache(site.id);
+  final syncService = ref.read(spadaSyncServiceProvider);
+
+  SpadaSyncSessionManager.beginQuietSync();
+  try {
+    if (touchedCourseIds.isNotEmpty && touchedCourseIds.length <= 4) {
+      for (final cid in touchedCourseIds) {
+        final res = await syncService.syncCourseOnDemand(site, cid);
+        if (context.mounted) {
+          ref.invalidate(courseDetailProvider(cid));
+          invalidateSpadaAcademicProviders(ref, site.id);
+        }
+        if (res.authExpired) break;
+      }
+    } else {
+      await syncService.syncSite(
+        site,
+        forceFullScan: true,
+        includePastSemesters: false,
+      );
+      if (context.mounted) {
+        invalidateSpadaAcademicProviders(ref, site.id);
+      }
+    }
+  } catch (_) {
+    // Gagal jaringan senyap: tidak memunculkan dialog galat yang mengganggu.
+  } finally {
+    SpadaSyncSessionManager.endQuietSync();
+  }
 }
 
 /// Menjalankan sinkronisasi SPADA disertai pop-up progres bersih bergaya

@@ -258,23 +258,26 @@ void main() {
     await tester.tap(find.text('Presensi').last);
     await tester.pumpAndSettle();
     expect(find.text('Presensi Kuliah'), findsOneWidget);
-    expect(find.text('100%'), findsOneWidget);
-    // Presensi Per Mata Kuliah dibungkus SoftCard individual & tanpa tulisan "1 jadwal".
+    expect(find.text('100%'), findsWidgets);
+    // Jadwal Pengingat terpadu membungkus tiap matkul dalam SoftCard individual
+    // beserta progres sesi hadir, tanpa seksi duplikat Presensi Per Mata Kuliah.
     final attendanceScroll = find.descendant(
       of: find.byType(AttendanceHubScreen),
       matching: find.byType(Scrollable),
     );
     await tester.scrollUntilVisible(
-      find.text('Presensi Per Mata Kuliah'),
+      find.text('Jadwal Pengingat'),
       250,
       scrollable: attendanceScroll.first,
     );
     await tester.drag(attendanceScroll.first, const Offset(0, -180));
     await tester.pumpAndSettle();
+    expect(find.text('Presensi Per Mata Kuliah'), findsNothing);
+    expect(find.textContaining('sesi hadir'), findsAtLeastNWidgets(1));
     expect(
       find.descendant(
-        of: find.byType(ProgressListRow),
-        matching: find.byType(SoftCard),
+        of: find.byType(AttendanceHubScreen),
+        matching: find.byType(LinearProgressIndicator),
       ),
       findsAtLeastNWidgets(1),
     );

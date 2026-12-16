@@ -90,6 +90,7 @@ class AppDatabase {
     3: _v3Statements,
     4: _v4Statements,
     5: _v5Statements,
+    6: _v6Statements,
   };
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -194,6 +195,12 @@ CREATE TABLE session_logs (
     ..._v3Statements,
     ..._v4Statements,
     ..._v5Statements,
+    ..._v6Statements,
+  ];
+
+  static const List<String> _v6Statements = <String>[
+    'ALTER TABLE course_items ADD COLUMN manual_completed INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE course_items ADD COLUMN can_toggle_completion INTEGER NOT NULL DEFAULT 0',
   ];
 
   static const List<String> _v5Statements = <String>[

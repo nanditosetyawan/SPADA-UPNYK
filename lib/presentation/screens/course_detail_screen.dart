@@ -12,6 +12,8 @@ import '../providers/academic_provider.dart';
 import '../providers/app_providers.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/soft_components.dart';
+import '../widgets/spada_sync_dialog.dart';
+import '../widgets/task_manual_done_button.dart';
 import 'browser_screen.dart';
 import 'courses_screen.dart';
 
@@ -35,6 +37,52 @@ class CourseDetailScreen extends ConsumerStatefulWidget {
 class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
   bool _syncing = false;
   bool _autoSynced = false;
+  final Set<String> _togglingTaskIds = <String>{};
+
+  Future<void> _toggleManualDone(CourseItem item) async {
+    if (_togglingTaskIds.contains(item.id)) return;
+    final nextCompleted = !item.manualCompleted;
+    setState(() => _togglingTaskIds.add(item.id));
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final res = await ref
+          .read(spadaSyncServiceProvider)
+          .toggleTaskManualCompletion(
+            widget.site,
+            item,
+            completed: nextCompleted,
+          );
+      if (!mounted) return;
+      if (res.ok) {
+        ref.invalidate(courseDetailProvider(widget.courseId));
+        invalidateSpadaAcademicProviders(ref, widget.site.id);
+        messenger?.hideCurrentSnackBar();
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(
+              nextCompleted
+                  ? '"${item.title}" ditandai selesai di SPADA.'
+                  : 'Tanda selesai "${item.title}" dibatalkan.',
+            ),
+          ),
+        );
+      } else {
+        messenger?.hideCurrentSnackBar();
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(
+              res.authExpired
+                  ? 'Sesi SPADA habis. Silakan buka SPADA untuk masuk.'
+                  : (res.errorMessage ??
+                      'Gagal mengubah status selesai di SPADA.'),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _togglingTaskIds.remove(item.id));
+    }
+  }
 
   Future<void> _syncCourse({bool silentOnAuthError = false}) async {
     if (_syncing) return;
@@ -45,6 +93,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
           .read(spadaSyncServiceProvider)
           .syncCourseOnDemand(widget.site, widget.courseId);
       ref.invalidate(courseDetailProvider(widget.courseId));
+      invalidateSpadaAcademicProviders(ref, widget.site.id);
       if (!mounted) return;
       if (res.authExpired && !silentOnAuthError) {
         messenger.showSnackBar(
@@ -63,11 +112,18 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
   }
 
   Future<void> _openBrowser(BuildContext context, String url) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+    final authenticated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) => BrowserScreen(site: widget.site, initialUrl: url),
       ),
     );
+    BrowserScreen.takeLastVisitedUrls(widget.site.id);
+    if (!mounted) return;
+    ref.read(secureVaultProvider).invalidateSiteCache(widget.site.id);
+    if ((authenticated ?? false) ||
+        widget.site.authStatus == AuthStatus.active) {
+      await _syncCourse(silentOnAuthError: true);
+    }
   }
 
   @override
@@ -183,8 +239,10 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                       _TasksCard(
                         tasks: tasks,
                         nowMs: nowMs,
+                        togglingTaskIds: _togglingTaskIds,
                         onOpenTask: (it) =>
                             _openBrowser(context, it.itemUrl ?? c.viewUrl),
+                        onToggleManualDone: _toggleManualDone,
                       ),
                       const SizedBox(height: 12),
                       _MaterialsCard(
@@ -324,16 +382,20 @@ class _TasksCard extends StatelessWidget {
   const _TasksCard({
     required this.tasks,
     required this.nowMs,
+    required this.togglingTaskIds,
     required this.onOpenTask,
+    required this.onToggleManualDone,
   });
 
   final List<CourseItem> tasks;
   final int nowMs;
+  final Set<String> togglingTaskIds;
   final ValueChanged<CourseItem> onOpenTask;
+  final ValueChanged<CourseItem> onToggleManualDone;
 
   @override
   Widget build(BuildContext context) {
-    final pending = tasks.where((t) => !t.isSubmitted).length;
+    final pending = tasks.where((t) => !t.isCompleted).length;
     return SoftCard(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -351,33 +413,54 @@ class _TasksCard extends StatelessWidget {
             )
           else
             for (final t in tasks)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                onTap: () => onOpenTask(t),
-                leading: CategoryBadge(
-                  icon: t.isSubmitted
-                      ? AppIcons.assignmentDone
-                      : AppIcons.assignment,
-                  color: t.isSubmitted
-                      ? AppColors.accentBlue
-                      : AppColors.accentOrange,
-                  size: 36,
-                  iconSize: 17,
-                ),
-                title: Text(t.title, style: AppTextStyles.cardTitle),
-                subtitle: Text(
-                  [
-                    if (t.dueAt != null)
-                      'Deadline: ${formatEpochReadable(t.dueAt!)} (${formatCountdown(t.dueAt!, nowMs, isSubmitted: t.isSubmitted)})',
-                    if (t.submissionStatus != null)
-                      'Status: ${t.submissionStatus}',
-                    if (t.reminded5hAt != null) 'Pengingat H-5j terkirim',
-                    if (t.remindedClosedAt != null && !t.isSubmitted)
-                      (t.dueAt != null && t.remindedClosedAt! > t.dueAt!)
-                          ? 'Notif tutup terkirim'
-                          : 'Lewat sebelum dipantau',
-                  ].join('\n'),
-                  style: AppTextStyles.caption,
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      onTap: () => onOpenTask(t),
+                      leading: CategoryBadge(
+                        icon: t.isCompleted
+                            ? AppIcons.assignmentDone
+                            : AppIcons.assignment,
+                        color: t.isCompleted
+                            ? AppColors.accentBlue
+                            : AppColors.accentOrange,
+                        size: 36,
+                        iconSize: 17,
+                      ),
+                      title: Text(t.title, style: AppTextStyles.cardTitle),
+                      subtitle: Text(
+                        [
+                          if (t.dueAt != null)
+                            'Deadline: ${formatEpochReadable(t.dueAt!)} (${formatCountdown(t.dueAt!, nowMs, isSubmitted: t.isSubmitted, isManualDone: t.isMarkedDoneOnly)})',
+                          if (t.isMarkedDoneOnly)
+                            'Status: Ditandai selesai'
+                          else if (t.submissionStatus != null)
+                            'Status: ${t.submissionStatus}',
+                          if (t.reminded5hAt != null) 'Pengingat H-5j terkirim',
+                          if (t.remindedClosedAt != null && !t.isCompleted)
+                            (t.dueAt != null && t.remindedClosedAt! > t.dueAt!)
+                                ? 'Notif tutup terkirim'
+                                : 'Lewat sebelum dipantau',
+                        ].join('\n'),
+                        style: AppTextStyles.caption,
+                      ),
+                    ),
+                    if (canShowManualDoneToggle(t))
+                      Padding(
+                        padding: const EdgeInsets.only(left: 48),
+                        child: TaskManualDoneButton(
+                          key: ValueKey<String>('detail_mark_done_${t.id}'),
+                          completed: t.manualCompleted,
+                          busy: togglingTaskIds.contains(t.id),
+                          completedLabel: 'Ditandai selesai · Batal',
+                          onPressed: () => onToggleManualDone(t),
+                        ),
+                      ),
+                  ],
                 ),
               ),
         ],

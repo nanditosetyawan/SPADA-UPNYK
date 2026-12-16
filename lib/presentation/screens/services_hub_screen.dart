@@ -132,7 +132,7 @@ class _ServicesHubScreenState extends ConsumerState<ServicesHubScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Layanan', style: AppTextStyles.displayTitle),
+                  Text('Layanan', style: AppTextStyles.homeBrandTitle),
                   SizedBox(height: 4),
                   Text(
                     'Pemantauan baterai & sistem',

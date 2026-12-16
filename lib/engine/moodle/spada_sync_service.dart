@@ -818,6 +818,135 @@ class SpadaSyncService {
     }
   }
 
+  /// Mengubah status checklist `Mark as done` / `Done` pada tugas atau kuis
+  /// secara dua arah langsung ke SPADA melalui endpoint resmi Moodle
+  /// `core_completion_update_activity_completion_status_manually`.
+  ///
+  /// Endpoint ini HANYA memperbarui tabel `course_modules_completion` dan tidak
+  /// pernah membuat, mengubah, atau membatalkan pengiriman tugas (`mod_assign`).
+  Future<({bool ok, bool authExpired, String? errorMessage})>
+      toggleTaskManualCompletion(
+    SiteProfile site,
+    CourseItem item, {
+    required bool completed,
+  }) async {
+    if (!SpadaParser.isMoodleSite(site)) {
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'Situs bukan portal Moodle.',
+      );
+    }
+    if (item.category != CourseItemCategory.task) {
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'Aksi ini hanya tersedia untuk tugas dan kuis.',
+      );
+    }
+    final cmidInt = int.tryParse(item.remoteCmid.trim());
+    if (cmidInt == null || cmidInt <= 0) {
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'ID aktivitas tugas belum siap. Sinkronkan matkul dulu.',
+      );
+    }
+    final baseUri = Uri.tryParse(site.baseUrl);
+    if (baseUri == null || !baseUri.hasAuthority) {
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'URL situs tidak valid.',
+      );
+    }
+
+    final lockKey = 'completion:${item.id}';
+    if (!_inFlight.add(lockKey)) {
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'Sedang memproses perubahan status...',
+      );
+    }
+
+    final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
+    final nowMs = _clock();
+    try {
+      var sesskey = await _ensureSesskey(site, baseOrigin, nowMs);
+      if (sesskey == null || sesskey.isEmpty) {
+        return (
+          ok: false,
+          authExpired: true,
+          errorMessage: 'Sesi SPADA habis. Silakan masuk ulang terlebih dahulu.',
+        );
+      }
+
+      Future<({bool ok, bool authExpired, String? errorMessage})> sendOnce(
+        String key,
+      ) async {
+        final ajaxRes = await _callMoodleAjax(
+          site: site,
+          baseOrigin: baseOrigin,
+          sesskey: key,
+          methodname:
+              'core_completion_update_activity_completion_status_manually',
+          args: <String, Object?>{
+            'cmid': cmidInt,
+            'completed': completed,
+          },
+          nowMs: nowMs,
+        );
+        if (ajaxRes.authExpired) {
+          return (
+            ok: false,
+            authExpired: true,
+            errorMessage: 'Sesi SPADA kedaluwarsa.',
+          );
+        }
+        if (ajaxRes.body == null) {
+          return (
+            ok: false,
+            authExpired: false,
+            errorMessage: ajaxRes.error ?? 'Gagal menghubungi server SPADA.',
+          );
+        }
+        return SpadaParser.parseManualCompletionUpdateResponse(ajaxRes.body!);
+      }
+
+      var result = await sendOnce(sesskey);
+      if (result.authExpired) {
+        final freshKey =
+            await _refreshSesskeyFromDashboard(site, baseOrigin, nowMs);
+        if (freshKey != null && freshKey.isNotEmpty) {
+          sesskey = freshKey;
+          result = await sendOnce(freshKey);
+        }
+      }
+
+      if (!result.ok) return result;
+
+      // Perbarui status checklist lokal TANPA menyentuh is_submitted / submission_status.
+      await _academic.setItemManualCompleted(
+        item.id,
+        completed: completed,
+        nowMs: nowMs,
+      );
+      try {
+        await _evaluator.evaluateSite(site);
+      } catch (_) {}
+      return (ok: true, authExpired: false, errorMessage: null);
+    } catch (e) {
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    } finally {
+      _inFlight.remove(lockKey);
+    }
+  }
+
   /// Menyinkronkan materi, tugas, dan presensi untuk satu mata kuliah secara
   /// on-demand (mis. saat membuka arsip matkul semester lalu).
   Future<({bool ok, bool authExpired, String? errorMessage})>
@@ -858,7 +987,14 @@ class SpadaSyncService {
           baseOrigin: baseOrigin,
           nowMs: nowMs,
         );
-        if (wsCourseOk != null) return wsCourseOk;
+        if (wsCourseOk != null) {
+          if (wsCourseOk.ok) {
+            try {
+              await _evaluator.evaluateSite(site);
+            } catch (_) {}
+          }
+          return wsCourseOk;
+        }
       }
       final result = await _syncSingleCourse(
         site: site,
@@ -875,6 +1011,9 @@ class SpadaSyncService {
           errorMessage: 'Sesi SPADA kedaluwarsa.',
         );
       }
+      try {
+        await _evaluator.evaluateSite(site);
+      } catch (_) {}
       return (ok: true, authExpired: false, errorMessage: null);
     } catch (e) {
       return (
@@ -2524,6 +2663,7 @@ class SpadaSyncService {
             baseOrigin: origin,
             calendarEvents: calendarEvents,
             nowMs: nowMs,
+            forceRecheckTasks: forceRecheckTasks,
           );
           if (!legacy.authExpired) {
             return (

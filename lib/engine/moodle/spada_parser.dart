@@ -272,6 +272,27 @@ class SpadaParser {
           closedTaskCmids.add(cmid);
         }
 
+        final toggleBtn =
+            act.querySelector('button[data-action="toggle-manual-completion"]');
+        final hasManualToggle = toggleBtn != null;
+        var manualCompleted = hasManualToggle &&
+            (toggleBtn.attributes['data-toggletype'] ?? '')
+                    .trim()
+                    .toLowerCase() ==
+                'manual:undo';
+        if (!hasManualToggle) {
+          final autoDone = act.querySelectorAll(
+            '.automatic-completion-conditions .badge-success',
+          );
+          final autoPending = act.querySelectorAll(
+            '.automatic-completion-conditions .badge-secondary, '
+            '.automatic-completion-conditions .badge-danger',
+          );
+          if (autoDone.isNotEmpty && autoPending.isEmpty) {
+            manualCompleted = true;
+          }
+        }
+
         items.add(
           CourseItem(
             id: CourseItem.makeId(course.siteId, cmid),
@@ -285,6 +306,8 @@ class SpadaParser {
             itemUrl: resolvedUrl,
             isSubmitted: cannotOpenPage,
             submissionStatus: cannotOpenPage ? 'Ditutup' : null,
+            manualCompleted: manualCompleted,
+            canToggleCompletion: hasManualToggle,
             firstSeenAt: nowMs,
             updatedAt: nowMs,
           ),
@@ -596,6 +619,65 @@ class SpadaParser {
       }
     }
     return (isFinished: false, statusLabel: null);
+  }
+
+  /// Mengurai respons `core_completion_update_activity_completion_status_manually`
+  /// dari `/lib/ajax/service.php` Moodle 3.11.
+  static ({bool ok, bool authExpired, String? errorMessage})
+      parseManualCompletionUpdateResponse(String rawJson) {
+    final trimmed = rawJson.trim();
+    if (trimmed.isEmpty || trimmed.startsWith('<')) {
+      return (ok: false, authExpired: true, errorMessage: 'Sesi SPADA berakhir.');
+    }
+    try {
+      final decoded = jsonDecode(trimmed);
+      Map<Object?, Object?>? entry;
+      if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+        entry = (decoded.first as Map).cast<Object?, Object?>();
+      } else if (decoded is Map) {
+        entry = decoded.cast<Object?, Object?>();
+      }
+      if (entry == null) {
+        return (
+          ok: false,
+          authExpired: false,
+          errorMessage: 'Respons SPADA tidak dikenali.',
+        );
+      }
+      if (entry['error'] == true || entry['exception'] != null) {
+        final exc = entry['exception'];
+        final errCode = (exc is Map ? exc['errorcode'] : entry['errorcode'])
+                ?.toString()
+                .toLowerCase() ??
+            '';
+        final errMsg = (exc is Map ? exc['message'] : entry['message'])
+                ?.toString()
+                .trim() ??
+            'Gagal memperbarui status selesai.';
+        final isAuth = errCode == 'servicerequireslogin' ||
+            errCode == 'invalidsesskey' ||
+            errCode == 'requireloginerror';
+        return (ok: false, authExpired: isAuth, errorMessage: errMsg);
+      }
+      final data = entry['data'];
+      if (data is Map && data['status'] == true) {
+        return (ok: true, authExpired: false, errorMessage: null);
+      }
+      if (entry['status'] == true) {
+        return (ok: true, authExpired: false, errorMessage: null);
+      }
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'SPADA menolak pembaruan status selesai.',
+      );
+    } on FormatException {
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'Format respons SPADA tidak valid.',
+      );
+    }
   }
 
   /// Memindai sesi presensi dari `/mod/attendance/view.php?id=<cmid>&view=5`.
@@ -1012,6 +1094,14 @@ class SpadaParser {
           }
         }
 
+        final completionType = (rawMod['completion'] as num?)?.toInt();
+        final hasManualToggle = completionType == 1;
+        final completionData = rawMod['completiondata'];
+        final completionState = completionData is Map
+            ? (completionData['state'] as num?)?.toInt()
+            : null;
+        final manualCompleted = completionState == 1 || completionState == 2;
+
         items.add(
           CourseItem(
             id: CourseItem.makeId(course.siteId, cmid),
@@ -1024,6 +1114,8 @@ class SpadaParser {
             title: title,
             itemUrl: url,
             dueAt: dueAt,
+            manualCompleted: manualCompleted,
+            canToggleCompletion: hasManualToggle,
             firstSeenAt: nowMs,
             updatedAt: nowMs,
           ),

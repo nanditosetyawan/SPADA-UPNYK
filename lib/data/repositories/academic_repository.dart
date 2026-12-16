@@ -472,7 +472,7 @@ class AcademicRepository {
 
     final pendingByCourse = <String, int>{};
     for (final it in items) {
-      if (!it.isSubmitted) {
+      if (!it.isCompleted) {
         pendingByCourse[it.courseId] = (pendingByCourse[it.courseId] ?? 0) + 1;
       }
     }
@@ -566,6 +566,11 @@ class AcademicRepository {
           final nextSubmitted =
               item.submissionStatus != null ? item.isSubmitted : prev.isSubmitted;
           final nextSubStatus = item.submissionStatus ?? prev.submissionStatus;
+          final nextCanToggle =
+              item.canToggleCompletion || prev.canToggleCompletion;
+          final nextManualCompleted = item.canToggleCompletion
+              ? item.manualCompleted
+              : (item.manualCompleted || prev.manualCompleted);
 
           final updated = prev.copyWith(
             courseId: course.id,
@@ -577,6 +582,8 @@ class AcademicRepository {
             dueAt: effectiveDueAt,
             isSubmitted: nextSubmitted,
             submissionStatus: nextSubStatus,
+            manualCompleted: nextManualCompleted,
+            canToggleCompletion: nextCanToggle,
             reminded5hAt: nextReminded5h,
             remindedClosedAt: nextRemindedClosed,
             updatedAt: nowMs,
@@ -628,7 +635,8 @@ class AcademicRepository {
     final db = await _database.database;
     final rows = await db.query(
       AppDatabase.tableCourseItems,
-      where: 'site_id = ? AND category = ? AND is_submitted = 0 AND due_at IS NOT NULL',
+      where:
+          'site_id = ? AND category = ? AND is_submitted = 0 AND manual_completed = 0 AND due_at IS NOT NULL',
       whereArgs: [siteId, CourseItemCategory.task.value],
     );
     final items = rows
@@ -657,6 +665,26 @@ class AcademicRepository {
     await db.update(
       AppDatabase.tableCourseItems,
       <String, Object?>{'reminded_5h_at': timestampMs},
+      where: 'id = ?',
+      whereArgs: [itemId],
+    );
+  }
+
+  /// Memperbarui status checklist `Mark as done` secara lokal tanpa pernah
+  /// menyentuh `is_submitted` maupun `submission_status`.
+  Future<void> setItemManualCompleted(
+    String itemId, {
+    required bool completed,
+    required int nowMs,
+  }) async {
+    final db = await _database.database;
+    await db.update(
+      AppDatabase.tableCourseItems,
+      <String, Object?>{
+        'manual_completed': completed ? 1 : 0,
+        'can_toggle_completion': 1,
+        'updated_at': nowMs,
+      },
       where: 'id = ?',
       whereArgs: [itemId],
     );
@@ -1043,8 +1071,8 @@ class AcademicRepository {
       for (final it in items) {
         if (it.category == CourseItemCategory.task) {
           totalTasks++;
-          if (!it.isSubmitted) pendingTasks++;
-          if (!it.isSubmitted &&
+          if (!it.isCompleted) pendingTasks++;
+          if (!it.isCompleted &&
               it.dueAt != null &&
               it.dueAt! >= now &&
               (nextDueAt == null || it.dueAt! < nextDueAt)) {

@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/security/log_sanitizer.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../data/models/attendance_schedule.dart';
 import '../../data/models/attendance_session.dart';
 import '../../data/models/course_summary.dart';
+import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../providers/academic_provider.dart';
@@ -21,9 +23,9 @@ import 'browser_screen.dart';
 import 'course_detail_screen.dart';
 import 'courses_screen.dart';
 
-/// Halaman `Menu 2: Presensi` yang mengumpulkan seluruh sesi presensi,
-/// ringkasan rekam kehadiran (`SegmentedDonutCard`), jadwal mingguan independen,
-/// dan status absen per mata kuliah aktif SPADA.
+/// Halaman `Menu 2: Presensi` yang mengumpulkan statistik kehadiran
+/// (`SegmentedDonutCard`), sesi presensi yang sedang dibuka, serta daftar
+/// terpadu `Jadwal Pengingat` beserta progres sesi hadir tiap mata kuliah.
 class AttendanceHubScreen extends ConsumerStatefulWidget {
   const AttendanceHubScreen({super.key});
 
@@ -79,7 +81,11 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
     }
   }
 
-  Future<void> _openUrl(SiteProfile site, String url) async {
+  Future<void> _openUrl(
+    SiteProfile site,
+    String url, {
+    String? courseId,
+  }) async {
     final authenticated = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => BrowserScreen(site: site, initialUrl: url),
@@ -91,6 +97,7 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
       ref: ref,
       site: site,
       authenticated: authenticated ?? false,
+      targetCourseId: courseId,
     );
   }
 
@@ -134,7 +141,9 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
       error: (e, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text('Gagal memuat data presensi: ${LogSanitizer.sanitizeError(e)}'),
+          child: Text(
+            'Gagal memuat data presensi: ${LogSanitizer.sanitizeError(e)}',
+          ),
         ),
       ),
       data: (account) {
@@ -163,18 +172,66 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
             .where((e) => e.session.canSubmitNow || e.session.isOpenAt(nowMs))
             .where((e) => !e.session.isRecordedPresent)
             .toList(growable: false);
+        final openCourseIds = <String>{
+          for (final e in openNow) e.course.id,
+        };
 
         final totalSessions = sessions.length;
         final presentCount =
             sessions.where((e) => _isPresentPositive(e.session)).length;
-        final unrecordedOrOther = (totalSessions - presentCount).clamp(0, totalSessions);
+        final unrecordedOrOther =
+            (totalSessions - presentCount).clamp(0, totalSessions);
         final ratio = totalSessions > 0 ? presentCount / totalSessions : 0.0;
         final pctLabel =
             totalSessions > 0 ? '${(ratio * 100).round()}%' : '0%';
 
-        final coursesWithSessions = {
+        final coursesWithSessions = <String>{
           for (final s in sessions) s.course.id,
         };
+
+        final sessionsByCourse = <String, List<AttendanceSession>>{};
+        for (final entry in sessions) {
+          sessionsByCourse
+              .putIfAbsent(entry.course.id, () => <AttendanceSession>[])
+              .add(entry.session);
+        }
+        final summaryByCourse = <String, CourseSummary>{
+          for (final sum in summaries) sum.course.id: sum,
+        };
+
+        // Gabungkan jadwal pengingat & progres presensi per mata kuliah ke satu
+        // daftar terpadu: jadwal mingguan aktif di atas, disusul matkul lain
+        // (termasuk matkul tanpa jadwal mingguan / arsip saat mode Semua) agar
+        // progres sesi hadir tiap matkul tetap terlihat lengkap.
+        final scheduledCourseIds = <String>{
+          for (final entry in schedules) entry.course.id,
+        };
+        final unifiedEntries = <_UnifiedScheduleEntry>[
+          for (final entry in schedules)
+            _UnifiedScheduleEntry(
+              course: entry.course,
+              schedule: entry.schedule,
+              sessions: sessionsByCourse[entry.course.id] ??
+                  const <AttendanceSession>[],
+              hasOpenSession: openCourseIds.contains(entry.course.id) ||
+                  summaryByCourse[entry.course.id]?.openAttendanceSession !=
+                      null,
+            ),
+          for (final sum in summaries)
+            if (!scheduledCourseIds.contains(sum.course.id))
+              _UnifiedScheduleEntry(
+                course: sum.course,
+                schedule: null,
+                sessions: sessionsByCourse[sum.course.id] ??
+                    const <AttendanceSession>[],
+                hasOpenSession: openCourseIds.contains(sum.course.id) ||
+                    sum.openAttendanceSession != null,
+              ),
+        ];
+
+        final scheduleActionLabel = schedules.isNotEmpty
+            ? '${schedules.length} aktif'
+            : (summaries.isNotEmpty ? '${summaries.length} matkul' : null);
 
         return SoftBounceRefreshScrollView(
           handoffToHeaderSpinner: true,
@@ -193,7 +250,10 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Presensi Kuliah', style: AppTextStyles.displayTitle),
+                      Text(
+                        'Presensi Kuliah',
+                        style: AppTextStyles.homeBrandTitle,
+                      ),
                       SizedBox(height: 4),
                       Text(
                         'Lihat statistik kehadiran anda',
@@ -203,19 +263,27 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                ValueListenableBuilder<bool>(
-                  valueListenable: SpadaSyncSessionManager.isRunning,
-                  builder: (context, globalSyncing, _) {
-                    final busy = _syncing || globalSyncing;
+                ListenableBuilder(
+                  listenable: Listenable.merge(<Listenable>[
+                    SpadaSyncSessionManager.isRunning,
+                    SpadaSyncSessionManager.isQuietSyncing,
+                  ]),
+                  builder: (context, _) {
+                    final globalSyncing =
+                        SpadaSyncSessionManager.isRunning.value;
+                    final quietSyncing =
+                        SpadaSyncSessionManager.isQuietSyncing.value;
+                    final busy = _syncing || globalSyncing || quietSyncing;
                     return SoftCircleIconButton(
                       icon: AppIcons.sync,
-                      tooltip: busy
+                      tooltip: globalSyncing
                           ? 'Lihat progres sinkronisasi SPADA'
                           : 'Perbarui daftar presensi',
                       busy: busy,
                       spinWhenBusy: true,
-                      onBusyPressed: () =>
-                          reopenActiveSpadaSyncDialog(context),
+                      onBusyPressed: globalSyncing
+                          ? () => reopenActiveSpadaSyncDialog(context)
+                          : null,
                       onPressed: () =>
                           _syncAttendance(site, isLoggedIn: isLoggedIn),
                     );
@@ -223,342 +291,373 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                 ),
               ],
             ),
-              const SizedBox(height: 20),
-
-              if (sessionsAsync.hasError && sessions.isEmpty)
-                SoftCard(
-                  child: Row(
-                    children: [
-                      const AppSvgIcon(
-                        AppIcons.warning,
-                        size: 20,
-                        color: AppColors.dangerFg,
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text('Gagal membaca riwayat presensi lokal.'),
-                      ),
-                      TextButton(
-                        onPressed: () async {
-                          await ref.read(appDatabaseProvider).reopen();
-                          _invalidateAll(site.id);
-                        },
-                        child: const Text('Coba lagi'),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                SegmentedDonutCard(
-                  title: 'Riwayat Presensi',
-                  centerValue: pctLabel,
-                  centerLabel: totalSessions > 0
-                      ? 'Kehadiran tercatat'
-                      : 'Belum ada sesi',
-                  ratio: ratio,
-                  primaryLabel: 'Hadir tercatat',
-                  primaryValue: '$presentCount sesi',
-                  secondaryLabel: 'Belum / lainnya',
-                  secondaryValue: '$unrecordedOrOther sesi',
-                  footnote: totalSessions > 0
-                      ? 'Terhimpun dari ${coursesWithSessions.length} mata kuliah aktif.'
-                      : 'Masuk SPADA dan sinkronkan mata kuliah yang memakai modul Attendance untuk melacak kehadiran.',
+            const SizedBox(height: 20),
+            if (sessionsAsync.hasError && sessions.isEmpty)
+              SoftCard(
+                child: Row(
+                  children: [
+                    const AppSvgIcon(
+                      AppIcons.warning,
+                      size: 20,
+                      color: AppColors.dangerFg,
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text('Gagal membaca riwayat presensi lokal.'),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        await ref.read(appDatabaseProvider).reopen();
+                        _invalidateAll(site.id);
+                      },
+                      child: const Text('Coba lagi'),
+                    ),
+                  ],
                 ),
-
-              if (openNow.isNotEmpty) ...[
-                const SizedBox(height: 20),
-                const SectionHeadingRow(title: 'Presensi Dibuka Sekarang'),
-                const SizedBox(height: 8),
-                for (final entry in openNow)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: SoftCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const CategoryBadge(
-                                icon: AppIcons.attendance,
-                                color: AppColors.accentPink,
-                                size: 38,
-                                iconSize: 18,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      entry.course.fullname,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyles.cardTitle,
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${formatEpochReadable(entry.session.startAt)} · ${entry.session.description}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyles.caption,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              const StatusPill(
-                                label: 'Dibuka',
-                                tone: StatusTone.success,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          SizedBox(
-                            width: double.infinity,
-                            child: PrimaryGradientButton(
-                              label: 'Isi Presensi Sekarang',
-                              icon: AppIcons.external,
-                              onPressed: () => isLoggedIn
-                                  ? _openUrl(
-                                      site,
-                                      entry.session.submitUrl ??
-                                          entry.course.attendanceUrl ??
-                                          entry.course.viewUrl,
-                                    )
-                                  : showSpadaLoginRequiredDialog(
-                                      context: context,
-                                      ref: ref,
-                                      site: site,
-                                    ),
+              )
+            else
+              SegmentedDonutCard(
+                title: 'Riwayat Presensi',
+                centerValue: pctLabel,
+                centerLabel: totalSessions > 0
+                    ? 'Kehadiran tercatat'
+                    : 'Belum ada sesi',
+                ratio: ratio,
+                primaryLabel: 'Hadir tercatat',
+                primaryValue: '$presentCount sesi',
+                secondaryLabel: 'Belum / lainnya',
+                secondaryValue: '$unrecordedOrOther sesi',
+                footnote: totalSessions > 0
+                    ? 'Terhimpun dari ${coursesWithSessions.length} mata kuliah aktif.'
+                    : 'Masuk SPADA dan sinkronkan mata kuliah yang memakai modul Attendance untuk melacak kehadiran.',
+              ),
+            if (openNow.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              const SectionHeadingRow(title: 'Presensi Dibuka Sekarang'),
+              const SizedBox(height: 8),
+              for (final entry in openNow)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: SoftCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const CategoryBadge(
+                              icon: AppIcons.attendance,
+                              color: AppColors.accentPink,
+                              size: 38,
+                              iconSize: 18,
                             ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    entry.course.fullname,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.cardTitle,
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '${formatEpochReadable(entry.session.startAt)} · ${entry.session.description}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.caption,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          width: double.infinity,
+                          child: PrimaryGradientButton(
+                            label: 'Isi Presensi Sekarang',
+                            icon: AppIcons.external,
+                            onPressed: () => isLoggedIn
+                                ? _openUrl(
+                                    site,
+                                    entry.session.submitUrl ??
+                                        entry.course.attendanceUrl ??
+                                        entry.course.viewUrl,
+                                    courseId: entry.course.id,
+                                  )
+                                : showSpadaLoginRequiredDialog(
+                                    context: context,
+                                    ref: ref,
+                                    site: site,
+                                  ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-              ],
-
-              const SizedBox(height: 22),
-              SectionHeadingRow(
-                title: 'Jadwal Pengingat',
-                actionLabel: '${schedules.length} aktif',
-                onAction: summaries.isEmpty
-                    ? null
-                    : () => _openCourseDetail(
-                          site,
-                          summaries.first.course.id,
-                          isLoggedIn: isLoggedIn,
-                        ),
-              ),
-              const SizedBox(height: 6),
-
-              if (schedulesAsync.isLoading && schedules.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (schedules.isEmpty)
-                SoftCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Belum ada jadwal presensi mingguan',
-                        style: AppTextStyles.cardTitle,
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Setiap mata kuliah dapat memiliki jam pengingat independen beserta nada notifikasi masing-masing.',
-                        style: AppTextStyles.body,
-                      ),
-                      if (summaries.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        OutlinedButton(
-                          onPressed: () => _openCourseDetail(
-                            site,
-                            summaries.first.course.id,
-                            isLoggedIn: isLoggedIn,
-                          ),
-                          child: const Text('Atur dari Detail Matkul'),
-                        ),
-                      ],
-                    ],
-                  ),
-                )
-              else
-                SoftCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < schedules.length; i++) ...[
-                        if (i > 0) const Divider(),
-                        _ScheduleRow(
-                          entry: schedules[i],
-                          badgeColor: AppColors.categoryAt(i),
-                          onTap: () => _openCourseDetail(
-                            site,
-                            schedules[i].course.id,
-                            isLoggedIn: isLoggedIn,
-                          ),
-                          onOpenWeb: () => isLoggedIn
-                              ? _openUrl(
-                                  site,
-                                  schedules[i].course.attendanceUrl ??
-                                      schedules[i].course.viewUrl,
-                                )
-                              : showSpadaLoginRequiredDialog(
-                                  context: context,
-                                  ref: ref,
-                                  site: site,
-                                ),
-                        ),
-                      ],
-                    ],
-                  ),
                 ),
-
-              const SizedBox(height: 22),
-              const SectionHeadingRow(title: 'Presensi Per Mata Kuliah'),
-              const SizedBox(height: 6),
-
-              if (summaries.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    'Sinkronkan SPADA di halaman Home terlebih dahulu untuk melihat daftar mata kuliah.',
-                    style: AppTextStyles.body,
-                  ),
-                )
-              else
-                for (var i = 0; i < summaries.length; i++)
-                  _buildCourseAttendanceRow(
+            ],
+            const SizedBox(height: 22),
+            SectionHeadingRow(
+              title: 'Jadwal Pengingat',
+              actionLabel: scheduleActionLabel,
+              onAction: summaries.isEmpty
+                  ? null
+                  : () => _openCourseDetail(
+                        site,
+                        summaries.first.course.id,
+                        isLoggedIn: isLoggedIn,
+                      ),
+            ),
+            const SizedBox(height: 8),
+            if ((schedulesAsync.isLoading || summariesAsync.isLoading) &&
+                unifiedEntries.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (unifiedEntries.isEmpty)
+              SoftCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Belum ada jadwal presensi',
+                      style: AppTextStyles.cardTitle,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Sinkronkan SPADA terlebih dahulu untuk menampilkan jadwal pengingat serta progres kehadiran tiap mata kuliah.',
+                      style: AppTextStyles.body,
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (var i = 0; i < unifiedEntries.length; i++)
+                _UnifiedAttendanceCard(
+                  entry: unifiedEntries[i],
+                  accentColor: unifiedEntries[i].hasOpenSession
+                      ? AppColors.accentPink
+                      : AppColors.categoryAt(i),
+                  presentCount: unifiedEntries[i]
+                      .sessions
+                      .where(_isPresentPositive)
+                      .length,
+                  onTap: () => _openCourseDetail(
                     site,
-                    summaries[i],
-                    sessions
-                        .where((s) => s.course.id == summaries[i].course.id)
-                        .toList(growable: false),
-                    index: i,
+                    unifiedEntries[i].course.id,
                     isLoggedIn: isLoggedIn,
                   ),
-            ],
+                  onOpenWeb: () => isLoggedIn
+                      ? _openUrl(
+                          site,
+                          unifiedEntries[i].course.attendanceUrl ??
+                              unifiedEntries[i].course.viewUrl,
+                          courseId: unifiedEntries[i].course.id,
+                        )
+                      : showSpadaLoginRequiredDialog(
+                          context: context,
+                          ref: ref,
+                          site: site,
+                        ),
+                ),
+          ],
         );
       },
     );
   }
-
-  Widget _buildCourseAttendanceRow(
-    SiteProfile site,
-    CourseSummary summary,
-    List<AttendanceSessionWithCourse> courseSessions, {
-    required int index,
-    required bool isLoggedIn,
-  }) {
-    final c = summary.course;
-    final total = courseSessions.length;
-    final present =
-        courseSessions.where((s) => _isPresentPositive(s.session)).length;
-    final progress = total > 0 ? present / total : 0.0;
-
-    return ProgressListRow(
-      asCard: true,
-      title: c.fullname,
-      leftMeta: total > 0
-          ? '$present/$total sesi hadir'
-          : (c.attendanceUrl != null
-              ? 'Belum ada sesi terbuka'
-              : 'Belum terdeteksi modul presensi'),
-      rightMeta: '',
-      progress: progress,
-      accentColor: summary.openAttendanceSession != null
-          ? AppColors.accentPink
-          : AppColors.categoryAt(index),
-      icon: AppIcons.attendance,
-      trailing: summary.openAttendanceSession != null
-          ? const StatusPill(label: 'Dibuka', tone: StatusTone.success)
-          : const AppSvgIcon(
-              AppIcons.chevronRight,
-              size: 18,
-              color: AppColors.textSecondary,
-            ),
-      onTap: () => _openCourseDetail(site, c.id, isLoggedIn: isLoggedIn),
-    );
-  }
 }
 
-class _ScheduleRow extends StatelessWidget {
-  const _ScheduleRow({
+class _UnifiedScheduleEntry {
+  const _UnifiedScheduleEntry({
+    required this.course,
+    required this.schedule,
+    required this.sessions,
+    required this.hasOpenSession,
+  });
+
+  final SiteCourse course;
+  final AttendanceSchedule? schedule;
+  final List<AttendanceSession> sessions;
+  final bool hasOpenSession;
+}
+
+class _UnifiedAttendanceCard extends StatelessWidget {
+  const _UnifiedAttendanceCard({
     required this.entry,
-    required this.badgeColor,
+    required this.accentColor,
+    required this.presentCount,
     required this.onTap,
     required this.onOpenWeb,
   });
 
-  final AttendanceScheduleWithCourse entry;
-  final Color badgeColor;
+  final _UnifiedScheduleEntry entry;
+  final Color accentColor;
+  final int presentCount;
   final VoidCallback onTap;
   final VoidCallback onOpenWeb;
 
   @override
   Widget build(BuildContext context) {
+    final course = entry.course;
     final s = entry.schedule;
-    final shortDay = s.weekdayName.substring(0, 3).toUpperCase();
+    final total = entry.sessions.length;
+    final progress = total > 0 ? presentCount / total : 0.0;
+    final pct = total > 0 ? (progress * 100).round() : 0;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadii.thumb),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
+    final attendanceMeta = total > 0
+        ? '$presentCount/$total sesi hadir'
+        : (course.attendanceUrl != null
+            ? 'Belum ada sesi terbuka'
+            : 'Belum terdeteksi modul presensi');
+
+    final unscheduledLabel =
+        (!course.isCurrentSemester && (course.semesterCode ?? '').isNotEmpty)
+            ? SiteCourse.formatSemesterYearLabel(course.semesterCode!)
+            : 'Jadwal mingguan belum terdeteksi';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SoftCard(
+        padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: badgeColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(AppRadii.thumb),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                shortDay,
-                style: TextStyle(
-                  fontFamily: AppTextStyles.fontFamily,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppRadii.thumb),
+                  ),
+                  alignment: Alignment.center,
+                  child: s != null
+                      ? Text(
+                          s.weekdayName.substring(0, 3).toUpperCase(),
+                          style: const TextStyle(
+                            fontFamily: AppTextStyles.fontFamily,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        )
+                      : AppSvgIcon(
+                          AppIcons.attendance,
+                          size: 19,
+                          color: accentColor,
+                        ),
                 ),
-              ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        course.fullname,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.cardTitle.copyWith(
+                          fontSize: 14.5,
+                          height: 1.3,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      if (s != null) ...[
+                        Text(
+                          '${s.weekdayName}, ${s.timeRangeLabel}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Ingat ${s.leadMinutes} menit sebelumnya',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ] else
+                        Text(
+                          unscheduledLabel,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Buka presensi di SPADA',
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  onPressed: onOpenWeb,
+                  icon: const AppSvgIcon(
+                    AppIcons.external,
+                    size: 18,
+                    color: AppColors.accentBlue,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    entry.course.fullname,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          attendanceMeta,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (total > 0) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '$pct%',
+                          style: AppTextStyles.caption.copyWith(
+                            color: accentColor,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${s.weekdayName}, ${s.timeRangeLabel} · Ingat ${s.leadMinutes}m sebelumnya',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.caption,
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                    child: LinearProgressIndicator(
+                      value: progress.clamp(0.0, 1.0),
+                      minHeight: 5,
+                      backgroundColor: AppColors.progressTrack,
+                      valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                    ),
                   ),
                 ],
-              ),
-            ),
-            IconButton(
-              tooltip: 'Buka presensi di browser',
-              onPressed: onOpenWeb,
-              icon: const AppSvgIcon(
-                AppIcons.external,
-                size: 18,
-                color: AppColors.accentBlue,
               ),
             ),
           ],
