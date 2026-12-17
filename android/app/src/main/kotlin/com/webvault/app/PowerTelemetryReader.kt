@@ -186,20 +186,119 @@ object PowerTelemetryReader {
 
     private fun cleanValue(raw: String?): String? {
         val v = raw?.trim() ?: return null
-        if (v.isEmpty() || v.equals("unknown", ignoreCase = true)) return null
+        if (v.isEmpty() ||
+            v.equals("unknown", ignoreCase = true) ||
+            v.equals("default", ignoreCase = true) ||
+            v.equals("none", ignoreCase = true) ||
+            v.equals("null", ignoreCase = true) ||
+            v.equals("n/a", ignoreCase = true)
+        ) {
+            return null
+        }
         return v
+    }
+
+    private fun readSystemProp(key: String): String? {
+        return try {
+            val clazz = Class.forName("android.os.SystemProperties")
+            val method = clazz.getMethod("get", String::class.java, String::class.java)
+            cleanValue(method.invoke(null, key, "") as? String)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun readCpuInfoHardware(): String? {
         return try {
+            var hardwareVal: String? = null
+            var modelNameVal: String? = null
             File("/proc/cpuinfo").useLines { lines ->
-                lines.firstOrNull {
-                    it.startsWith("Hardware", ignoreCase = true) ||
-                        it.startsWith("model name", ignoreCase = true)
-                }?.substringAfter(':')?.trim()?.let(::cleanValue)
+                for (line in lines) {
+                    if (line.startsWith("Hardware", ignoreCase = true)) {
+                        val parsed = cleanValue(line.substringAfter(':', ""))
+                        if (parsed != null) {
+                            hardwareVal = parsed
+                            break
+                        }
+                    } else if (modelNameVal == null &&
+                        line.startsWith("model name", ignoreCase = true)
+                    ) {
+                        val parsed = cleanValue(line.substringAfter(':', ""))
+                        if (parsed != null &&
+                            !parsed.startsWith("ARMv", ignoreCase = true) &&
+                            !parsed.startsWith("AArch64", ignoreCase = true)
+                        ) {
+                            modelNameVal = parsed
+                        }
+                    }
+                }
+            }
+            hardwareVal ?: modelNameVal
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun readTotalCpuCores(): Int {
+        val sysPossible = try {
+            val raw = File("/sys/devices/system/cpu/possible").readText().trim()
+            if (raw.isEmpty()) {
+                null
+            } else {
+                var total = 0
+                for (part in raw.split(',')) {
+                    val token = part.trim()
+                    if (token.isEmpty()) continue
+                    val dash = token.indexOf('-')
+                    if (dash > 0) {
+                        val start = token.substring(0, dash).trim().toIntOrNull()
+                        val end = token.substring(dash + 1).trim().toIntOrNull()
+                        if (start != null && end != null && end >= start) {
+                            total += (end - start + 1)
+                        }
+                    } else if (token.toIntOrNull() != null) {
+                        total += 1
+                    }
+                }
+                if (total > 0) total else null
             }
         } catch (_: Throwable) {
             null
+        }
+        val runtimeCores = try {
+            Runtime.getRuntime().availableProcessors()
+        } catch (_: Throwable) {
+            0
+        }
+        return maxOf(sysPossible ?: 0, runtimeCores, 1)
+    }
+
+    private fun readTotalRamMb(context: Context): Int {
+        val fromAm = try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (am != null) {
+                val memInfo = ActivityManager.MemoryInfo()
+                am.getMemoryInfo(memInfo)
+                (memInfo.totalMem / (1024L * 1024L)).toInt()
+            } else {
+                0
+            }
+        } catch (_: Throwable) {
+            0
+        }
+        if (fromAm > 0) return fromAm
+
+        return try {
+            File("/proc/meminfo").useLines { lines ->
+                val memTotalLine = lines.firstOrNull {
+                    it.startsWith("MemTotal:", ignoreCase = true)
+                } ?: return@useLines 0
+                val kb = Regex("""(\d+)""").find(memTotalLine)?.groupValues?.get(1)?.toLongOrNull()
+                    ?: return@useLines 0
+                (kb / 1024L).toInt().coerceAtLeast(0)
+            }
+        } catch (_: Throwable) {
+            0
         }
     }
 
@@ -208,32 +307,43 @@ object PowerTelemetryReader {
             cleanValue(Build.SOC_MANUFACTURER)
         } else {
             null
-        }
+        } ?: readSystemProp("ro.soc.manufacturer")
         val rawSocModel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             cleanValue(Build.SOC_MODEL)
         } else {
             null
-        }
+        } ?: readSystemProp("ro.soc.model")
+            ?: readSystemProp("ro.hardware.chipname")
+            ?: readSystemProp("ro.mediatek.platform")
+            ?: readSystemProp("ro.chipname")
+        val boardPlatform = readSystemProp("ro.board.platform")
+            ?: cleanValue(Build.BOARD)
+            ?: readSystemProp("ro.product.board")
         val hardware = cleanValue(Build.HARDWARE)
-        val board = cleanValue(Build.BOARD)
         val cpuInfoHw = readCpuInfoHardware()
 
-        val chipsetModel = rawSocModel ?: hardware ?: cpuInfoHw ?: board
-        val chipsetManufacturer = rawSocManuf ?: inferManufacturer(chipsetModel)
+        val chipsetModel = rawSocModel ?: boardPlatform ?: cpuInfoHw ?: hardware
+        val chipsetManufacturer = rawSocManuf
+            ?: inferManufacturer(chipsetModel)
+            ?: inferManufacturer(boardPlatform)
+            ?: inferManufacturer(cpuInfoHw)
+            ?: inferManufacturer(hardware)
         val friendlyName = resolveChipsetName(
             manufacturer = chipsetManufacturer,
             model = chipsetModel,
+            boardPlatform = boardPlatform,
             hardware = hardware,
             cpuInfoHw = cpuInfoHw,
         )
 
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val memInfo = ActivityManager.MemoryInfo()
-        val totalRamMb = if (am != null) {
-            am.getMemoryInfo(memInfo)
-            (memInfo.totalMem / (1024L * 1024L)).toInt()
-        } else {
-            0
+        val totalRamMb = readTotalRamMb(context)
+        val cpuCores = readTotalCpuCores()
+        val abi = try {
+            Build.SUPPORTED_ABIS?.firstOrNull()?.let(::cleanValue)
+                ?: @Suppress("DEPRECATION") cleanValue(Build.CPU_ABI)
+                ?: "-"
+        } catch (_: Throwable) {
+            "-"
         }
 
         val manu = Build.MANUFACTURER.orEmpty().trim()
@@ -250,10 +360,10 @@ object PowerTelemetryReader {
             "chipsetName" to friendlyName,
             "chipsetManufacturer" to (chipsetManufacturer ?: "-"),
             "chipsetModel" to (chipsetModel ?: "-"),
-            "boardPlatform" to (board ?: hardware ?: "-"),
+            "boardPlatform" to (boardPlatform ?: hardware ?: "-"),
             "deviceModel" to fullDeviceModel,
-            "cpuCores" to Runtime.getRuntime().availableProcessors(),
-            "abi" to (Build.SUPPORTED_ABIS.firstOrNull() ?: "-"),
+            "cpuCores" to cpuCores,
+            "abi" to abi,
             "totalRamMb" to totalRamMb,
             "androidSdkInt" to Build.VERSION.SDK_INT,
         )
@@ -264,15 +374,18 @@ object PowerTelemetryReader {
         return when {
             up.startsWith("MT") || up.contains("MEDIATEK") || up.contains("DIMENSITY") || up.contains("HELIO") ->
                 "MediaTek"
-            up.startsWith("SM") || up.startsWith("SDM") || up.startsWith("MSM") || up.startsWith("QCM") || up.contains("QUALCOMM") || up.contains("SNAPDRAGON") ->
+            up.startsWith("SM") || up.startsWith("SDM") || up.startsWith("MSM") || up.startsWith("QCM") ||
+                up.contains("QUALCOMM") || up.contains("SNAPDRAGON") || up == "QCOM" ||
+                up == "KALAMA" || up == "PINEAPPLE" || up == "SUN" || up == "TARO" || up == "LAHAINA" ||
+                up == "CROW" || up == "CLIFFS" || up == "GARNET" || up == "BENGAL" || up == "HOLI" ->
                 "Qualcomm"
-            up.startsWith("S5E") || up.startsWith("EXYNOS") ->
+            up.startsWith("S5E") || up.contains("EXYNOS") || up.startsWith("ERD") ->
                 "Samsung"
-            up.startsWith("GS") || up.contains("TENSOR") ->
+            up.startsWith("GS") || up.contains("TENSOR") || up == "ZUMA" || up == "ZUMAPRO" || up == "LAGUNA" ->
                 "Google"
-            up.startsWith("UMS") || up.startsWith("SC") || up.contains("UNISOC") ->
+            up.startsWith("UMS") || up.startsWith("SC") || up.contains("UNISOC") || up.contains("SPREADTRUM") ->
                 "Unisoc"
-            up.startsWith("KIRIN") || up.startsWith("HI") ->
+            up.startsWith("KIRIN") || up.startsWith("HI3") || up.startsWith("HI6") ->
                 "HiSilicon"
             else -> null
         }
@@ -281,13 +394,22 @@ object PowerTelemetryReader {
     private fun resolveChipsetName(
         manufacturer: String?,
         model: String?,
+        boardPlatform: String?,
         hardware: String?,
         cpuInfoHw: String?,
     ): String {
-        val code = (model ?: hardware ?: cpuInfoHw ?: "").uppercase(Locale.ROOT)
-        val known: String? = knownSocMap.entries.firstOrNull { (k, _) ->
-            code.contains(k)
-        }?.value
+        val candidates = listOfNotNull(model, boardPlatform, cpuInfoHw, hardware)
+        var known: String? = null
+        for (candidate in candidates) {
+            val code = candidate.uppercase(Locale.ROOT)
+            val match = knownSocMap.entries.firstOrNull { (k, _) ->
+                code.contains(k)
+            }?.value ?: knownBoardCodenameMap[code]
+            if (match != null) {
+                known = match
+                break
+            }
+        }
         if (known != null) {
             return if (model != null && !known.contains(model, ignoreCase = true)) {
                 "$known ($model)"
@@ -298,7 +420,7 @@ object PowerTelemetryReader {
         val manuClean = manufacturer?.trim()?.let {
             if (it.equals("QTI", ignoreCase = true)) "Qualcomm" else it
         }
-        return listOfNotNull(manuClean, model ?: hardware ?: cpuInfoHw)
+        return listOfNotNull(manuClean, model ?: boardPlatform ?: hardware ?: cpuInfoHw)
             .distinctBy { it.lowercase(Locale.ROOT) }
             .joinToString(" ")
             .ifBlank { "Tidak diketahui" }
@@ -310,13 +432,14 @@ object PowerTelemetryReader {
         "MT6989" to "MediaTek Dimensity 9300",
         "MT6985" to "MediaTek Dimensity 9200",
         "MT6983" to "MediaTek Dimensity 9000",
-        "MT6897" to "MediaTek Dimensity 8300",
+        "MT6899" to "MediaTek Dimensity 8400/8450",
+        "MT6897" to "MediaTek Dimensity 8300/8350",
         "MT6895" to "MediaTek Dimensity 8100/8200",
         "MT6893" to "MediaTek Dimensity 1200/8050",
         "MT6889" to "MediaTek Dimensity 1000+",
         "MT6886" to "MediaTek Dimensity 7200",
         "MT6885" to "MediaTek Dimensity 1000",
-        "MT6878" to "MediaTek Dimensity 7300",
+        "MT6878" to "MediaTek Dimensity 7300/7400",
         "MT6879" to "MediaTek Dimensity 7030",
         "MT6877" to "MediaTek Dimensity 900/1080/7050",
         "MT6873" to "MediaTek Dimensity 800",
@@ -324,40 +447,76 @@ object PowerTelemetryReader {
         "MT6853" to "MediaTek Dimensity 720",
         "MT6835" to "MediaTek Dimensity 6100+/6300",
         "MT6833" to "MediaTek Dimensity 700/6020",
-        "MT6789" to "MediaTek Helio G99",
+        "MT6789" to "MediaTek Helio G99/G100",
         "MT6785" to "MediaTek Helio G90T/G95",
         "MT6781" to "MediaTek Helio G96",
         "MT6769" to "MediaTek Helio G70/G85/G88",
         "MT6768" to "MediaTek Helio G80/G85",
         "MT6765" to "MediaTek Helio P35/G35",
         // Qualcomm Snapdragon
+        "SM8850" to "Qualcomm Snapdragon 8 Elite Gen 2",
         "SM8750" to "Qualcomm Snapdragon 8 Elite",
+        "SM8735" to "Qualcomm Snapdragon 8s Gen 4",
         "SM8650" to "Qualcomm Snapdragon 8 Gen 3",
         "SM8635" to "Qualcomm Snapdragon 8s Gen 3",
         "SM8550" to "Qualcomm Snapdragon 8 Gen 2",
         "SM8475" to "Qualcomm Snapdragon 8+ Gen 1",
         "SM8450" to "Qualcomm Snapdragon 8 Gen 1",
         "SM8350" to "Qualcomm Snapdragon 888",
+        "SM7750" to "Qualcomm Snapdragon 7 Gen 4",
         "SM7675" to "Qualcomm Snapdragon 7+ Gen 3",
+        "SM7635" to "Qualcomm Snapdragon 7s Gen 3",
         "SM7550" to "Qualcomm Snapdragon 7 Gen 3",
         "SM7475" to "Qualcomm Snapdragon 7+ Gen 2",
         "SM7435" to "Qualcomm Snapdragon 7s Gen 2",
         "SM7325" to "Qualcomm Snapdragon 778G",
+        "SM6475" to "Qualcomm Snapdragon 6 Gen 3",
         "SM6450" to "Qualcomm Snapdragon 6 Gen 1",
         "SM6375" to "Qualcomm Snapdragon 695",
         "SM6225" to "Qualcomm Snapdragon 680/685",
+        "SM4635" to "Qualcomm Snapdragon 4s Gen 2",
+        "SM4450" to "Qualcomm Snapdragon 4 Gen 2",
+        "SM4375" to "Qualcomm Snapdragon 4 Gen 1",
         // Samsung Exynos
+        "S5E9955" to "Samsung Exynos 2500",
         "S5E9945" to "Samsung Exynos 2400",
         "S5E9925" to "Samsung Exynos 2200",
+        "S5E8855" to "Samsung Exynos 1580",
         "S5E8845" to "Samsung Exynos 1480",
         "S5E8835" to "Samsung Exynos 1380",
         "S5E8825" to "Samsung Exynos 1280",
         // Google Tensor
+        "GS501" to "Google Tensor G5",
+        "GS401" to "Google Tensor G4",
         "GS301" to "Google Tensor G3",
         "GS201" to "Google Tensor G2",
         "GS101" to "Google Tensor G1",
         // Unisoc
-        "UMS9230" to "Unisoc Tiger T606/T612",
+        "UMS9620" to "Unisoc Tiger T760/T820",
+        "UMS9230" to "Unisoc Tiger T606/T612/T616",
         "UMS512" to "Unisoc Tiger T618",
+        // HiSilicon Kirin
+        "KIRIN 9020" to "HiSilicon Kirin 9020",
+        "KIRIN 9010" to "HiSilicon Kirin 9010",
+        "KIRIN 9000S" to "HiSilicon Kirin 9000S",
+        "HI3690" to "HiSilicon Kirin 990",
+    )
+
+    // Codename board platform dicocokkan persis (exact match) agar kata pendek
+    // seperti "SUN" tidak pernah salah cocok dengan substring "SAMSUNG".
+    private val knownBoardCodenameMap = mapOf(
+        "SUN" to "Qualcomm Snapdragon 8 Elite",
+        "PINEAPPLE" to "Qualcomm Snapdragon 8 Gen 3",
+        "CLIFFS" to "Qualcomm Snapdragon 8s Gen 3",
+        "KALAMA" to "Qualcomm Snapdragon 8 Gen 2",
+        "TARO" to "Qualcomm Snapdragon 8 Gen 1",
+        "LAHAINA" to "Qualcomm Snapdragon 888",
+        "CROW" to "Qualcomm Snapdragon 7 Gen 3",
+        "GARNET" to "Qualcomm Snapdragon 7s Gen 2",
+        "HOLI" to "Qualcomm Snapdragon 695",
+        "BENGAL" to "Qualcomm Snapdragon 680/685",
+        "LAGUNA" to "Google Tensor G5",
+        "ZUMAPRO" to "Google Tensor G4",
+        "ZUMA" to "Google Tensor G3",
     )
 }

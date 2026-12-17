@@ -145,14 +145,29 @@ class ActiveAppIconNotifier extends AsyncNotifier<String> {
         // Pulihkan bila penyimpanan native sempat tereset namun vault
         // masih menyimpan pilihan non-default milik pengguna.
         await channel.setActiveIcon(vaultId);
+        unawaited(
+          ref
+              .read(localNotificationServiceProvider)
+              .refreshAppIcon(iconId: vaultId),
+        );
         return vaultId;
       }
       if (nativeId != vaultId) {
         await vault.writeSecurityConfig(config.copyWith(appIconId: nativeId));
       }
+      unawaited(
+        ref
+            .read(localNotificationServiceProvider)
+            .refreshAppIcon(iconId: nativeId),
+      );
       return nativeId;
     }
 
+    unawaited(
+      ref
+          .read(localNotificationServiceProvider)
+          .refreshAppIcon(iconId: vaultId),
+    );
     return vaultId;
   }
 
@@ -178,6 +193,9 @@ class ActiveAppIconNotifier extends AsyncNotifier<String> {
       return false;
     }
 
+    await ref
+        .read(localNotificationServiceProvider)
+        .refreshAppIcon(iconId: targetId);
     ref.invalidate(appSecurityConfigProvider);
     return true;
   }

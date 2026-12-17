@@ -267,6 +267,145 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'matkul 0 tugas yg sudah tersinkron tampil 100% (meski Moodle completionProgress=0), sedangkan matkul belum disinkron atau masih punya tugas tidak pernah bocor ke 100%',
+      (tester) async {
+        final syncedNoTasks = CourseSummary(
+          course: SiteCourse(
+            id: 'spada:201',
+            siteId: 'spada',
+            remoteCourseId: 201,
+            shortname: '26121124124210393SI-B',
+            fullname: 'Desain Pengalaman Pengguna SI-B (20261)',
+            semesterCode: '20261',
+            viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=201',
+            courseCategory: 'S1 Sistem Informasi',
+            completionProgress: 0,
+            baselineSyncedAt: now,
+          ),
+          totalTasks: 0,
+          pendingTasks: 0,
+          materialCount: 13,
+          scheduleCount: 1,
+        );
+        final unsyncedCourse = CourseSummary(
+          course: SiteCourse(
+            id: 'spada:202',
+            siteId: 'spada',
+            remoteCourseId: 202,
+            shortname: '26121124124210394SI-A',
+            fullname: 'Mata Kuliah Belum Dipindai',
+            semesterCode: '20261',
+            viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=202',
+            baselineSyncedAt: null,
+          ),
+          totalTasks: 0,
+          pendingTasks: 0,
+          materialCount: 0,
+          scheduleCount: 0,
+        );
+        final activeWithTasks = makeSummary(
+          id: 203,
+          fullname: 'Audit TI SI-A (20261)',
+          totalTasks: 5,
+          pendingTasks: 5,
+          materialCount: 10,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              backgroundColor: AppColors.bgCanvas,
+              body: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  CourseBannerCard(
+                    key: const ValueKey('synced-zero'),
+                    summary: syncedNoTasks,
+                    accentColor: AppColors.accentPurple,
+                    nowMs: now,
+                    onTap: () {},
+                  ),
+                  CourseBannerCard(
+                    key: const ValueKey('unsynced'),
+                    summary: unsyncedCourse,
+                    accentColor: AppColors.accentBlue,
+                    nowMs: now,
+                    onTap: () {},
+                  ),
+                  CourseBannerCard(
+                    key: const ValueKey('with-tasks'),
+                    summary: activeWithTasks,
+                    accentColor: AppColors.accentOrange,
+                    nowMs: now,
+                    onTap: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Sudah tersinkron + 0 tugas ("Belum ada tugas") -> 100% penuh.
+        final zeroCard = find.byKey(const ValueKey('synced-zero'));
+        expect(
+          find.descendant(of: zeroCard, matching: find.text('Belum ada tugas')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: zeroCard, matching: find.text('100%')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                find.descendant(
+                  of: zeroCard,
+                  matching: find.byType(LinearProgressIndicator),
+                ),
+              )
+              .value,
+          1.0,
+        );
+
+        // 2. Belum pernah disinkron (baselineSyncedAt == null) -> JANGAN bocor ke 100%.
+        final unsyncedCard = find.byKey(const ValueKey('unsynced'));
+        expect(
+          find.descendant(of: unsyncedCard, matching: find.text('100%')),
+          findsNothing,
+        );
+        expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                find.descendant(
+                  of: unsyncedCard,
+                  matching: find.byType(LinearProgressIndicator),
+                ),
+              )
+              .value,
+          0.0,
+        );
+
+        // 3. Punya 5 tugas belum selesai -> wajib 0%, TIDAK boleh bocor 100%.
+        final tasksCard = find.byKey(const ValueKey('with-tasks'));
+        expect(
+          find.descendant(of: tasksCard, matching: find.text('0/5 tugas')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: tasksCard, matching: find.text('0%')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: tasksCard, matching: find.text('100%')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 

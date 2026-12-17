@@ -3,6 +3,13 @@ package com.webvault.app
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Path
+import android.graphics.RectF
+import androidx.core.content.ContextCompat
+import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Mengelola pergantian ikon peluncur Android secara dinamis melalui
@@ -128,7 +135,67 @@ object AppIconManager {
         val appCtx = context.applicationContext
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_ACTIVE_ICON, target.id).commit()
-        return applyAliasStates(appCtx, target.id)
+        val ok = applyAliasStates(appCtx, target.id)
+        if (ok) {
+            getNotificationIconPath(appCtx, target.id)
+        }
+        return ok
+    }
+
+    private fun mipmapResFor(iconId: String): Int = when (iconId) {
+        "dark" -> R.mipmap.ic_launcher_dark
+        "lebaran" -> R.mipmap.ic_launcher_lebaran
+        "lebaran_dark" -> R.mipmap.ic_launcher_lebaran_dark
+        "christmas" -> R.mipmap.ic_launcher_christmas
+        "christmas_dark" -> R.mipmap.ic_launcher_christmas_dark
+        "imlek" -> R.mipmap.ic_launcher_imlek
+        "imlek_dark" -> R.mipmap.ic_launcher_imlek_dark
+        else -> R.mipmap.ic_launcher
+    }
+
+    /**
+     * Merender ikon peluncur adaptif (latar + artwork penuh) ke berkas PNG
+     * lokal 192x192 berujung squircle halus agar seluruh notifikasi Android
+     * menampilkan logo aplikasi sesuai pilihan aktif pengguna.
+     */
+    fun getNotificationIconPath(context: Context, iconId: String? = null): String? {
+        val appCtx = context.applicationContext
+        val resolvedId = iconId?.takeIf { isValidId(it) } ?: getActiveIcon(appCtx)
+        return try {
+            val dir = File(appCtx.filesDir, "notif_icons").apply { mkdirs() }
+            val outFile = File(dir, "icon_${resolvedId}_v2.png")
+            if (outFile.exists() && outFile.length() > 100L) {
+                return outFile.absolutePath
+            }
+            val drawable = ContextCompat.getDrawable(appCtx, mipmapResFor(resolvedId))
+                ?: return null
+            val size = 192
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val clip = Path().apply {
+                addRoundRect(
+                    RectF(0f, 0f, size.toFloat(), size.toFloat()),
+                    44f,
+                    44f,
+                    Path.Direction.CW,
+                )
+            }
+            canvas.clipPath(clip)
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+            val tmpFile = File(dir, "icon_${resolvedId}_v2.tmp")
+            FileOutputStream(tmpFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+            bmp.recycle()
+            if (tmpFile.renameTo(outFile) || outFile.exists()) {
+                outFile.absolutePath
+            } else {
+                tmpFile.absolutePath
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun applyAliasStates(appCtx: Context, targetId: String): Boolean {

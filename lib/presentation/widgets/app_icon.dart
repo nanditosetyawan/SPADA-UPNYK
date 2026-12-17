@@ -23,6 +23,7 @@ abstract final class AppIcons {
   static const String assignment = '$_dir/ic_assignment.svg';
   static const String assignmentDone = '$_dir/ic_assignment_done.svg';
   static const String attendance = '$_dir/ic_attendance.svg';
+  static const String award = '$_dir/ic_award.svg';
   static const String battery = '$_dir/ic_battery.svg';
   static const String bell = '$_dir/ic_bell.svg';
   static const String bellOff = '$_dir/ic_bell_off.svg';
@@ -35,6 +36,7 @@ abstract final class AppIcons {
   static const String clock = '$_dir/ic_clock.svg';
   static const String cpu = '$_dir/ic_cpu.svg';
   static const String document = '$_dir/ic_document.svg';
+  static const String feedback = '$_dir/ic_feedback.svg';
   static const String globe = '$_dir/ic_globe.svg';
   static const String info = '$_dir/ic_info.svg';
   static const String key = '$_dir/ic_key.svg';
@@ -44,6 +46,7 @@ abstract final class AppIcons {
   static const String music = '$_dir/ic_music.svg';
   static const String quiz = '$_dir/ic_quiz.svg';
   static const String shield = '$_dir/ic_shield.svg';
+  static const String shieldLock = '$_dir/ic_shield_lock.svg';
   static const String shieldPlain = '$_dir/ic_shield_plain.svg';
   static const String sound = '$_dir/ic_sound.svg';
   static const String timer = '$_dir/ic_timer.svg';
@@ -75,6 +78,7 @@ abstract final class AppIcons {
   static const String trash = '$_dir/ic_trash.svg';
   static const String undo = '$_dir/ic_undo.svg';
   static const String userAvatar = '$_dir/ic_user_avatar.svg';
+  static const String usersGroup = '$_dir/ic_users_group.svg';
   static const String wifi = '$_dir/ic_wifi.svg';
 }
 

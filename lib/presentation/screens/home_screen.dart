@@ -21,6 +21,7 @@ import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_auth_dialogs.dart';
 import '../widgets/spada_portal_banner_card.dart';
+import '../widgets/spada_skeleton.dart';
 import '../widgets/spada_sync_dialog.dart';
 import '../widgets/task_manual_done_button.dart';
 import '../widgets/voice_search_sheet.dart';
@@ -40,10 +41,54 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
+  final FocusNode _searchFocusNode = FocusNode();
+  bool _wasSearchFocused = false;
+  Timer? _snackAutoHideTimer;
   String _query = '';
   bool _syncing = false;
   bool _voiceListening = false;
   final Set<String> _togglingTaskIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _searchFocusNode.addListener(_onSearchFocusChanged);
+  }
+
+  void _onSearchFocusChanged() {
+    final focused = _searchFocusNode.hasFocus;
+    if (focused != _wasSearchFocused && mounted) {
+      setState(() => _wasSearchFocused = focused);
+    }
+  }
+
+  void _exitSearchMode() {
+    if (_searchFocusNode.hasFocus) {
+      _searchFocusNode.unfocus();
+    }
+    if (_query.isNotEmpty || _searchCtrl.text.isNotEmpty) {
+      setState(() {
+        _searchCtrl.clear();
+        _query = '';
+      });
+    }
+    if (_scrollCtrl.hasClients && _scrollCtrl.offset > 0) {
+      final reducedMotion =
+          MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      if (reducedMotion) {
+        _scrollCtrl.jumpTo(0);
+      } else {
+        unawaited(
+          _scrollCtrl.animateTo(
+            0,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      }
+    }
+  }
 
   Future<DeadlineToggleActionResult> _executeToggleTaskDone(
     SiteProfile site,
@@ -81,10 +126,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required bool completed,
     required bool isLoggedIn,
   }) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
+    _snackAutoHideTimer?.cancel();
+    _snackAutoHideTimer = showAutoDismissSnackBar(
+      ScaffoldMessenger.maybeOf(context),
+      duration: const Duration(seconds: 7),
+      snackBar: SnackBar(
         content: Text(
           completed
               ? '"${item.title}" ditandai selesai di SPADA.'
@@ -194,12 +240,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    _snackAutoHideTimer?.cancel();
+    _searchFocusNode.removeListener(_onSearchFocusChanged);
+    _searchFocusNode.dispose();
+    _scrollCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _startVoiceSearch() async {
     if (_voiceListening) return;
+    if (_searchFocusNode.hasFocus) {
+      _searchFocusNode.unfocus();
+    }
     final channel = ref.read(speechSearchChannelProvider);
     final messenger = ScaffoldMessenger.of(context);
 
@@ -382,7 +435,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final accountAsync = ref.watch(spadaAccountProvider);
 
     return accountAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const HomePageSkeleton(),
       error: (e, _) => _HomeErrorView(
         message: LogSanitizer.sanitizeError(e),
         onRetry: () async {
@@ -408,13 +461,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final tasksAsync = ref.watch(
       siteTasksProvider((siteId: site.id, currentOnly: true)),
     );
+    final q = _query.trim().toLowerCase();
+    final isSearching = q.isNotEmpty;
+    final searchTasksAsync = (isSearching && showAllSemesters)
+        ? ref.watch(siteTasksProvider((siteId: site.id, currentOnly: false)))
+        : tasksAsync;
 
     final courses = summariesAsync.asData?.value ?? const <CourseSummary>[];
-    final tasks = tasksAsync.asData?.value ?? const <CourseTaskWithCourse>[];
+    final tasks = (isSearching
+            ? searchTasksAsync.asData?.value
+            : tasksAsync.asData?.value) ??
+        const <CourseTaskWithCourse>[];
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
-    final q = _query.trim().toLowerCase();
     final filteredCourses = q.isEmpty
         ? courses
         : courses
@@ -451,7 +511,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         return (a.item.dueAt ?? 0).compareTo(b.item.dueAt ?? 0);
       });
 
-    final isSearching = q.isNotEmpty;
     final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final collapseDuration = reducedMotion
         ? const Duration(milliseconds: 1)
@@ -472,8 +531,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ? account.profileDisplayName
             : 'Portal akademik mahasiswa UPNVYK');
 
-    return SoftBounceRefreshScrollView(
-      handoffToHeaderSpinner: true,
+    final onHomeTab = ref.watch(spadaTabProvider) == 0;
+    final canPopFromHome =
+        !onHomeTab || (!isSearching && !_searchFocusNode.hasFocus);
+
+    return PopScope(
+      canPop: canPopFromHome,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && onHomeTab && (isSearching || _searchFocusNode.hasFocus)) {
+          _exitSearchMode();
+        }
+      },
+      child: SoftBounceRefreshScrollView(
+        controller: _scrollCtrl,
+        handoffToHeaderSpinner: true,
       onRefresh: () => _syncNow(site, isLoggedIn: account.isLoggedIn),
       padding: EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -546,13 +617,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: PillSearchBar(
+              key: const ValueKey<String>('home-pill-search-bar'),
               controller: _searchCtrl,
+              focusNode: _searchFocusNode,
               hintText: 'Cari mata kuliah atau tugas...',
               voiceListening: _voiceListening,
               onVoiceSearch: _startVoiceSearch,
               onChanged: (v) => setState(() => _query = v),
               onClear: () => setState(() {
-                _searchCtrl.clear();
+                if (_searchCtrl.text.isNotEmpty) {
+                  _searchCtrl.value = const TextEditingValue(
+                    text: '',
+                    selection: TextSelection.collapsed(offset: 0),
+                    composing: TextRange.empty,
+                  );
+                }
                 _query = '';
               }),
             ),
@@ -666,87 +745,112 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        if (tasksAsync.isLoading && sortedTasks.isEmpty)
-                          const SoftCard(
-                            radius: AppRadii.cardRound,
-                            padding: EdgeInsets.symmetric(vertical: 28),
-                            child: Center(child: CircularProgressIndicator()),
-                          )
-                        else if (tasksAsync.hasError && sortedTasks.isEmpty)
-                          SoftCard(
-                            radius: AppRadii.cardRound,
-                            padding: const EdgeInsets.all(16),
-                            child: _InlineRetryBox(
-                              message: 'Gagal memuat daftar tugas.',
-                              onRetry: () async {
-                                await ref.read(appDatabaseProvider).reopen();
-                                _invalidateAcademic(site.id);
-                              },
-                            ),
-                          )
-                        else if (sortedTasks.where((t) => !t.item.isCompleted).isEmpty)
-                          SizedBox(
-                            width: double.infinity,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceCard,
-                                borderRadius:
-                                    BorderRadius.circular(AppRadii.cardRound),
-                                border: Border.all(
-                                  color: AppColors.portalBannerBorder,
-                                  width: 1,
+                        ListenableBuilder(
+                          listenable: Listenable.merge(<Listenable>[
+                            SpadaSyncSessionManager.isRunning,
+                            SpadaSyncSessionManager.isQuietSyncing,
+                          ]),
+                          builder: (context, _) {
+                            final syncingNow = _syncing ||
+                                SpadaSyncSessionManager.isRunning.value ||
+                                SpadaSyncSessionManager.isQuietSyncing.value;
+                            if ((tasksAsync.isLoading || syncingNow) &&
+                                sortedTasks.isEmpty) {
+                              return const SpadaShimmer(
+                                key: ValueKey<String>(
+                                  'home-deadline-skeleton',
                                 ),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(18),
-                                child: Text(
-                                  sortedTasks.isEmpty
-                                      ? 'Belum ada tugas terdeteksi. Tarik ke bawah untuk sinkronisasi SPADA.'
-                                      : 'Semua tugas semester ini sudah selesai atau ditutup.',
-                                  style: AppTextStyles.body,
+                                child: Column(
+                                  children: [
+                                    DeadlineCardSkeleton(),
+                                    DeadlineCardSkeleton(),
+                                  ],
                                 ),
-                              ),
-                            ),
-                          )
-                        else
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (final t in sortedTasks
-                                  .where((t) => !t.item.isCompleted)
-                                  .take(2))
-                                PriorityDeadlineCard(
-                                  key: ValueKey<String>(
-                                    'home_deadline_card_${t.item.id}',
+                              );
+                            }
+                            if (tasksAsync.hasError && sortedTasks.isEmpty) {
+                              return SoftCard(
+                                radius: AppRadii.cardRound,
+                                padding: const EdgeInsets.all(16),
+                                child: _InlineRetryBox(
+                                  message: 'Gagal memuat daftar tugas.',
+                                  onRetry: () async {
+                                    await ref
+                                        .read(appDatabaseProvider)
+                                        .reopen();
+                                    _invalidateAcademic(site.id);
+                                  },
+                                ),
+                              );
+                            }
+                            if (sortedTasks
+                                .where((t) => !t.item.isCompleted)
+                                .isEmpty) {
+                              return SizedBox(
+                                width: double.infinity,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceCard,
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadii.cardRound,
+                                    ),
+                                    border: Border.all(
+                                      color: AppColors.portalBannerBorder,
+                                      width: 1,
+                                    ),
                                   ),
-                                  entry: t,
-                                  nowMs: nowMs,
-                                  onLongPress: canShowManualDoneToggle(t.item)
-                                      ? (cardRect) => unawaited(
-                                            _openDeadlineFocusOverlay(
-                                              site,
-                                              t,
-                                              nowMs: nowMs,
-                                              cardRect: cardRect,
-                                              isLoggedIn: account.isLoggedIn,
-                                            ),
-                                          )
-                                      : null,
-                                  onTap: () => account.isLoggedIn
-                                      ? _openBrowser(
-                                          site,
-                                          url: t.item.itemUrl ??
-                                              t.course.viewUrl,
-                                          courseId: t.course.id,
-                                        )
-                                      : showSpadaLoginRequiredDialog(
-                                          context: context,
-                                          ref: ref,
-                                          site: site,
-                                        ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(18),
+                                    child: Text(
+                                      sortedTasks.isEmpty
+                                          ? 'Belum ada tugas terdeteksi. Tarik ke bawah untuk sinkronisasi SPADA.'
+                                          : 'Semua tugas semester ini sudah selesai atau ditutup.',
+                                      style: AppTextStyles.body,
+                                    ),
+                                  ),
                                 ),
-                            ],
-                          ),
+                              );
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final t in sortedTasks
+                                    .where((t) => !t.item.isCompleted)
+                                    .take(2))
+                                  PriorityDeadlineCard(
+                                    key: ValueKey<String>(
+                                      'home_deadline_card_${t.item.id}',
+                                    ),
+                                    entry: t,
+                                    nowMs: nowMs,
+                                    onLongPress: canShowManualDoneToggle(t.item)
+                                        ? (cardRect) => unawaited(
+                                              _openDeadlineFocusOverlay(
+                                                site,
+                                                t,
+                                                nowMs: nowMs,
+                                                cardRect: cardRect,
+                                                isLoggedIn: account.isLoggedIn,
+                                              ),
+                                            )
+                                        : null,
+                                    onTap: () => account.isLoggedIn
+                                        ? _openBrowser(
+                                            site,
+                                            url: t.item.itemUrl ??
+                                                t.course.viewUrl,
+                                            courseId: t.course.id,
+                                          )
+                                        : showSpadaLoginRequiredDialog(
+                                            context: context,
+                                            ref: ref,
+                                            site: site,
+                                          ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
                       ],
                     ),
             ),
@@ -754,158 +858,229 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
           const SizedBox(height: 18),
 
-          // Daftar Progress Matkul langsung di atas `--bg-canvas` (`design.md` 6E).
-          SectionHeadingRow(
-            title: isSearching
-                ? 'Hasil Pencarian (${filteredCourses.length})'
-                : (showAllSemesters
-                    ? 'Semua Mata Kuliah'
-                    : 'Mata Kuliah Aktif'),
-            actionLabel: isSearching ? 'Reset' : null,
-            onAction: isSearching
-                ? () => setState(() {
-                      _searchCtrl.clear();
-                      _query = '';
-                    })
-                : null,
-            trailingText: (!isSearching && courses.isNotEmpty)
-                ? '${courses.length} Tersedia'
-                : null,
-            trailingAccent: true,
-          ),
-          const SizedBox(height: 6),
-
-          if (summariesAsync.isLoading && courses.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (summariesAsync.hasError && courses.isEmpty)
-            _InlineRetryBox(
-              message: 'Gagal memuat mata kuliah dari database lokal.',
-              onRetry: () async {
-                await ref.read(appDatabaseProvider).reopen();
-                _invalidateAcademic(site.id);
+          // Daftar Progress Matkul & Hasil Pencarian langsung di atas `--bg-canvas`.
+          if (!isSearching) ...[
+            SectionHeadingRow(
+              title: showAllSemesters
+                  ? 'Semua Mata Kuliah'
+                  : 'Mata Kuliah Aktif',
+              trailingText:
+                  courses.isNotEmpty ? '${courses.length} Tersedia' : null,
+              trailingAccent: true,
+            ),
+            const SizedBox(height: 14),
+            ListenableBuilder(
+              listenable: Listenable.merge(<Listenable>[
+                SpadaSyncSessionManager.isRunning,
+                SpadaSyncSessionManager.isQuietSyncing,
+              ]),
+              builder: (context, _) {
+                final syncingNow = _syncing ||
+                    SpadaSyncSessionManager.isRunning.value ||
+                    SpadaSyncSessionManager.isQuietSyncing.value;
+                if ((summariesAsync.isLoading || syncingNow) &&
+                    courses.isEmpty) {
+                  return const SpadaShimmer(
+                    key: ValueKey<String>('home-courses-skeleton'),
+                    child: Column(
+                      children: [
+                        CourseBannerCardSkeleton(),
+                        CourseBannerCardSkeleton(),
+                        CourseBannerCardSkeleton(),
+                      ],
+                    ),
+                  );
+                }
+                if (summariesAsync.hasError && courses.isEmpty) {
+                  return _InlineRetryBox(
+                    message: 'Gagal memuat mata kuliah dari database lokal.',
+                    onRetry: () async {
+                      await ref.read(appDatabaseProvider).reopen();
+                      _invalidateAcademic(site.id);
+                    },
+                  );
+                }
+                if (filteredCourses.isEmpty) {
+                  return SoftCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Belum ada data tersinkron.',
+                          style: AppTextStyles.cardTitle,
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Masuk lewat portal SPADA atau ketuk Sinkronkan untuk mengambil mata kuliah semester ini.',
+                          style: AppTextStyles.body,
+                        ),
+                        const SizedBox(height: 14),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final openBtn = OutlinedButton(
+                              onPressed: () => account.isLoggedIn
+                                  ? _openBrowser(site)
+                                  : startSpadaLoginFlow(
+                                      context: context,
+                                      ref: ref,
+                                      site: site,
+                                    ),
+                              child: const Text(
+                                'Buka SPADA',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                            final syncBtn = FilledButton(
+                              onPressed: _syncing
+                                  ? null
+                                  : () => _syncNow(
+                                        site,
+                                        isLoggedIn: account.isLoggedIn,
+                                      ),
+                              child: const Text(
+                                'Sinkronkan',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                            if (constraints.maxWidth < 250) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  openBtn,
+                                  const SizedBox(height: 8),
+                                  syncBtn,
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Expanded(child: openBtn),
+                                const SizedBox(width: 10),
+                                Expanded(child: syncBtn),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < filteredCourses.length; i++)
+                      _buildCourseProgressRow(
+                        context,
+                        site: site,
+                        summary: filteredCourses[i],
+                        index: i,
+                        nowMs: nowMs,
+                        isLoggedIn: account.isLoggedIn,
+                        showSemesterTag: showAllSemesters,
+                      ),
+                  ],
+                );
               },
-            )
-          else if (filteredCourses.isEmpty)
-            SoftCard(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    q.isNotEmpty
-                        ? 'Tidak ada yang cocok dengan "$q".'
-                        : 'Belum ada data tersinkron.',
-                    style: AppTextStyles.cardTitle,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    q.isNotEmpty
-                        ? 'Ubah kata kunci pencarian untuk mencoba lagi.'
-                        : 'Masuk lewat portal SPADA atau ketuk Sinkronkan untuk mengambil mata kuliah semester ini.',
-                    style: AppTextStyles.body,
-                  ),
-                  if (q.isEmpty) ...[
-                    const SizedBox(height: 14),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final openBtn = OutlinedButton(
-                          onPressed: () => account.isLoggedIn
-                              ? _openBrowser(site)
-                              : startSpadaLoginFlow(
-                                  context: context,
-                                  ref: ref,
-                                  site: site,
-                                ),
-                          child: const Text(
-                            'Buka SPADA',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        );
-                        final syncBtn = FilledButton(
-                          onPressed: _syncing
-                              ? null
-                              : () => _syncNow(
-                                    site,
-                                    isLoggedIn: account.isLoggedIn,
-                                  ),
-                          child: const Text(
-                            'Sinkronkan',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        );
-                        if (constraints.maxWidth < 250) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              openBtn,
-                              const SizedBox(height: 8),
-                              syncBtn,
-                            ],
-                          );
-                        }
-                        return Row(
-                          children: [
-                            Expanded(child: openBtn),
-                            const SizedBox(width: 10),
-                            Expanded(child: syncBtn),
-                          ],
-                        );
-                      },
+            ),
+          ] else ...[
+            if (filteredCourses.isEmpty && sortedTasks.isEmpty) ...[
+              SectionHeadingRow(
+                title: 'Hasil Pencarian (0)',
+                actionLabel: 'Reset',
+                onAction: _exitSearchMode,
+              ),
+              const SizedBox(height: 6),
+              SoftCard(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tidak ada yang cocok dengan "$q".',
+                      style: AppTextStyles.cardTitle,
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Ubah kata kunci pencarian untuk mencoba lagi.',
+                      style: AppTextStyles.body,
                     ),
                   ],
-                ],
+                ),
               ),
-            )
-          else ...[
-            for (var i = 0; i < filteredCourses.length; i++)
-              _buildCourseProgressRow(
-                context,
-                site: site,
-                summary: filteredCourses[i],
-                index: i,
-                nowMs: nowMs,
-                isLoggedIn: account.isLoggedIn,
-                showSemesterTag: showAllSemesters,
-              ),
-          ],
-          if (isSearching && sortedTasks.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            SoftCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Tugas Terkait (${sortedTasks.length})',
-                    style: AppTextStyles.sectionHeading,
+            ] else ...[
+              if (filteredCourses.isNotEmpty) ...[
+                SectionHeadingRow(
+                  title: 'Hasil Pencarian (${filteredCourses.length})',
+                  actionLabel: 'Reset',
+                  onAction: _exitSearchMode,
+                ),
+                const SizedBox(height: 6),
+                for (var i = 0; i < filteredCourses.length; i++)
+                  _buildCourseProgressRow(
+                    context,
+                    site: site,
+                    summary: filteredCourses[i],
+                    index: i,
+                    nowMs: nowMs,
+                    isLoggedIn: account.isLoggedIn,
+                    showSemesterTag: showAllSemesters,
                   ),
-                  const SizedBox(height: 8),
-                  for (final t in sortedTasks.take(5))
-                    _ActivityTaskRow(
-                      entry: t,
-                      nowMs: nowMs,
-                      onTap: () => account.isLoggedIn
-                          ? _openBrowser(
-                              site,
-                              url: t.item.itemUrl ?? t.course.viewUrl,
-                              courseId: t.course.id,
-                            )
-                          : showSpadaLoginRequiredDialog(
-                              context: context,
-                              ref: ref,
-                              site: site,
-                            ),
+              ],
+              if (sortedTasks.isNotEmpty) ...[
+                if (filteredCourses.isNotEmpty) const SizedBox(height: 18),
+                SectionHeadingRow(
+                  title: filteredCourses.isEmpty
+                      ? 'Tugas Terkait (${sortedTasks.length})'
+                      : 'Tugas Terkait',
+                  actionLabel: filteredCourses.isEmpty ? 'Reset' : null,
+                  onAction: filteredCourses.isEmpty ? _exitSearchMode : null,
+                  trailingText: filteredCourses.isNotEmpty
+                      ? '${sortedTasks.length} Tersedia'
+                      : null,
+                  trailingAccent: true,
+                ),
+                const SizedBox(height: 10),
+                for (var i = 0; i < sortedTasks.length; i++)
+                  PriorityDeadlineCard(
+                    key: ValueKey<String>(
+                      'home_search_task_card_${sortedTasks[i].item.id}',
                     ),
-                ],
-              ),
-            ),
+                    entry: sortedTasks[i],
+                    nowMs: nowMs,
+                    compact: true,
+                    showCourseName: true,
+                    onTap: () => account.isLoggedIn
+                        ? _openBrowser(
+                            site,
+                            url: sortedTasks[i].item.itemUrl ??
+                                sortedTasks[i].course.viewUrl,
+                            courseId: sortedTasks[i].course.id,
+                          )
+                        : showSpadaLoginRequiredDialog(
+                            context: context,
+                            ref: ref,
+                            site: site,
+                          ),
+                    onLongPress: canShowManualDoneToggle(sortedTasks[i].item)
+                        ? (rect) => unawaited(
+                              _openDeadlineFocusOverlay(
+                                site,
+                                sortedTasks[i],
+                                nowMs: nowMs,
+                                cardRect: rect,
+                                isLoggedIn: account.isLoggedIn,
+                              ),
+                            )
+                        : null,
+                  ),
+              ],
+            ],
           ],
         ],
+      ),
     );
   }
 
@@ -927,111 +1102,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       nowMs: nowMs,
       showSemesterTag: showSemesterTag,
       onTap: () => _openCourseDetail(site, c.id, isLoggedIn: isLoggedIn),
-    );
-  }
-}
-
-class _ActivityTaskRow extends StatelessWidget {
-  const _ActivityTaskRow({
-    required this.entry,
-    required this.nowMs,
-    required this.onTap,
-  });
-
-  final CourseTaskWithCourse entry;
-  final int nowMs;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final item = entry.item;
-    final due = item.dueAt;
-    final done = item.isCompleted;
-    final isUrgent = !done &&
-        due != null &&
-        due > nowMs &&
-        (due - nowMs) <= const Duration(hours: 5).inMilliseconds;
-    final isOverdue = !done && due != null && due <= nowMs;
-
-    final Color badgeColor;
-    final String badgeIcon;
-    final StatusPill statusPill;
-    if (done) {
-      badgeColor = AppColors.accentBlue;
-      badgeIcon = AppIcons.assignmentDone;
-      statusPill = StatusPill(
-        label: item.isMarkedDoneOnly ? 'Ditandai' : 'Selesai',
-        tone: StatusTone.success,
-      );
-    } else if (isUrgent) {
-      badgeColor = AppColors.accentPink;
-      badgeIcon = AppIcons.clock;
-      statusPill = const StatusPill(label: '< 5 jam', tone: StatusTone.danger);
-    } else if (isOverdue) {
-      badgeColor = AppColors.accentOrange;
-      badgeIcon = AppIcons.warning;
-      statusPill = const StatusPill(label: 'Lewat', tone: StatusTone.warning);
-    } else {
-      badgeColor = AppColors.accentPurple;
-      badgeIcon = AppIcons.assignment;
-      statusPill = const StatusPill(label: 'Aktif', tone: StatusTone.info);
-    }
-
-    final dueMeta = due == null
-        ? (item.isMarkedDoneOnly
-            ? 'Ditandai selesai'
-            : (item.submissionStatus ?? 'Tanpa tenggat'))
-        : '${formatCountdown(due, nowMs, isSubmitted: item.isSubmitted, isManualDone: item.isMarkedDoneOnly)} · ${formatEpochReadable(due)}';
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadii.thumb),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CategoryBadge(
-              icon: badgeIcon,
-              color: badgeColor,
-              size: 36,
-              iconSize: 17,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.title,
-                    softWrap: true,
-                    style: AppTextStyles.cardTitle.copyWith(
-                      fontSize: 13.5,
-                      height: 1.22,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    entry.course.fullname,
-                    softWrap: true,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.caption.copyWith(fontSize: 11.5),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    dueMeta,
-                    softWrap: true,
-                    style: AppTextStyles.caption.copyWith(fontSize: 11.5),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            statusPill,
-          ],
-        ),
-      ),
     );
   }
 }

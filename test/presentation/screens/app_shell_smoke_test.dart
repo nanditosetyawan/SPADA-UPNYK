@@ -31,6 +31,7 @@ import 'package:webvault/presentation/screens/settings_screen.dart';
 import 'package:webvault/presentation/widgets/app_icon.dart';
 import 'package:webvault/presentation/widgets/course_banner_card.dart';
 import 'package:webvault/presentation/widgets/floating_dynamic_island_navbar.dart';
+import 'package:webvault/presentation/widgets/priority_deadline_card.dart';
 import 'package:webvault/presentation/widgets/soft_bounce_refresh.dart';
 import 'package:webvault/presentation/widgets/soft_components.dart';
 import 'package:webvault/presentation/widgets/spada_auth_dialogs.dart';
@@ -613,6 +614,167 @@ void main() {
         tester.getTopRight(find.text('KEEP_ALIVE_FAIL [HTTP 303]')).dx;
     final timeLeft = tester.getTopLeft(find.text('13/12 23:44:00')).dx;
     expect(timeLeft - labelRight, greaterThanOrEqualTo(8));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'pencarian tugas tampilkan semua hasil (>5) dengan PriorityDeadlineCard tanpa kotak kosong palsu & Back kembali ke beranda idle',
+      (tester) async {
+    final manyTasks = List<CourseTaskWithCourse>.generate(
+      12,
+      (i) => CourseTaskWithCourse(
+        course: course,
+        pendingCountInCourse: 12,
+        item: CourseItem(
+          id: 'ws-$i',
+          siteId: site.id,
+          courseId: course.id,
+          remoteCmid: '${7000 + i}',
+          moduleType: 'assign',
+          category: CourseItemCategory.task,
+          title: 'Worksheet ${i + 1} (Tugas Kelompok)',
+          sectionName: 'Pertemuan ${i + 1}',
+          dueAt: now + (i + 1) * 3600000,
+          isSubmitted: i >= 9,
+          manualCompleted: i == 8,
+          firstSeenAt: now - 3600000,
+          updatedAt: now,
+        ),
+      ),
+    );
+    final activeSite = site.copyWith(authStatus: AuthStatus.active);
+    final account = SpadaAccountSnapshot(
+      site: activeSite,
+      isLoggedIn: true,
+      username: '123220045',
+      displayName: 'Dito Mahasiswa',
+      hasSavedCredentials: true,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          powerSnapshotLifecycleProvider.overrideWithValue(null),
+          serviceStatusProvider.overrideWith(_StubServiceStatusNotifier.new),
+          siteListProvider.overrideWith(() => _StubSiteListNotifier(activeSite)),
+          spadaSiteProvider.overrideWith((ref) async => activeSite),
+          spadaAccountProvider.overrideWith((ref) async => account),
+          appSecurityConfigProvider
+              .overrideWith((ref) async => const AppSecurityConfig()),
+          courseSummariesProvider.overrideWith(
+            (ref, arg) async => <CourseSummary>[summary],
+          ),
+          siteTasksProvider.overrideWith((ref, arg) async => manyTasks),
+          siteSchedulesProvider.overrideWith(
+            (ref, id) async => <AttendanceScheduleWithCourse>[schedule],
+          ),
+          siteAttendanceSessionsProvider.overrideWith(
+            (ref, id) async => <AttendanceSessionWithCourse>[session],
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: const AppShell(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Cari "worksheet": 0 matkul cocok, 12 tugas cocok.
+    await tester.enterText(find.byType(TextField), 'worksheet');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    // Tidak boleh menampilkan kotak kosong palsu "Hasil Pencarian (0)" / "Tidak ada yang cocok".
+    expect(find.text('Hasil Pencarian (0)'), findsNothing);
+    expect(find.textContaining('Tidak ada yang cocok'), findsNothing);
+    expect(find.text('Tugas Terkait (12)'), findsOneWidget);
+    expect(find.text('Reset'), findsOneWidget);
+
+    // Seluruh 12 tugas dirender sebagai PriorityDeadlineCard (tidak terpotong 5).
+    expect(find.byType(PriorityDeadlineCard), findsAtLeastNWidgets(1));
+    expect(find.text('Worksheet 1 (Tugas Kelompok)'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Worksheet 12 (Tugas Kelompok)'),
+      280,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Worksheet 12 (Tugas Kelompok)'), findsOneWidget);
+
+    // Simulasikan tombol Back sistem / gestur slide Android saat sedang mencari:
+    // Navigator.maybePop() mengembalikan true (= ditangani PopScope, TIDAK keluar
+    // aplikasi) lalu membersihkan pencarian dan mengembalikan scroll ke beranda idle.
+    final nav = Navigator.of(tester.element(find.byType(AppShell)));
+    final handledBySearchPopScope = await nav.maybePop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(handledBySearchPopScope, isTrue);
+    expect(find.text('SPADA UPN Veteran Yogyakarta'), findsOneWidget);
+    expect(find.text('Deadline Prioritas'), findsOneWidget);
+    expect(find.text('Tugas Terkait (12)'), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller?.text, isEmpty);
+
+    // Back kedua dari beranda idle mengembalikan false (bubble ke OS untuk keluar).
+    final handledWhenIdle = await nav.maybePop();
+    await tester.pump();
+    expect(handledWhenIdle, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'showAutoDismissSnackBar otomatis menghilang setelah 7 detik meski punya tombol Urungkan dan accessibleNavigation aktif',
+      (tester) async {
+    late ScaffoldMessengerState messenger;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(accessibleNavigation: true),
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              messenger = ScaffoldMessenger.of(context);
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final timer = showAutoDismissSnackBar(
+      messenger,
+      duration: const Duration(seconds: 7),
+      snackBar: SnackBar(
+        content: const Text('"Worksheet 2" ditandai selesai di SPADA.'),
+        action: SnackBarAction(
+          label: 'Urungkan',
+          onPressed: () {},
+        ),
+      ),
+    );
+    addTearDown(() => timer?.cancel());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.text('"Worksheet 2" ditandai selesai di SPADA.'), findsOneWidget);
+    expect(find.text('Urungkan'), findsOneWidget);
+
+    // Pada detik ke-6 masih tampil.
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('"Worksheet 2" ditandai selesai di SPADA.'), findsOneWidget);
+
+    // Setelah melewati detik ke-7 otomatis tertutup bersih.
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('"Worksheet 2" ditandai selesai di SPADA.'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

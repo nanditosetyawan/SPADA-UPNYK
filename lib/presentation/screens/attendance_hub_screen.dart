@@ -18,6 +18,7 @@ import '../widgets/app_icon.dart';
 import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_auth_dialogs.dart';
+import '../widgets/spada_skeleton.dart';
 import '../widgets/spada_sync_dialog.dart';
 import 'browser_screen.dart';
 import 'course_detail_screen.dart';
@@ -122,22 +123,14 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
     if (mounted) _invalidateAll(site.id);
   }
 
-  static bool _isPresentPositive(AttendanceSession s) {
-    final text = (s.statusText ?? '').trim().toLowerCase();
-    return text == 'present' ||
-        text == 'hadir' ||
-        text == 'late' ||
-        text == 'terlambat' ||
-        text == 'excused' ||
-        text == 'izin';
-  }
+  static bool _isPresentPositive(AttendanceSession s) => s.isCountedAsPresent;
 
   @override
   Widget build(BuildContext context) {
     final accountAsync = ref.watch(spadaAccountProvider);
 
     return accountAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const AttendancePageSkeleton(),
       error: (e, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -176,9 +169,13 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
           for (final e in openNow) e.course.id,
         };
 
-        final totalSessions = sessions.length;
+        final elapsedSessions = sessions
+            .where((e) => e.session.isElapsedForPercentage(nowMs))
+            .toList(growable: false);
+        final upcomingTotal = sessions.length - elapsedSessions.length;
+        final totalSessions = elapsedSessions.length;
         final presentCount =
-            sessions.where((e) => _isPresentPositive(e.session)).length;
+            elapsedSessions.where((e) => _isPresentPositive(e.session)).length;
         final unrecordedOrOther =
             (totalSessions - presentCount).clamp(0, totalSessions);
         final ratio = totalSessions > 0 ? presentCount / totalSessions : 0.0;
@@ -292,45 +289,68 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
               ],
             ),
             const SizedBox(height: 20),
-            if (sessionsAsync.hasError && sessions.isEmpty)
-              SoftCard(
-                child: Row(
-                  children: [
-                    const AppSvgIcon(
-                      AppIcons.warning,
-                      size: 20,
-                      color: AppColors.dangerFg,
+            ListenableBuilder(
+              listenable: Listenable.merge(<Listenable>[
+                SpadaSyncSessionManager.isRunning,
+                SpadaSyncSessionManager.isQuietSyncing,
+              ]),
+              builder: (context, _) {
+                final syncingNow = _syncing ||
+                    SpadaSyncSessionManager.isRunning.value ||
+                    SpadaSyncSessionManager.isQuietSyncing.value;
+                if ((sessionsAsync.isLoading || syncingNow) &&
+                    sessions.isEmpty) {
+                  return const SpadaShimmer(
+                    key: ValueKey<String>('attendance-donut-skeleton'),
+                    child: AttendanceDonutSkeleton(),
+                  );
+                }
+                if (sessionsAsync.hasError && sessions.isEmpty) {
+                  return SoftCard(
+                    child: Row(
+                      children: [
+                        const AppSvgIcon(
+                          AppIcons.warning,
+                          size: 20,
+                          color: AppColors.dangerFg,
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text('Gagal membaca riwayat presensi lokal.'),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            await ref.read(appDatabaseProvider).reopen();
+                            _invalidateAll(site.id);
+                          },
+                          child: const Text('Coba lagi'),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text('Gagal membaca riwayat presensi lokal.'),
-                    ),
-                    TextButton(
-                      onPressed: () async {
-                        await ref.read(appDatabaseProvider).reopen();
-                        _invalidateAll(site.id);
-                      },
-                      child: const Text('Coba lagi'),
-                    ),
-                  ],
-                ),
-              )
-            else
-              SegmentedDonutCard(
-                title: 'Riwayat Presensi',
-                centerValue: pctLabel,
-                centerLabel: totalSessions > 0
-                    ? 'Kehadiran tercatat'
-                    : 'Belum ada sesi',
-                ratio: ratio,
-                primaryLabel: 'Hadir tercatat',
-                primaryValue: '$presentCount sesi',
-                secondaryLabel: 'Belum / lainnya',
-                secondaryValue: '$unrecordedOrOther sesi',
-                footnote: totalSessions > 0
-                    ? 'Terhimpun dari ${coursesWithSessions.length} mata kuliah aktif.'
-                    : 'Masuk SPADA dan sinkronkan mata kuliah yang memakai modul Attendance untuk melacak kehadiran.',
-              ),
+                  );
+                }
+                final donutFootnote = totalSessions > 0
+                    ? (upcomingTotal > 0
+                        ? 'Terhimpun dari ${coursesWithSessions.length} mata kuliah aktif · $upcomingTotal sesi terjadwal ke depan.'
+                        : 'Terhimpun dari ${coursesWithSessions.length} mata kuliah aktif.')
+                    : (upcomingTotal > 0
+                        ? '$upcomingTotal sesi presensi terjadwal ke depan belum dimulai.'
+                        : 'Masuk SPADA dan sinkronkan mata kuliah yang memakai modul Attendance untuk melacak kehadiran.');
+                return SegmentedDonutCard(
+                  title: 'Riwayat Presensi',
+                  centerValue: pctLabel,
+                  centerLabel: totalSessions > 0
+                      ? 'Kehadiran tercatat'
+                      : 'Belum ada sesi',
+                  ratio: ratio,
+                  primaryLabel: 'Hadir tercatat',
+                  primaryValue: '$presentCount sesi',
+                  secondaryLabel: 'Belum / lainnya',
+                  secondaryValue: '$unrecordedOrOther sesi',
+                  footnote: donutFootnote,
+                );
+              },
+            ),
             if (openNow.isNotEmpty) ...[
               const SizedBox(height: 20),
               const SectionHeadingRow(title: 'Presensi Dibuka Sekarang'),
@@ -406,58 +426,80 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
               trailingText: scheduleActionLabel,
             ),
             const SizedBox(height: 8),
-            if ((schedulesAsync.isLoading || summariesAsync.isLoading) &&
-                unifiedEntries.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (unifiedEntries.isEmpty)
-              SoftCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Belum ada jadwal presensi',
-                      style: AppTextStyles.cardTitle,
+            ListenableBuilder(
+              listenable: Listenable.merge(<Listenable>[
+                SpadaSyncSessionManager.isRunning,
+                SpadaSyncSessionManager.isQuietSyncing,
+              ]),
+              builder: (context, _) {
+                final syncingNow = _syncing ||
+                    SpadaSyncSessionManager.isRunning.value ||
+                    SpadaSyncSessionManager.isQuietSyncing.value;
+                if ((schedulesAsync.isLoading ||
+                        summariesAsync.isLoading ||
+                        syncingNow) &&
+                    unifiedEntries.isEmpty) {
+                  return const SpadaShimmer(
+                    key: ValueKey<String>('attendance-schedules-skeleton'),
+                    child: Column(
+                      children: [
+                        AttendanceScheduleCardSkeleton(),
+                        AttendanceScheduleCardSkeleton(),
+                        AttendanceScheduleCardSkeleton(),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Sinkronkan SPADA terlebih dahulu untuk menampilkan jadwal pengingat serta progres kehadiran tiap mata kuliah.',
-                      style: AppTextStyles.body,
-                    ),
-                  ],
-                ),
-              )
-            else
-              for (var i = 0; i < unifiedEntries.length; i++)
-                _UnifiedAttendanceCard(
-                  entry: unifiedEntries[i],
-                  accentColor: unifiedEntries[i].hasOpenSession
-                      ? AppColors.accentPink
-                      : AppColors.categoryAt(i),
-                  presentCount: unifiedEntries[i]
-                      .sessions
-                      .where(_isPresentPositive)
-                      .length,
-                  onTap: () => _openCourseDetail(
-                    site,
-                    unifiedEntries[i].course.id,
-                    isLoggedIn: isLoggedIn,
-                  ),
-                  onOpenWeb: () => isLoggedIn
-                      ? _openUrl(
-                          site,
-                          unifiedEntries[i].course.attendanceUrl ??
-                              unifiedEntries[i].course.viewUrl,
-                          courseId: unifiedEntries[i].course.id,
-                        )
-                      : showSpadaLoginRequiredDialog(
-                          context: context,
-                          ref: ref,
-                          site: site,
+                  );
+                }
+                if (unifiedEntries.isEmpty) {
+                  return const SoftCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Belum ada jadwal presensi',
+                          style: AppTextStyles.cardTitle,
                         ),
-                ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Sinkronkan SPADA terlebih dahulu untuk menampilkan jadwal pengingat serta progres kehadiran tiap mata kuliah.',
+                          style: AppTextStyles.body,
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < unifiedEntries.length; i++)
+                      _UnifiedAttendanceCard(
+                        entry: unifiedEntries[i],
+                        nowMs: nowMs,
+                        accentColor: unifiedEntries[i].hasOpenSession
+                            ? AppColors.accentPink
+                            : AppColors.categoryAt(i),
+                        onTap: () => _openCourseDetail(
+                          site,
+                          unifiedEntries[i].course.id,
+                          isLoggedIn: isLoggedIn,
+                        ),
+                        onOpenWeb: () => isLoggedIn
+                            ? _openUrl(
+                                site,
+                                unifiedEntries[i].course.attendanceUrl ??
+                                    unifiedEntries[i].course.viewUrl,
+                                courseId: unifiedEntries[i].course.id,
+                              )
+                            : showSpadaLoginRequiredDialog(
+                                context: context,
+                                ref: ref,
+                                site: site,
+                              ),
+                      ),
+                  ],
+                );
+              },
+            ),
           ],
         );
       },
@@ -482,15 +524,15 @@ class _UnifiedScheduleEntry {
 class _UnifiedAttendanceCard extends StatelessWidget {
   const _UnifiedAttendanceCard({
     required this.entry,
+    required this.nowMs,
     required this.accentColor,
-    required this.presentCount,
     required this.onTap,
     required this.onOpenWeb,
   });
 
   final _UnifiedScheduleEntry entry;
+  final int nowMs;
   final Color accentColor;
-  final int presentCount;
   final VoidCallback onTap;
   final VoidCallback onOpenWeb;
 
@@ -498,15 +540,24 @@ class _UnifiedAttendanceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final course = entry.course;
     final s = entry.schedule;
-    final total = entry.sessions.length;
+    final elapsed = entry.sessions
+        .where((sess) => sess.isElapsedForPercentage(nowMs))
+        .toList(growable: false);
+    final upcoming = entry.sessions.length - elapsed.length;
+    final total = elapsed.length;
+    final presentCount = elapsed.where((sess) => sess.isCountedAsPresent).length;
     final progress = total > 0 ? presentCount / total : 0.0;
     final pct = total > 0 ? (progress * 100).round() : 0;
 
     final attendanceMeta = total > 0
-        ? '$presentCount/$total sesi hadir'
-        : (course.attendanceUrl != null
-            ? 'Belum ada sesi terbuka'
-            : 'Belum terdeteksi modul presensi');
+        ? (upcoming > 0
+            ? '$presentCount/$total sesi hadir · +$upcoming terjadwal'
+            : '$presentCount/$total sesi hadir')
+        : (upcoming > 0
+            ? '$upcoming sesi terjadwal ke depan'
+            : (course.attendanceUrl != null
+                ? 'Belum ada sesi terbuka'
+                : 'Belum terdeteksi modul presensi'));
 
     final unscheduledLabel =
         (!course.isCurrentSemester && (course.semesterCode ?? '').isNotEmpty)

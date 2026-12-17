@@ -20,6 +20,7 @@ import '../widgets/app_icon.dart';
 import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_auth_dialogs.dart';
+import '../widgets/spada_skeleton.dart';
 import '../widgets/spada_sync_dialog.dart';
 import 'browser_screen.dart';
 import 'courses_screen.dart' show formatEpochReadable;
@@ -321,6 +322,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final cur = await vault.readSecurityConfig();
     final updated = transform(cur);
     await vault.writeSecurityConfig(updated);
+    if (updated.biometricEnabled && !cur.biometricEnabled) {
+      try {
+        await vault.writeLastUnlockedAtMs(vault.nowMs());
+      } catch (_) {}
+    } else if (!updated.biometricEnabled && cur.biometricEnabled) {
+      try {
+        await vault.clearLastUnlockedAtMs();
+      } catch (_) {}
+    }
     ref.invalidate(appSecurityConfigProvider);
     if (syncScreenFlag) {
       await ref
@@ -337,7 +347,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         const AppSecurityConfig();
 
     return accountAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const ProfilePageSkeleton(),
       error: (e, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -382,70 +392,92 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const SizedBox(height: 20),
 
               // Kartu Identitas Terpusat: Avatar Besar + Nama (tanpa NIM & tanpa badge Sesi Aktif).
-              // Saat sudah login, ketuk kartu membuka halaman Data Diri tanpa mengubah visual kartu.
-              SoftCard(
-                elevated: true,
-                radius: AppRadii.cardExtraLarge,
-                padding: const EdgeInsets.fromLTRB(20, 26, 20, 24),
-                onTap: account.isLoggedIn
-                    ? () => _openProfileDetailScreen(account)
-                    : null,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    _buildCenteredAvatar(account),
-                    const SizedBox(height: 14),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Text(
-                        account.isLoggedIn
-                            ? account.profileDisplayName
-                            : 'Silahkan Login',
-                        textAlign: TextAlign.center,
-                        maxLines: 3,
-                        softWrap: true,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.sectionHeading.copyWith(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          height: 1.14,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ),
-                    if (account.isLoggedIn &&
-                        account.username != null &&
-                        account.username!.trim().isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Text(
-                        account.username!.trim(),
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ],
-                    if (!account.isLoggedIn) ...[
-                      const SizedBox(height: 18),
-                      SizedBox(
-                        width: double.infinity,
-                        child: PrimaryGradientButton(
-                          label: 'Masuk SPADA UPNYK',
-                          icon: AppIcons.navLoginFill,
-                          onPressed: () => startSpadaLoginFlow(
-                            context: context,
-                            ref: ref,
-                            site: site,
+              // Saat pertama kali sinkron di latar dan identitas SPADA belum terisi,
+              // tampilkan skeleton shimmer mewah sebagai indikator pemuatan.
+              ListenableBuilder(
+                listenable: Listenable.merge(<Listenable>[
+                  SpadaSyncSessionManager.isRunning,
+                  SpadaSyncSessionManager.isQuietSyncing,
+                ]),
+                builder: (context, _) {
+                  final syncingProfile = _syncing ||
+                      SpadaSyncSessionManager.isRunning.value ||
+                      SpadaSyncSessionManager.isQuietSyncing.value;
+                  final waitingIdentity = syncingProfile &&
+                      account.isLoggedIn &&
+                      (account.displayName == null ||
+                          account.displayName!.trim().isEmpty);
+                  if (waitingIdentity) {
+                    return const SpadaShimmer(
+                      key: ValueKey<String>('profile-identity-skeleton'),
+                      child: ProfileIdentityCardSkeleton(),
+                    );
+                  }
+                  return SoftCard(
+                    elevated: true,
+                    radius: AppRadii.cardExtraLarge,
+                    padding: const EdgeInsets.fromLTRB(20, 26, 20, 24),
+                    onTap: account.isLoggedIn
+                        ? () => _openProfileDetailScreen(account)
+                        : null,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        _buildCenteredAvatar(account),
+                        const SizedBox(height: 14),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text(
+                            account.isLoggedIn
+                                ? account.profileDisplayName
+                                : 'Silahkan Login',
+                            textAlign: TextAlign.center,
+                            maxLines: 3,
+                            softWrap: true,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.sectionHeading.copyWith(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              height: 1.14,
+                              letterSpacing: -0.3,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ],
-                ),
+                        if (account.isLoggedIn &&
+                            account.username != null &&
+                            account.username!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          Text(
+                            account.username!.trim(),
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ],
+                        if (!account.isLoggedIn) ...[
+                          const SizedBox(height: 18),
+                          SizedBox(
+                            width: double.infinity,
+                            child: PrimaryGradientButton(
+                              label: 'Masuk SPADA UPNYK',
+                              icon: AppIcons.navLoginFill,
+                              onPressed: () => startSpadaLoginFlow(
+                                context: context,
+                                ref: ref,
+                                site: site,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                },
               ),
 
             const SizedBox(height: 18),

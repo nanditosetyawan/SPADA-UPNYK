@@ -49,10 +49,14 @@ abstract final class AppColors {
   static const Color chargingGlow = Color(0x3310B981);
   static const Color dischargingLine = accentBlue;
   static const Color dischargingGlow = Color(0x2B1464FF);
+  static const Color heavyDrainLine = Color(0xFFE11D48);
+  static const Color heavyDrainGlow = Color(0x2EE11D48);
   static const Color chartInactiveLine = Color(0xFFCBD5E1);
   static const Color wakeLockBar = Color(0xFFD97706);
 
   // Aura Cahaya Chipset (Spesifikasi Perangkat)
+  static const Color chipAuraAppleCore = Color(0xFF334155);
+  static const Color chipAuraAppleHalo = Color(0xFF38BDF8);
   static const Color chipAuraMediaTekCore = Color(0xFFFF7A00);
   static const Color chipAuraMediaTekHalo = Color(0xFF9D50FF);
   static const Color chipAuraQualcommCore = Color(0xFFE11D48);
@@ -91,6 +95,19 @@ abstract final class AppColors {
   static const Color deadlineWarningIcon = Color(0xFFEA580C);
   static const Color deadlineSuccessIcon = Color(0xFF16A34A);
   static const Color deadlineSuccessText = Color(0xFF15803D);
+
+  // Layar Kunci Biometrik (Editorial Academic Vault)
+  static const Color lockCrestRing = Color(0xFFD5E6FF);
+  static const Color lockCrestRingOuter = Color(0xFFDDE6F4);
+  static const Color lockCrestPlateFill = Color(0xFFEAF3FF);
+  static const Color lockCrestPaperFill = Color(0xFFF3F8FF);
+  static const Color lockCrestApricotFill = Color(0xFFFFF3E6);
+  static const Color lockCrestPeriwinkleFill = Color(0xFFEEF1FF);
+
+  // Skeleton Shimmer (Soft-UI Porcelain Sheen)
+  static const Color skeletonBase = Color(0xFFE7EEF7);
+  static const Color skeletonSoft = Color(0xFFF1F5FB);
+  static const Color skeletonHighlight = Color(0xFFFAFDFE);
 
   static const LinearGradient primaryButtonGradient = LinearGradient(
     begin: Alignment.topLeft,
@@ -291,6 +308,20 @@ abstract final class AppSpacing {
 abstract final class AppTextStyles {
   static const String fontFamily = 'PlusJakartaSans';
   static const String brandFontFamily = 'LemonMilk';
+  static const String metaTagFamily = 'DMMono';
+
+  /// Gaya penanda hitung halus (`(10)`, `(2 belum selesai)`) menggunakan
+  /// DM Mono yang ringan & rapi agar berperan sebagai penanda tenang,
+  /// bukan judul utama yang mencolok.
+  static const TextStyle sectionMetaTag = TextStyle(
+    fontFamily: metaTagFamily,
+    fontSize: 11.5,
+    fontWeight: FontWeight.w500,
+    height: 1.2,
+    letterSpacing: -0.2,
+    color: AppColors.textSecondary,
+    fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+  );
 
   static const TextStyle homeBrandTitle = TextStyle(
     fontFamily: brandFontFamily,

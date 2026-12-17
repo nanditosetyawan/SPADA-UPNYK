@@ -2,7 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 
 /// Hasil upaya autentikasi.
-enum BiometricResult { success, failed, unavailable, error }
+/// - [cancelled]: pengguna menutup/membatalkan dialog sistem tanpa gagal sandi.
+/// - [failed]: sidik jari/kunci tidak cocok atau terkunci sementara (lockout).
+enum BiometricResult { success, cancelled, failed, unavailable, error }
 
 /// Gerbang autentikasi biometrik dengan fallback PIN/pola/sandi layar OS.
 class BiometricGate {
@@ -51,6 +53,9 @@ class BiometricGate {
         case LocalAuthExceptionCode.timeout:
         case LocalAuthExceptionCode.authInProgress:
         case LocalAuthExceptionCode.userRequestedFallback:
+          return BiometricResult.cancelled;
+        case LocalAuthExceptionCode.temporaryLockout:
+        case LocalAuthExceptionCode.biometricLockout:
           return BiometricResult.failed;
         default:
           return BiometricResult.error;

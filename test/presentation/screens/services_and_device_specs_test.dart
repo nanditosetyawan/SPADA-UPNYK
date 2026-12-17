@@ -227,6 +227,72 @@ void main() {
       expect(generic.onlineImageUrl, isNull);
     });
 
+    test('mendeteksi chipset iPhone / Apple Silicon & bebas salah vendor Android', () {
+      final ip15Pro = ChipsetVisualResolver.resolveAppleChipFromMetadata(
+        deviceModel: 'iPhone16,1',
+      );
+      expect(ip15Pro, isNotNull);
+      expect(ip15Pro!.chipName, 'Apple A17 Pro');
+      expect(ip15Pro.socCode, 'T8130');
+      expect(ip15Pro.marketingModel, 'iPhone 15 Pro');
+      expect(
+        ChipsetVisualResolver.resolveFromMetadata(deviceModel: 'iPhone16,1')
+            .familyKey,
+        'apple',
+      );
+
+      final ip16Pro = ChipsetVisualResolver.resolveAppleChipFromMetadata(
+        deviceModel: 'iPhone17,1',
+      );
+      expect(ip16Pro!.chipName, 'Apple A18 Pro');
+      expect(ip16Pro.socCode, 'T8140P');
+      expect(ip16Pro.marketingModel, 'iPhone 16 Pro');
+
+      final ip16 = ChipsetVisualResolver.resolveAppleChipFromMetadata(
+        deviceModel: 'iPhone17,3',
+      );
+      expect(ip16!.chipName, 'Apple A18');
+      expect(ip16.marketingModel, 'iPhone 16');
+
+      final ip17Pro = ChipsetVisualResolver.resolveAppleChipFromMetadata(
+        deviceModel: 'iPhone18,1',
+      );
+      expect(ip17Pro!.chipName, 'Apple A19 Pro');
+      expect(ip17Pro.socCode, 'T8150P');
+
+      final ipAir = ChipsetVisualResolver.resolveAppleChipFromMetadata(
+        deviceModel: 'iPhone18,4',
+      );
+      expect(ipAir!.chipName, 'Apple A19 Pro');
+      expect(ipAir.marketingModel, 'iPhone Air');
+
+      final byPartCode = ChipsetVisualResolver.resolveAppleChipFromMetadata(
+        chipsetModel: 'T8120',
+      );
+      expect(byPartCode!.chipName, 'Apple A16 Bionic');
+
+      final m3Pro = ChipsetVisualResolver.resolveAppleChipFromMetadata(
+        chipsetName: 'Apple M3 Pro',
+      );
+      expect(m3Pro!.chipName, 'Apple M3 Pro');
+      expect(m3Pro.cpuCores, 12);
+      expect(m3Pro.abi, 'arm64e');
+
+      // Guard lintas vendor: Samsung + Unisoc tetap Unisoc, Samsung SM-T8130 + Qualcomm tetap Qualcomm.
+      final samsungUnisoc = ChipsetVisualResolver.resolveFromMetadata(
+        deviceModel: 'samsung SM-A035F',
+        chipsetModel: 'UMS9230',
+      );
+      expect(samsungUnisoc.familyKey, 'unisoc');
+
+      final samsungTabQcm = ChipsetVisualResolver.resolveFromMetadata(
+        deviceModel: 'samsung SM-T8130',
+        manufacturer: 'Qualcomm',
+        chipsetModel: 'SM8650',
+      );
+      expect(samsungTabQcm.familyKey, 'qualcomm');
+    });
+
     test('ChipsetImageCache mengunduh 1x lalu membaca dari cache disk tanpa jaringan', () async {
       final tmp = await Directory.systemTemp.createTemp('chip_cache_test_');
       addTearDown(() async {
@@ -692,6 +758,335 @@ void main() {
           tester.getSize(chartCard).height,
           closeTo(initialHeight, 0.5),
         );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test('klasifikasi segmen merah boros baterai (>= 18%/jam & >= 3% & >= 5 mnt)', () {
+      const t0 = 1765680000000;
+      BatteryLevelPoint pt(int offsetMin, double pct, {bool charging = false}) =>
+          BatteryLevelPoint(
+            recordedAt: t0 + offsetMin * 60 * 1000,
+            batteryPct: pct,
+            isCharging: charging,
+          );
+
+      // Pemakaian normal: -10%/jam & -17%/jam -> bukan boros.
+      expect(
+        BatteryHistoryChartCard.isHeavyDrainSegment(pt(0, 80), pt(60, 70)),
+        isFalse,
+      );
+      expect(
+        BatteryHistoryChartCard.isHeavyDrainSegment(pt(0, 80), pt(60, 63)),
+        isFalse,
+      );
+      // Tepat batas 18%/jam -> boros.
+      expect(
+        BatteryHistoryChartCard.isHeavyDrainSegment(pt(0, 80), pt(60, 62)),
+        isTrue,
+      );
+      expect(
+        BatteryHistoryChartCard.drainRatePctPerHour(pt(0, 80), pt(60, 62)),
+        closeTo(18.0, 0.01),
+      );
+      // Anti false-positive pembulatan 1-2% di interval 10 menit -> bukan boros.
+      expect(
+        BatteryHistoryChartCard.isHeavyDrainSegment(pt(0, 80), pt(10, 78)),
+        isFalse,
+      );
+      // Penurunan tajam 3% dalam 10 menit (= 18%/jam) -> boros.
+      expect(
+        BatteryHistoryChartCard.isHeavyDrainSegment(pt(0, 80), pt(10, 77)),
+        isTrue,
+      );
+      // Noise singkat < 5 menit -> bukan boros.
+      expect(
+        BatteryHistoryChartCard.isHeavyDrainSegment(pt(0, 80), pt(3, 77)),
+        isFalse,
+      );
+      // Sedang mengisi -> bukan boros.
+      expect(
+        BatteryHistoryChartCard.isHeavyDrainSegment(
+          pt(0, 80, charging: true),
+          pt(30, 65, charging: true),
+        ),
+        isFalse,
+      );
+      // Baru cabut charger lalu turun drastis 15% dalam 30 menit (30%/jam) -> boros.
+      expect(
+        BatteryHistoryChartCard.isHeavyDrainSegment(
+          pt(0, 90, charging: true),
+          pt(30, 75, charging: false),
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets(
+      'grafik baterai hanya menampilkan indikator boros merah pada segmen yang menukik tajam',
+      (tester) async {
+        final t0 = DateTime(2026, 12, 14, 10, 0).millisecondsSinceEpoch;
+        final base = _sampleReport(isCharging: false);
+
+        PowerReport24h withHistory(List<BatteryLevelPoint> history) =>
+            PowerReport24h(
+              observedHours: base.observedHours,
+              watchdogActiveHours: base.watchdogActiveHours,
+              keepAliveReqs: base.keepAliveReqs,
+              restPollReqs: base.restPollReqs,
+              academicSyncCycles: base.academicSyncCycles,
+              academicHttpReqs: base.academicHttpReqs,
+              reauthReqs: base.reauthReqs,
+              reminderEvals: base.reminderEvals,
+              effectiveCpuMs: base.effectiveCpuMs,
+              kernelDeltaCpuMs: base.kernelDeltaCpuMs,
+              appRxBytes: base.appRxBytes,
+              appTxBytes: base.appTxBytes,
+              kernelDeltaRxBytes: base.kernelDeltaRxBytes,
+              kernelDeltaTxBytes: base.kernelDeltaTxBytes,
+              wifiEvents: base.wifiEvents,
+              mobileEvents: base.mobileEvents,
+              cpuMah: base.cpuMah,
+              radioMah: base.radioMah,
+              wakeLockFloorMah: base.wakeLockFloorMah,
+              totalEstimatedMah: base.totalEstimatedMah,
+              batteryCapacityMah: base.batteryCapacityMah,
+              capacityIsMeasured: base.capacityIsMeasured,
+              estimatedBatteryPct: base.estimatedBatteryPct,
+              projected24hMah: base.projected24hMah,
+              projected24hPct: base.projected24hPct,
+              observedDischargeHours: base.observedDischargeHours,
+              deviceDischargePct: base.deviceDischargePct,
+              deviceDischargeMah: base.deviceDischargeMah,
+              hourlySeries: base.hourlySeries,
+              liveSnapshot: base.liveSnapshot,
+              batteryHistory: history,
+            );
+
+        // 1. Seri turun normal (-4%/jam) -> tidak ada teks Boros saat disorot.
+        final normalReport = withHistory(<BatteryLevelPoint>[
+          BatteryLevelPoint(recordedAt: t0, batteryPct: 84, isCharging: false),
+          BatteryLevelPoint(
+            recordedAt: t0 + 3600000,
+            batteryPct: 80,
+            isCharging: false,
+          ),
+        ]);
+        await tester.pumpWidget(
+          MaterialApp(
+            key: const ValueKey<String>('normal-chart-app'),
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  BatteryHistoryChartCard(
+                    key: const ValueKey<String>('normal-chart'),
+                    report: normalReport,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final normalPaint = find.descendant(
+          of: find.byType(BatteryHistoryChartCard),
+          matching: find.byType(CustomPaint),
+        );
+        await tester.tap(normalPaint.last);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('battery-highlight-summary')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Boros'), findsNothing);
+
+        // 2. Seri menukik tajam (-12% dalam 30 menit = -24%/jam) -> muncul badge Boros.
+        final steepReport = withHistory(<BatteryLevelPoint>[
+          BatteryLevelPoint(recordedAt: t0, batteryPct: 90, isCharging: false),
+          BatteryLevelPoint(
+            recordedAt: t0 + 1800000,
+            batteryPct: 78,
+            isCharging: false,
+          ),
+        ]);
+        await tester.pumpWidget(
+          MaterialApp(
+            key: const ValueKey<String>('steep-chart-app'),
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  BatteryHistoryChartCard(
+                    key: const ValueKey<String>('steep-chart'),
+                    report: steepReport,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final steepPaint = find.descendant(
+          of: find.byType(BatteryHistoryChartCard),
+          matching: find.byType(CustomPaint),
+        );
+        await tester.tap(steepPaint.last);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('battery-highlight-summary')),
+          findsOneWidget,
+        );
+        expect(find.text('Boros · -24%/jam'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'DeviceSpecsScreen merender spesifikasi iPhone (Apple Silicon) & fallback Android parsial tanpa error di layar sempit 300x640',
+      (tester) async {
+        tester.view.physicalSize = const Size(300, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final base = _sampleReport(isCharging: false);
+        final now = base.liveSnapshot!.recordedAt;
+
+        PowerReport24h withLive(PowerSnapshot live) => PowerReport24h(
+              observedHours: base.observedHours,
+              watchdogActiveHours: base.watchdogActiveHours,
+              keepAliveReqs: base.keepAliveReqs,
+              restPollReqs: base.restPollReqs,
+              academicSyncCycles: base.academicSyncCycles,
+              academicHttpReqs: base.academicHttpReqs,
+              reauthReqs: base.reauthReqs,
+              reminderEvals: base.reminderEvals,
+              effectiveCpuMs: base.effectiveCpuMs,
+              kernelDeltaCpuMs: base.kernelDeltaCpuMs,
+              appRxBytes: base.appRxBytes,
+              appTxBytes: base.appTxBytes,
+              kernelDeltaRxBytes: base.kernelDeltaRxBytes,
+              kernelDeltaTxBytes: base.kernelDeltaTxBytes,
+              wifiEvents: base.wifiEvents,
+              mobileEvents: base.mobileEvents,
+              cpuMah: base.cpuMah,
+              radioMah: base.radioMah,
+              wakeLockFloorMah: base.wakeLockFloorMah,
+              totalEstimatedMah: base.totalEstimatedMah,
+              batteryCapacityMah: base.batteryCapacityMah,
+              capacityIsMeasured: base.capacityIsMeasured,
+              estimatedBatteryPct: base.estimatedBatteryPct,
+              projected24hMah: base.projected24hMah,
+              projected24hPct: base.projected24hPct,
+              observedDischargeHours: base.observedDischargeHours,
+              deviceDischargePct: base.deviceDischargePct,
+              deviceDischargeMah: base.deviceDischargeMah,
+              hourlySeries: base.hourlySeries,
+              liveSnapshot: live,
+              batteryHistory: base.batteryHistory,
+            );
+
+        // 1. Skenario iPhone 16 Pro (hw.machine = iPhone17,1).
+        final iphoneSnap = PowerSnapshot(
+          recordedAt: now,
+          bootElapsedMs: 1000,
+          procCpuMs: 100,
+          uidRxBytes: 0,
+          uidTxBytes: 0,
+          batteryPct: 80,
+          isCharging: false,
+          temperatureC: 31,
+          voltageMv: 4100,
+          pssKb: 50000,
+          ignoringBatteryOpt: true,
+          standbyBucket: 'active',
+          networkType: 'wifi',
+          deviceModel: 'iPhone17,1',
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey<String>('iphone-specs-scope'),
+            overrides: [
+              serviceStatusProvider.overrideWith(_StubServiceStatusNotifier.new),
+              powerReport24hProvider.overrideWith(
+                (ref) async => withLive(iphoneSnap),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                child: child!,
+              ),
+              home: const DeviceSpecsScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey<String>('offline_apple_vector')),
+          findsOneWidget,
+        );
+        expect(find.text('Apple A18 Pro'), findsOneWidget);
+        expect(find.text('6 Core (arm64e)'), findsOneWidget);
+        expect(find.text('iPhone 16 Pro (iPhone17,1)'), findsOneWidget);
+        expect(find.text('8.0 GB (8192 MB)'), findsOneWidget);
+        expect(find.text('T8140P'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // 2. Skenario Android parsial (metadata OEM minim/unknown) -> aman tanpa error.
+        final partialAndroidSnap = PowerSnapshot(
+          recordedAt: now,
+          bootElapsedMs: 1000,
+          procCpuMs: 100,
+          uidRxBytes: 0,
+          uidTxBytes: 0,
+          batteryPct: 70,
+          isCharging: false,
+          temperatureC: 30,
+          voltageMv: 4000,
+          pssKb: 40000,
+          ignoringBatteryOpt: true,
+          standbyBucket: 'active',
+          networkType: 'wifi',
+          chipsetName: '',
+          chipsetModel: 'unknown',
+          boardPlatform: 'mt6878',
+          deviceModel: 'Generic Android',
+          cpuCores: 0,
+          abi: '',
+          totalRamMb: 0,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey<String>('partial-android-specs-scope'),
+            overrides: [
+              serviceStatusProvider.overrideWith(_StubServiceStatusNotifier.new),
+              powerReport24hProvider.overrideWith(
+                (ref) async => withLive(partialAndroidSnap),
+              ),
+              chipsetOnlineImageProvider.overrideWith(
+                (ref, profile) async => null,
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                child: child!,
+              ),
+              home: const DeviceSpecsScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Mobile SoC'), findsOneWidget);
+        expect(find.text('Generic Android'), findsOneWidget);
+        expect(find.text('mt6878'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

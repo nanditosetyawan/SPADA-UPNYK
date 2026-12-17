@@ -43,16 +43,22 @@ class CourseBannerCard extends StatelessWidget {
     final doneTasks =
         (summary.totalTasks - summary.pendingTasks).clamp(0, summary.totalTasks);
 
+    final bool hasSyncedBaseline = c.baselineSyncedAt != null;
     final double progress;
     final bool showPercent;
     if (summary.totalTasks > 0) {
-      progress = doneTasks / summary.totalTasks;
+      // Ada tugas/kuis terdeteksi -> WAJIB murni doneTasks / totalTasks
+      // agar tidak pernah bocor 100% selama masih ada tugas belum selesai.
+      progress = (doneTasks / summary.totalTasks).clamp(0.0, 1.0);
       showPercent = true;
-    } else if (c.completionProgress != null) {
-      progress = (c.completionProgress!.clamp(0, 100)) / 100.0;
+    } else if (hasSyncedBaseline) {
+      // Matkul sudah dipindai penuh & benar-benar 0 tugas ("Belum ada tugas"):
+      // tampilkan 100% penuh dan abaikan completionProgress 0% dari Moodle.
+      progress = 1.0;
       showPercent = true;
     } else {
-      progress = c.baselineSyncedAt != null ? 1.0 : 0.0;
+      // Belum pernah dipindai penuh -> jangan tampilkan 100% palsu.
+      progress = 0.0;
       showPercent = false;
     }
 

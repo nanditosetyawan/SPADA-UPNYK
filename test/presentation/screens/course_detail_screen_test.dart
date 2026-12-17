@@ -12,6 +12,7 @@ import 'package:webvault/presentation/screens/course_detail_screen.dart';
 import 'package:webvault/presentation/screens/home_screen.dart';
 import 'package:webvault/presentation/widgets/app_icon.dart';
 import 'package:webvault/presentation/widgets/priority_deadline_card.dart';
+import 'package:webvault/presentation/widgets/soft_components.dart';
 import 'package:webvault/presentation/widgets/task_manual_done_button.dart';
 import 'package:webvault/presentation/providers/spada_session_provider.dart';
 import 'package:webvault/presentation/providers/app_providers.dart';
@@ -175,6 +176,14 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Materi Kuliah (1)'), findsOneWidget);
+      // Judul Materi Kuliah berada di luar SoftCard (di SectionHeadingRow), sejajar gaya Tugas & Kuis.
+      expect(
+        find.ancestor(
+          of: find.text('Materi Kuliah (1)'),
+          matching: find.byType(SoftCard),
+        ),
+        findsNothing,
+      );
       expect(find.text('Slide Pertemuan 1'), findsOneWidget);
       expect(find.text('Pertemuan 1'), findsWidgets);
       expect(find.textContaining('Tautan'), findsNothing);

@@ -125,15 +125,40 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
     if (_isUiForeground != activeNow && mounted) {
       setState(() => _isUiForeground = activeNow);
     }
+    final locked = ref.read(appLockProvider);
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
-      _pausedAt ??= DateTime.now();
+      if (!locked && _pausedAt == null) {
+        final nowMs = ref.read(secureVaultProvider).nowMs();
+        _pausedAt = DateTime.fromMillisecondsSinceEpoch(nowMs);
+        unawaited(_persistLastUnlockedAt(nowMs));
+      }
     } else if (state == AppLifecycleState.detached) {
       PaintingBinding.instance.imageCache.clearLiveImages();
+      if (!locked && _pausedAt == null) {
+        final nowMs = ref.read(secureVaultProvider).nowMs();
+        unawaited(_persistLastUnlockedAt(nowMs));
+      }
     } else if (state == AppLifecycleState.resumed) {
       final pausedAt = _pausedAt;
       _pausedAt = null;
-      if (pausedAt != null) _relockIfNeeded(pausedAt);
+      if (!locked) {
+        if (pausedAt != null) {
+          unawaited(_relockIfNeeded(pausedAt));
+        } else {
+          unawaited(
+            _persistLastUnlockedAt(ref.read(secureVaultProvider).nowMs()),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _persistLastUnlockedAt(int timestampMs) async {
+    try {
+      await ref.read(secureVaultProvider).writeLastUnlockedAtMs(timestampMs);
+    } catch (_) {
+      // Lingkungan uji / Keystore sementara tidak tersedia.
     }
   }
 
@@ -141,16 +166,27 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
     final vault = ref.read(secureVaultProvider);
     final config = await vault.readSecurityConfig();
     if (!config.biometricEnabled) return;
-    final away = DateTime.now().difference(pausedAt);
-    if (away.inSeconds >= config.autoLockTimeoutSec) {
+    if (!mounted || ref.read(appLockProvider)) return;
+    final nowMs = vault.nowMs();
+    final awayMs = nowMs - pausedAt.millisecondsSinceEpoch;
+    final timeoutMs = config.autoLockTimeoutSec * 1000;
+    if (awayMs < 0 || awayMs >= timeoutMs) {
+      try {
+        await vault.clearLastUnlockedAtMs();
+      } catch (_) {}
       vault.clearMemoryCache();
       ref.read(appLockProvider.notifier).lock();
+    } else {
+      unawaited(_persistLastUnlockedAt(nowMs));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen<bool>(appLockProvider, (prev, locked) {
+      if (!locked) {
+        _pausedAt = null;
+      }
       final pending = _pendingDeepLink;
       if (!locked && pending != null) {
         _pendingDeepLink = null;

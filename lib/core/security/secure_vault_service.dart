@@ -116,6 +116,7 @@ class AppSecurityConfig {
   const AppSecurityConfig({
     this.biometricEnabled = AppConstants.defaultBiometricEnabled,
     this.autoLockTimeoutSec = AppConstants.defaultAutoLockTimeoutSec,
+    this.autoLockTimeoutUserSet = false,
     this.globalFlagSecure = AppConstants.defaultGlobalFlagSecure,
     this.batteryMode = WatchdogBatteryMode.saver,
     this.engineMode = WatchdogEngineMode.ecoSleep,
@@ -132,6 +133,7 @@ class AppSecurityConfig {
 
   final bool biometricEnabled;
   final int autoLockTimeoutSec;
+  final bool autoLockTimeoutUserSet;
   final bool globalFlagSecure;
   final WatchdogBatteryMode batteryMode;
   final WatchdogEngineMode engineMode;
@@ -189,11 +191,20 @@ class AppSecurityConfig {
       _validSoundOrNull(globalNotifSound) ?? NotificationChannels.soundDefault;
 
   factory AppSecurityConfig.fromMap(Map<String, dynamic> map) {
+    final rawTimeout = (map['autoLockTimeoutSec'] as num?)?.toInt();
+    final userSetTimeout = map['autoLockTimeoutUserSet'] as bool? ?? false;
+    final effectiveTimeoutSec = rawTimeout == null
+        ? AppConstants.defaultAutoLockTimeoutSec
+        : (!userSetTimeout &&
+                rawTimeout < AppConstants.defaultAutoLockTimeoutSec
+            ? AppConstants.defaultAutoLockTimeoutSec
+            : rawTimeout.clamp(60, 86400));
+
     return AppSecurityConfig(
       biometricEnabled:
           map['biometricEnabled'] as bool? ?? AppConstants.defaultBiometricEnabled,
-      autoLockTimeoutSec: (map['autoLockTimeoutSec'] as num?)?.toInt() ??
-          AppConstants.defaultAutoLockTimeoutSec,
+      autoLockTimeoutSec: effectiveTimeoutSec,
+      autoLockTimeoutUserSet: userSetTimeout,
       globalFlagSecure:
           map['globalFlagSecure'] as bool? ?? AppConstants.defaultGlobalFlagSecure,
       batteryMode: WatchdogBatteryMode.parse(map['batteryMode'] as String?),
@@ -215,6 +226,7 @@ class AppSecurityConfig {
   Map<String, dynamic> toMap() => <String, dynamic>{
         'biometricEnabled': biometricEnabled,
         'autoLockTimeoutSec': autoLockTimeoutSec,
+        if (autoLockTimeoutUserSet) 'autoLockTimeoutUserSet': true,
         'globalFlagSecure': globalFlagSecure,
         'batteryMode': batteryMode.value,
         'engineMode': engineMode.value,
@@ -235,6 +247,7 @@ class AppSecurityConfig {
   AppSecurityConfig copyWith({
     bool? biometricEnabled,
     int? autoLockTimeoutSec,
+    bool? autoLockTimeoutUserSet,
     bool? globalFlagSecure,
     WatchdogBatteryMode? batteryMode,
     WatchdogEngineMode? engineMode,
@@ -251,6 +264,8 @@ class AppSecurityConfig {
     return AppSecurityConfig(
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
       autoLockTimeoutSec: autoLockTimeoutSec ?? this.autoLockTimeoutSec,
+      autoLockTimeoutUserSet:
+          autoLockTimeoutUserSet ?? this.autoLockTimeoutUserSet,
       globalFlagSecure: globalFlagSecure ?? this.globalFlagSecure,
       batteryMode: batteryMode ?? this.batteryMode,
       engineMode: engineMode ?? this.engineMode,
@@ -313,6 +328,10 @@ class SecureVaultService {
   static const String _sessionMetaPrefix = 'session_meta_';
   static const String _proxyCredPrefix = 'proxy_cred_';
   static const String _securityConfigKey = 'app_security_config';
+  static const String _lastUnlockedAtKey = 'last_unlocked_activity_ms';
+
+  /// Sumber waktu deterministik milik brankas (memudahkan pengujian auto-lock).
+  int nowMs() => _clock();
 
   static String credKey(String siteId) => '$_credPrefix$siteId';
   static String credListKey(String siteId) => '$_credListPrefix$siteId';
@@ -411,6 +430,19 @@ class SecureVaultService {
 
   Future<void> writeSecurityConfig(AppSecurityConfig config) =>
       _writeJson(_securityConfigKey, config.toMap());
+
+  // --- Timestamp aktivitas terakhir saat aplikasi tidak terkunci ---
+
+  Future<int?> readLastUnlockedAtMs() async {
+    final raw = await _readRaw(_lastUnlockedAtKey);
+    if (raw == null || raw.isEmpty) return null;
+    return int.tryParse(raw);
+  }
+
+  Future<void> writeLastUnlockedAtMs(int timestampMs) =>
+      _writeRaw(_lastUnlockedAtKey, '$timestampMs');
+
+  Future<void> clearLastUnlockedAtMs() => _deleteRaw(_lastUnlockedAtKey);
 
   // --- Penghapusan atomik ---
 

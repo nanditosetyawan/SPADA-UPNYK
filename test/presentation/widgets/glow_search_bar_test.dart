@@ -151,5 +151,188 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'submit IME Cari melepas fokus bersih dan ketuk ulang pertama kali langsung fokus kembali tanpa langsung menutup',
+      (tester) async {
+        final ctrl = TextEditingController();
+        final focusNode = FocusNode();
+        addTearDown(() {
+          ctrl.dispose();
+          focusNode.dispose();
+        });
+
+        String submitted = '';
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              backgroundColor: AppColors.bgCanvas,
+              body: Column(
+                children: [
+                  const SizedBox(height: 40),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: GlowSearchBar(
+                      controller: ctrl,
+                      focusNode: focusNode,
+                      hintText: 'Cari mata kuliah atau tugas...',
+                      onSubmitted: (v) => submitted = v,
+                      onClear: () => ctrl.clear(),
+                    ),
+                  ),
+                  const Expanded(child: SizedBox.expand()),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Ketuk pertama -> fokus aktif -> ketik "tugas" -> tekan tombol Cari di keyboard.
+        await tester.tap(find.byType(TextField));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(focusNode.hasFocus, isTrue);
+
+        await tester.enterText(find.byType(TextField), 'tugas');
+        await tester.pump();
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+
+        expect(submitted, 'tugas');
+        expect(focusNode.hasFocus, isFalse);
+
+        // 2. Ketuk ulang sekali pada TextField -> fokus langsung aktif & tidak langsung tertutup.
+        await tester.tap(find.byType(TextField));
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(focusNode.hasFocus, isTrue);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(focusNode.hasFocus, isTrue);
+
+        // 3. Submit lagi lalu ketuk ulang pada ikon kaca pembesar di sisi kiri kapsul:
+        //    TapRegion grup yang sama mencegah onTapOutside mematikan fokus.
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+        expect(focusNode.hasFocus, isFalse);
+
+        final searchIconFinder = find.byWidgetPredicate(
+          (w) => w is AppSvgIcon && w.asset == AppIcons.search,
+        );
+        await tester.tap(searchIconFinder);
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(focusNode.hasFocus, isTrue);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(focusNode.hasFocus, isTrue);
+
+        // 4. Ketuk luar kapsul tetap menutup fokus secara bersih.
+        await tester.tapAt(const Offset(160, 460));
+        await tester.pumpAndSettle();
+        expect(focusNode.hasFocus, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'ketukan pertama saat idle menjaga EditableTextState & keyboard tetap terbuka melewati t=1.0 (360ms), dan tombol X langsung menghapus teks + composing tanpa memantulkan keyboard',
+      (tester) async {
+        final ctrl = TextEditingController();
+        final focusNode = FocusNode();
+        addTearDown(() {
+          ctrl.dispose();
+          focusNode.dispose();
+        });
+
+        var clearCalls = 0;
+        String latestChanged = '';
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              backgroundColor: AppColors.bgCanvas,
+              body: Column(
+                children: [
+                  const SizedBox(height: 40),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: GlowSearchBar(
+                      controller: ctrl,
+                      focusNode: focusNode,
+                      hintText: 'Cari mata kuliah atau tugas...',
+                      onChanged: (v) => latestChanged = v,
+                      onClear: () => clearCalls++,
+                      onVoiceSearch: () {},
+                    ),
+                  ),
+                  const Expanded(child: SizedBox.expand()),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final editableBefore =
+            tester.state<EditableTextState>(find.byType(EditableText));
+
+        // 1. Ketuk pertama dari kondisi idle: fokus aktif + keyboard terbuka.
+        await tester.tap(find.byType(TextField));
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(focusNode.hasFocus, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+
+        // 2. Lewati t == 1.0 (360ms focus-in selesai) dan 1 siklus denyut penuh:
+        //    EditableTextState harus tetap instance identik & keyboard TIDAK boleh tertutup!
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(
+          identical(
+            tester.state<EditableTextState>(find.byType(EditableText)),
+            editableBefore,
+          ),
+          isTrue,
+        );
+        expect(focusNode.hasFocus, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(focusNode.hasFocus, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+
+        // 3. Ketik kata dengan Android IME composing range aktif lalu ketuk tombol silang (X).
+        ctrl.value = const TextEditingValue(
+          text: 'tugas',
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange(start: 0, end: 5),
+        );
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey<String>('search-clear-button')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('search-clear-button')),
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+
+        // Teks & composing langsung kosong bersih, onClear dipanggil, fokus & keyboard tetap stabil.
+        expect(ctrl.text, isEmpty);
+        expect(ctrl.value.composing, TextRange.empty);
+        expect(ctrl.value.selection, const TextSelection.collapsed(offset: 0));
+        expect(latestChanged, isEmpty);
+        expect(clearCalls, 1);
+        expect(focusNode.hasFocus, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        expect(
+          identical(
+            tester.state<EditableTextState>(find.byType(EditableText)),
+            editableBefore,
+          ),
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

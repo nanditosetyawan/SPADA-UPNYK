@@ -128,6 +128,15 @@ abstract final class ChipsetVisualResolver {
     onlineCacheKey: 'hisilicon_offline',
   );
 
+  static const ChipsetVisualProfile apple = ChipsetVisualProfile(
+    familyKey: 'apple',
+    vendorLabel: 'Apple Silicon',
+    assetPath: '$_dir/chip_generic.webp',
+    auraCore: AppColors.chipAuraAppleCore,
+    auraHalo: AppColors.chipAuraAppleHalo,
+    onlineCacheKey: 'apple_silicon_vector',
+  );
+
   static const ChipsetVisualProfile generic = ChipsetVisualProfile(
     familyKey: 'generic',
     vendorLabel: 'Mobile SoC',
@@ -137,9 +146,299 @@ abstract final class ChipsetVisualResolver {
     onlineCacheKey: 'generic_offline',
   );
 
+  /// Metadata hasil resolusi chipset iPhone / Apple Silicon (siap lintas platform).
+  static AppleChipSpec? resolveAppleChip(PowerSnapshot? snapshot) {
+    if (snapshot == null) return null;
+    return resolveAppleChipFromMetadata(
+      deviceModel: snapshot.deviceModel,
+      manufacturer: snapshot.chipsetManufacturer,
+      chipsetName: snapshot.chipsetName,
+      chipsetModel: snapshot.chipsetModel,
+      boardPlatform: snapshot.boardPlatform,
+    );
+  }
+
+  /// Mengenali chipset iPhone/Apple Silicon dari `hw.machine` (mis. `iPhone16,1`,
+  /// `iPhone17,3`), kode SoC Apple (`T8101`..`T8160`), maupun nama seri `A12`..`A20`
+  /// dan `M1`..`M4`.
+  static AppleChipSpec? resolveAppleChipFromMetadata({
+    String? deviceModel,
+    String? manufacturer,
+    String? chipsetName,
+    String? chipsetModel,
+    String? boardPlatform,
+  }) {
+    final manufUp = (manufacturer ?? '').toUpperCase();
+    final isExplicitAndroidVendor = manufUp.contains('MEDIATEK') ||
+        manufUp.contains('QUALCOMM') ||
+        manufUp.contains('QTI') ||
+        manufUp.contains('SAMSUNG') ||
+        manufUp.contains('GOOGLE') ||
+        manufUp.contains('UNISOC') ||
+        manufUp.contains('HISILICON');
+    if (isExplicitAndroidVendor) return null;
+
+    final fields = <String>[
+      deviceModel ?? '',
+      manufacturer ?? '',
+      chipsetName ?? '',
+      chipsetModel ?? '',
+      boardPlatform ?? '',
+    ];
+    final joined = fields.join(' ');
+    final up = joined.toUpperCase();
+
+    // 1. Identifikasi presisi lewat hw.machine (iPhoneXX,Y).
+    final machineMatch = RegExp(r'\bIPHONE(\d+),(\d+)\b').firstMatch(up);
+    if (machineMatch != null) {
+      final major = int.tryParse(machineMatch.group(1)!) ?? 0;
+      final minor = int.tryParse(machineMatch.group(2)!) ?? 0;
+      return _appleSpecFromIphoneMachine(major, minor);
+    }
+
+    // 2. Identifikasi lewat kode part Apple Silicon (T8020..T8160) dengan batas kata ketat
+    //    agar tidak bertabrakan dengan kode Android seperti SM-T8130 atau MT8130.
+    for (final entry in _applePartCodeMap.entries) {
+      final codePattern =
+          RegExp('(?<![A-Z0-9-])${entry.key}(?![A-Z0-9])');
+      if (codePattern.hasMatch(up)) return entry.value;
+    }
+
+    // 3. Identifikasi lewat nama seri (Apple A14..A20 Pro / M1..M4).
+    final isAppleHint = up.contains('APPLE') ||
+        up.contains('IPHONE') ||
+        up.contains('IPAD') ||
+        up.contains('BIONIC');
+    if (isAppleHint) {
+      final aMatch = RegExp(r'\bA(1[2-9]|20)\s*(PRO|BIONIC)?\b').firstMatch(up);
+      if (aMatch != null) {
+        final gen = aMatch.group(1)!;
+        final suffix = (aMatch.group(2) ?? '').trim();
+        final key = suffix == 'PRO' ? 'A${gen}PRO' : 'A$gen';
+        if (_appleSeriesMap.containsKey(key)) return _appleSeriesMap[key]!;
+        if (_appleSeriesMap.containsKey('A$gen')) return _appleSeriesMap['A$gen']!;
+      }
+      final mMatch = RegExp(r'\bM([1-5])\s*(PRO|MAX|ULTRA)?\b').firstMatch(up);
+      if (mMatch != null) {
+        final gen = mMatch.group(1)!;
+        final tier = (mMatch.group(2) ?? '').trim();
+        final tierTitle = switch (tier) {
+          'PRO' => 'Pro',
+          'MAX' => 'Max',
+          'ULTRA' => 'Ultra',
+          _ => '',
+        };
+        final label = tierTitle.isEmpty ? 'Apple M$gen' : 'Apple M$gen $tierTitle';
+        final shortBadge = tier.isEmpty ? 'M$gen' : 'M$gen $tier';
+        return AppleChipSpec(
+          chipName: label,
+          shortBadge: shortBadge,
+          socCode: 'Apple M$gen',
+          cpuCores: tier == 'MAX' || tier == 'ULTRA' ? 14 : (tier == 'PRO' ? 12 : 8),
+          abi: 'arm64e',
+          defaultRamMb: tier == 'MAX' || tier == 'ULTRA' ? 36864 : 16384,
+        );
+      }
+      return const AppleChipSpec(
+        chipName: 'Apple Silicon',
+        shortBadge: 'APPLE',
+        socCode: 'Apple ARM64',
+        cpuCores: 6,
+        abi: 'arm64e',
+        defaultRamMb: 6144,
+      );
+    }
+
+    return null;
+  }
+
+  static AppleChipSpec _appleSpecFromIphoneMachine(int major, int minor) {
+    final marketing = _iphoneMarketingNames['$major,$minor'];
+    AppleChipSpec base;
+    if (major >= 19) {
+      base = _appleSeriesMap['A20PRO']!;
+    } else if (major == 18) {
+      base = (minor == 1 || minor == 2 || minor == 4)
+          ? _appleSeriesMap['A19PRO']!
+          : _appleSeriesMap['A19']!;
+    } else if (major == 17) {
+      base = (minor == 1 || minor == 2)
+          ? _appleSeriesMap['A18PRO']!
+          : _appleSeriesMap['A18']!;
+    } else if (major == 16) {
+      base = _appleSeriesMap['A17PRO']!;
+    } else if (major == 15) {
+      base = _appleSeriesMap['A16']!;
+    } else if (major == 14) {
+      base = _appleSeriesMap['A15']!;
+    } else if (major == 13) {
+      base = _appleSeriesMap['A14']!;
+    } else if (major == 12) {
+      base = _appleSeriesMap['A13']!;
+    } else if (major == 11) {
+      base = _appleSeriesMap['A12']!;
+    } else {
+      base = const AppleChipSpec(
+        chipName: 'Apple Silicon',
+        shortBadge: 'APPLE',
+        socCode: 'Apple ARM64',
+        cpuCores: 6,
+        abi: 'arm64e',
+        defaultRamMb: 4096,
+      );
+    }
+    if (marketing == null) return base;
+    return base.withMarketingModel(marketing);
+  }
+
+  static const Map<String, String> _iphoneMarketingNames = <String, String>{
+    '11,2': 'iPhone XS',
+    '11,4': 'iPhone XS Max',
+    '11,6': 'iPhone XS Max',
+    '11,8': 'iPhone XR',
+    '12,1': 'iPhone 11',
+    '12,3': 'iPhone 11 Pro',
+    '12,5': 'iPhone 11 Pro Max',
+    '12,8': 'iPhone SE (2nd gen)',
+    '13,1': 'iPhone 12 mini',
+    '13,2': 'iPhone 12',
+    '13,3': 'iPhone 12 Pro',
+    '13,4': 'iPhone 12 Pro Max',
+    '14,2': 'iPhone 13 Pro',
+    '14,3': 'iPhone 13 Pro Max',
+    '14,4': 'iPhone 13 mini',
+    '14,5': 'iPhone 13',
+    '14,6': 'iPhone SE (3rd gen)',
+    '14,7': 'iPhone 14',
+    '14,8': 'iPhone 14 Plus',
+    '15,2': 'iPhone 14 Pro',
+    '15,3': 'iPhone 14 Pro Max',
+    '15,4': 'iPhone 15',
+    '15,5': 'iPhone 15 Plus',
+    '16,1': 'iPhone 15 Pro',
+    '16,2': 'iPhone 15 Pro Max',
+    '17,1': 'iPhone 16 Pro',
+    '17,2': 'iPhone 16 Pro Max',
+    '17,3': 'iPhone 16',
+    '17,4': 'iPhone 16 Plus',
+    '17,5': 'iPhone 16e',
+    '18,1': 'iPhone 17 Pro',
+    '18,2': 'iPhone 17 Pro Max',
+    '18,3': 'iPhone 17',
+    '18,4': 'iPhone Air',
+  };
+
+  static const Map<String, AppleChipSpec> _appleSeriesMap =
+      <String, AppleChipSpec>{
+    'A12': AppleChipSpec(
+      chipName: 'Apple A12 Bionic',
+      shortBadge: 'A12',
+      socCode: 'T8020',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 4096,
+    ),
+    'A13': AppleChipSpec(
+      chipName: 'Apple A13 Bionic',
+      shortBadge: 'A13',
+      socCode: 'T8030',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 4096,
+    ),
+    'A14': AppleChipSpec(
+      chipName: 'Apple A14 Bionic',
+      shortBadge: 'A14',
+      socCode: 'T8101',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 4096,
+    ),
+    'A15': AppleChipSpec(
+      chipName: 'Apple A15 Bionic',
+      shortBadge: 'A15',
+      socCode: 'T8110',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 6144,
+    ),
+    'A16': AppleChipSpec(
+      chipName: 'Apple A16 Bionic',
+      shortBadge: 'A16',
+      socCode: 'T8120',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 6144,
+    ),
+    'A17PRO': AppleChipSpec(
+      chipName: 'Apple A17 Pro',
+      shortBadge: 'A17 PRO',
+      socCode: 'T8130',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 8192,
+    ),
+    'A18': AppleChipSpec(
+      chipName: 'Apple A18',
+      shortBadge: 'A18',
+      socCode: 'T8140',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 8192,
+    ),
+    'A18PRO': AppleChipSpec(
+      chipName: 'Apple A18 Pro',
+      shortBadge: 'A18 PRO',
+      socCode: 'T8140P',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 8192,
+    ),
+    'A19': AppleChipSpec(
+      chipName: 'Apple A19',
+      shortBadge: 'A19',
+      socCode: 'T8150',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 8192,
+    ),
+    'A19PRO': AppleChipSpec(
+      chipName: 'Apple A19 Pro',
+      shortBadge: 'A19 PRO',
+      socCode: 'T8150P',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 12288,
+    ),
+    'A20PRO': AppleChipSpec(
+      chipName: 'Apple A20 Pro',
+      shortBadge: 'A20 PRO',
+      socCode: 'T8160',
+      cpuCores: 6,
+      abi: 'arm64e',
+      defaultRamMb: 12288,
+    ),
+  };
+
+  static final Map<String, AppleChipSpec> _applePartCodeMap =
+      <String, AppleChipSpec>{
+    'T8020': _appleSeriesMap['A12']!,
+    'T8030': _appleSeriesMap['A13']!,
+    'T8101': _appleSeriesMap['A14']!,
+    'T8110': _appleSeriesMap['A15']!,
+    'T8120': _appleSeriesMap['A16']!,
+    'T8130': _appleSeriesMap['A17PRO']!,
+    'T8140P': _appleSeriesMap['A18PRO']!,
+    'T8140': _appleSeriesMap['A18']!,
+    'T8150P': _appleSeriesMap['A19PRO']!,
+    'T8150': _appleSeriesMap['A19']!,
+    'T8160': _appleSeriesMap['A20PRO']!,
+  };
+
   static ChipsetVisualProfile resolve(PowerSnapshot? snapshot) {
     if (snapshot == null) return generic;
     return resolveFromMetadata(
+      deviceModel: snapshot.deviceModel,
       manufacturer: snapshot.chipsetManufacturer,
       chipsetName: snapshot.chipsetName,
       chipsetModel: snapshot.chipsetModel,
@@ -148,11 +447,23 @@ abstract final class ChipsetVisualResolver {
   }
 
   static ChipsetVisualProfile resolveFromMetadata({
+    String? deviceModel,
     String? manufacturer,
     String? chipsetName,
     String? chipsetModel,
     String? boardPlatform,
   }) {
+    final appleSpec = resolveAppleChipFromMetadata(
+      deviceModel: deviceModel,
+      manufacturer: manufacturer,
+      chipsetName: chipsetName,
+      chipsetModel: chipsetModel,
+      boardPlatform: boardPlatform,
+    );
+    if (appleSpec != null) return apple;
+
+    // Jangan masukkan deviceModel ke pencarian Android agar OEM seperti
+    // Samsung+Unisoc atau Google Pixel+Snapdragon tidak salah vendor.
     final combined = <String>[
       manufacturer ?? '',
       chipsetName ?? '',
@@ -353,4 +664,36 @@ abstract final class ChipsetVisualResolver {
     }
     return qualcomm;
   }
+}
+
+/// Spesifikasi terstruktur untuk chipset iPhone / Apple Silicon.
+@immutable
+class AppleChipSpec {
+  const AppleChipSpec({
+    required this.chipName,
+    required this.shortBadge,
+    required this.socCode,
+    required this.cpuCores,
+    required this.abi,
+    required this.defaultRamMb,
+    this.marketingModel,
+  });
+
+  final String chipName;
+  final String shortBadge;
+  final String socCode;
+  final int cpuCores;
+  final String abi;
+  final int defaultRamMb;
+  final String? marketingModel;
+
+  AppleChipSpec withMarketingModel(String model) => AppleChipSpec(
+        chipName: chipName,
+        shortBadge: shortBadge,
+        socCode: socCode,
+        cpuCores: cpuCores,
+        abi: abi,
+        defaultRamMb: defaultRamMb,
+        marketingModel: model,
+      );
 }

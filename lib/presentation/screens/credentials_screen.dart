@@ -834,7 +834,7 @@ typedef _EditAuthResult = ({
 String _authFailureMessage(BiometricResult status) => switch (status) {
       BiometricResult.unavailable =>
         'Aktifkan kunci layar (PIN, pola, sandi, atau sidik jari) di Pengaturan HP.',
-      BiometricResult.failed =>
+      BiometricResult.cancelled || BiometricResult.failed =>
         'Verifikasi dibatalkan atau gagal. Coba lagi.',
       BiometricResult.error =>
         'Verifikasi perangkat belum dapat dijalankan saat ini.',

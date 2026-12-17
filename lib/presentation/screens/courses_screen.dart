@@ -17,6 +17,7 @@ import '../widgets/priority_deadline_card.dart';
 import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_auth_dialogs.dart';
+import '../widgets/spada_skeleton.dart';
 import '../widgets/spada_sync_dialog.dart';
 import '../widgets/task_manual_done_button.dart';
 import 'browser_screen.dart';
@@ -40,7 +41,14 @@ class CoursesScreen extends ConsumerStatefulWidget {
 class _CoursesScreenState extends ConsumerState<CoursesScreen> {
   bool _syncing = false;
   bool _autoSyncAttempted = false;
+  Timer? _snackAutoHideTimer;
   final Set<String> _togglingTaskIds = <String>{};
+
+  @override
+  void dispose() {
+    _snackAutoHideTimer?.cancel();
+    super.dispose();
+  }
 
   Future<DeadlineToggleActionResult> _executeManualDoneToggle(
     CourseItem item, {
@@ -91,10 +99,11 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
       ),
     );
     if (!mounted || confirmed != true) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
+    _snackAutoHideTimer?.cancel();
+    _snackAutoHideTimer = showAutoDismissSnackBar(
+      ScaffoldMessenger.maybeOf(context),
+      duration: const Duration(seconds: 7),
+      snackBar: SnackBar(
         content: Text(
           nextCompleted
               ? '"${entry.item.title}" ditandai selesai di SPADA.'
@@ -234,42 +243,56 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
           ),
           Expanded(
             child: tasksAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const DeadlineListSkeleton(),
               error: (e, _) => _buildDbErrorView(e),
               data: (raw) {
                 final filteredRaw = raw
                     .where((e) => e.course.isCurrentSemester)
                     .toList(growable: false);
                 if (filteredRaw.isEmpty) {
-                  return SoftBounceRefreshScrollView(
-                    handoffToHeaderSpinner: true,
-                    onRefresh: _syncNow,
-                    padding: EdgeInsets.fromLTRB(
-                      AppSpacing.lg,
-                      AppSpacing.xs,
-                      AppSpacing.lg,
-                      AppSpacing.subPageBottomPadding(context),
-                    ),
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceCard,
-                          borderRadius:
-                              BorderRadius.circular(AppRadii.cardRound),
-                          border: Border.all(
-                            color: AppColors.portalBannerBorder,
-                            width: 1,
-                          ),
+                  return ListenableBuilder(
+                    listenable: Listenable.merge(<Listenable>[
+                      SpadaSyncSessionManager.isRunning,
+                      SpadaSyncSessionManager.isQuietSyncing,
+                    ]),
+                    builder: (context, _) {
+                      final syncingNow = _syncing ||
+                          SpadaSyncSessionManager.isRunning.value ||
+                          SpadaSyncSessionManager.isQuietSyncing.value;
+                      if (syncingNow) {
+                        return const DeadlineListSkeleton();
+                      }
+                      return SoftBounceRefreshScrollView(
+                        handoffToHeaderSpinner: true,
+                        onRefresh: _syncNow,
+                        padding: EdgeInsets.fromLTRB(
+                          AppSpacing.lg,
+                          AppSpacing.xs,
+                          AppSpacing.lg,
+                          AppSpacing.subPageBottomPadding(context),
                         ),
-                        child: const Padding(
-                          padding: EdgeInsets.all(20),
-                          child: Text(
-                            'Belum ada daftar tugas terdeteksi. Tarik ke bawah untuk menyinkronkan SPADA.',
-                            style: AppTextStyles.body,
+                        children: [
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceCard,
+                              borderRadius:
+                                  BorderRadius.circular(AppRadii.cardRound),
+                              border: Border.all(
+                                color: AppColors.portalBannerBorder,
+                                width: 1,
+                              ),
+                            ),
+                            child: const Padding(
+                              padding: EdgeInsets.all(20),
+                              child: Text(
+                                'Belum ada daftar tugas terdeteksi. Tarik ke bawah untuk menyinkronkan SPADA.',
+                                style: AppTextStyles.body,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ],
+                        ],
+                      );
+                    },
                   );
                 }
 

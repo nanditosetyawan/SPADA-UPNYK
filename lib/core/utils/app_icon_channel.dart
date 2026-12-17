@@ -106,6 +106,27 @@ class AppIconChannel {
     }
   }
 
+  /// Mengembalikan path berkas PNG lokal 192x192 dari ikon peluncur aktif
+  /// untuk dipakai sebagai `largeIcon` notifikasi Android agar selalu mengikuti
+  /// ikon aplikasi yang dipilih pengguna.
+  Future<String?> getNotificationIconPath({String? iconId}) async {
+    try {
+      final raw = await _channel.invokeMethod<String>(
+        'getNotificationIconPath',
+        <String, Object?>{
+          if (iconId != null && AppIconCatalog.isValidId(iconId))
+            'iconId': iconId,
+        },
+      );
+      if (raw == null || raw.isEmpty) return null;
+      return raw;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// Menerapkan ikon baru di peluncur Android.
   /// Mengembalikan `true` jika berhasil, `false` jika Android menolak,
   /// atau `null` jika berjalan tanpa kanal native (unit/widget test).

@@ -764,6 +764,7 @@ class SectionHeadingRow extends StatelessWidget {
   const SectionHeadingRow({
     super.key,
     required this.title,
+    this.metaText,
     this.actionLabel,
     this.onAction,
     this.trailingText,
@@ -771,10 +772,40 @@ class SectionHeadingRow extends StatelessWidget {
   });
 
   final String title;
+
+  /// Penanda ringkas sekunder di samping judul (mis. `(10)` atau
+  /// `(2 belum selesai)`) yang dirender lebih kecil dengan DM Mono.
+  final String? metaText;
   final String? actionLabel;
   final VoidCallback? onAction;
   final String? trailingText;
   final bool trailingAccent;
+
+  Widget _buildTitleWidget() {
+    final meta = metaText?.trim();
+    if (meta == null || meta.isEmpty) {
+      return Text(
+        title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: AppTextStyles.sectionHeading,
+      );
+    }
+    return Text.rich(
+      TextSpan(
+        style: AppTextStyles.sectionHeading,
+        children: <InlineSpan>[
+          TextSpan(text: title),
+          TextSpan(
+            text: ' $meta',
+            style: AppTextStyles.sectionMetaTag,
+          ),
+        ],
+      ),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -803,7 +834,7 @@ class SectionHeadingRow extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: AppTextStyles.sectionHeading),
+              _buildTitleWidget(),
               const SizedBox(height: 2),
               Align(
                 alignment: Alignment.centerRight,
@@ -825,7 +856,7 @@ class SectionHeadingRow extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: AppTextStyles.sectionHeading),
+              _buildTitleWidget(),
               const SizedBox(height: 2),
               Text(trailingText!, style: trailingStyle),
             ],
@@ -834,14 +865,7 @@ class SectionHeadingRow extends StatelessWidget {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.sectionHeading,
-              ),
-            ),
+            Expanded(child: _buildTitleWidget()),
             if (hasAction) ...[
               const SizedBox(width: 8),
               Flexible(

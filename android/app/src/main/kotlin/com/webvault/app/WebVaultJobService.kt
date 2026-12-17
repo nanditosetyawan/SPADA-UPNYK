@@ -95,6 +95,25 @@ class WebVaultJobService : JobService() {
             engine = created
 
             val messenger = created.dartExecutor.binaryMessenger
+            MethodChannel(messenger, MainActivity.APP_ICON_CHANNEL)
+                .setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "getActiveIcon" -> {
+                            result.success(AppIconManager.getActiveIcon(applicationContext))
+                        }
+                        "getNotificationIconPath" -> {
+                            val requestedId = call.argument<String>("iconId")
+                            result.success(
+                                AppIconManager.getNotificationIconPath(
+                                    applicationContext,
+                                    requestedId,
+                                ),
+                            )
+                        }
+                        else -> result.notImplemented()
+                    }
+                }
+
             MethodChannel(messenger, MainActivity.POWER_CHANNEL)
                 .setMethodCallHandler { call, result ->
                     when (call.method) {

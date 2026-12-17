@@ -52,6 +52,8 @@ class BackgroundSyncRunner {
 
     try {
       await notifService.initialize();
+      final cfg = await vault.readSecurityConfig();
+      await notifService.refreshAppIcon(iconId: cfg.appIconId);
     } catch (_) {}
 
     final router = NotificationRouter(

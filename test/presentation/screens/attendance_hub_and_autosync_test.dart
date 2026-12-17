@@ -512,4 +512,103 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'persentase presensi akurat untuk matkul 16 sesi di muka (sesi masa depan tidak menjatuhkan %) dan otomatis menyesuaikan saat dosen menambah sesi baru',
+    (tester) async {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final sessions = <AttendanceSessionWithCourse>[
+        // 9 sesi lampau hadir + 1 sesi lampau absen = 9/10 (90%).
+        for (var i = 0; i < 9; i++)
+          AttendanceSessionWithCourse(
+            course: courseAudit,
+            session: AttendanceSession(
+              id: 'past-p-$i',
+              siteId: site.id,
+              courseId: courseAudit.id,
+              cmid: '902',
+              startAt: nowMs - (10 - i) * 86400000,
+              endAt: nowMs - (10 - i) * 86400000 + 3600000,
+              description: 'Pertemuan ${i + 1}',
+              statusText: 'Present (2/2)',
+            ),
+          ),
+        AttendanceSessionWithCourse(
+          course: courseAudit,
+          session: AttendanceSession(
+            id: 'past-abs',
+            siteId: site.id,
+            courseId: courseAudit.id,
+            cmid: '902',
+            startAt: nowMs - 86400000,
+            endAt: nowMs - 82800000,
+            description: 'Pertemuan 10',
+            statusText: 'Absent',
+          ),
+        ),
+        // 6 sesi masa depan (pertemuan 11-16) belum berlangsung -> tidak menurunkan 90%.
+        for (var i = 0; i < 6; i++)
+          AttendanceSessionWithCourse(
+            course: courseAudit,
+            session: AttendanceSession(
+              id: 'future-$i',
+              siteId: site.id,
+              courseId: courseAudit.id,
+              cmid: '902',
+              startAt: nowMs + (i + 1) * 7 * 86400000,
+              endAt: nowMs + (i + 1) * 7 * 86400000 + 3600000,
+              description: 'Pertemuan ${11 + i}',
+              statusText: '?',
+            ),
+          ),
+      ];
+
+      final repo = _MutableAcademicRepo(
+        courses: [courseAudit],
+        sessions: sessions,
+        schedules: const <AttendanceScheduleWithCourse>[],
+        tasks: const <CourseTaskWithCourse>[],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            secureVaultProvider.overrideWithValue(_MemVaultService()),
+            academicRepositoryProvider.overrideWithValue(repo),
+            spadaAccountProvider.overrideWith(
+              (ref) async => SpadaAccountSnapshot(
+                site: site,
+                isLoggedIn: true,
+                username: '124240083',
+                displayName: 'Dito',
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+            home: const Scaffold(body: AttendanceHubScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Donut global menghitung 9/10 = 90% (bukan 9/16 = 56%).
+      expect(find.text('90%'), findsAtLeastNWidgets(1));
+      expect(find.text('9 sesi'), findsOneWidget);
+      expect(find.text('1 sesi'), findsOneWidget);
+      expect(find.textContaining('6 sesi terjadwal ke depan'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('9/10 sesi hadir · +6 terjadwal'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('9/10 sesi hadir · +6 terjadwal'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

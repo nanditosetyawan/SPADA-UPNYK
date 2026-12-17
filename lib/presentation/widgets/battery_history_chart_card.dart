@@ -9,7 +9,9 @@ import 'app_icon.dart';
 import 'soft_components.dart';
 
 /// Kartu grafik garis level baterai dengan:
-/// 1. Auto-deteksi status pengisian (hijau zamrud saat mengisi, biru saat pakai baterai).
+/// 1. Auto-deteksi 3 status segmen: hijau zamrud (mengisi), biru (pemakaian
+///    normal), dan merah (penurunan tajam / boros >= 18%/jam dengan minimal
+///    turun 3% berdasarkan tolok ukur AccuBattery & Android Battery Historian).
 /// 2. Tipe seret 1: geser horizontal grafik untuk menelusuri riwayat jam demi jam.
 /// 3. Ketuk untuk menyorot rentang jam (jam mulai - jam selesai, % baterai, & mAh).
 /// 4. Tipe seret 2: seret langsung pada pita sorotan untuk menggeser rentang sorotan antar jam.
@@ -18,6 +20,44 @@ class BatteryHistoryChartCard extends StatefulWidget {
     super.key,
     required this.report,
   });
+
+  /// Ambang laju pengurasan baterai boros (% per jam):
+  /// - Pemakaian aktif normal layar menyala (browsing/chat/PCMark): 8 - 13%/jam.
+  /// - Pemakaian berat / gaming / throttling / boros: >= 18%/jam (habis < 5,5 jam).
+  static const double heavyDrainRatePctPerHour = 18.0;
+
+  /// Minimal penurunan absolut (%) dalam satu segmen agar pembulatan integer 1-2%
+  /// pada interval singkat (10 menit) tidak menimbulkan sinyal merah palsu.
+  static const double minHeavyDrainDropPct = 3.0;
+
+  /// Minimal durasi segmen (5 menit) agar lonjakan noise antar sampel detik
+  /// tidak salah diklasifikasikan sebagai boros.
+  static const int minHeavyDrainDurationMs = 5 * 60 * 1000;
+
+  /// Menghitung laju penurunan baterai (%/jam) positif bila turun, atau `0.0`.
+  static double drainRatePctPerHour(
+    BatteryLevelPoint prev,
+    BatteryLevelPoint curr,
+  ) {
+    if (curr.isCharging) return 0.0;
+    final dropPct = prev.batteryPct - curr.batteryPct;
+    if (dropPct <= 0) return 0.0;
+    final durationMs = curr.recordedAt - prev.recordedAt;
+    if (durationMs < minHeavyDrainDurationMs) return 0.0;
+    final hours = durationMs / 3600000.0;
+    return dropPct / hours;
+  }
+
+  /// Menentukan apakah segmen `[prev -> curr]` menukik tajam ke bawah (boros).
+  static bool isHeavyDrainSegment(
+    BatteryLevelPoint prev,
+    BatteryLevelPoint curr,
+  ) {
+    if (curr.isCharging) return false;
+    final dropPct = prev.batteryPct - curr.batteryPct;
+    if (dropPct < minHeavyDrainDropPct) return false;
+    return drainRatePctPerHour(prev, curr) >= heavyDrainRatePctPerHour;
+  }
 
   final PowerReport24h report;
 
@@ -274,6 +314,9 @@ class _BatteryHistoryChartCardState extends State<BatteryHistoryChartCard>
     final isRising =
         deltaPct > 0.25 || deltaMah > 5.0 || (start.isCharging && end.isCharging);
     final isFalling = deltaPct < -0.25 || deltaMah < -5.0;
+    final isHeavyDrain =
+        BatteryHistoryChartCard.isHeavyDrainSegment(start, end);
+    final drainRate = BatteryHistoryChartCard.drainRatePctPerHour(start, end);
 
     return _IntervalStats(
       startMs: start.recordedAt,
@@ -284,6 +327,8 @@ class _BatteryHistoryChartCardState extends State<BatteryHistoryChartCard>
       deltaMah: deltaMah,
       isRising: isRising && !isFalling,
       isFalling: isFalling,
+      isHeavyDrain: isHeavyDrain,
+      drainRatePctPerHour: drainRate,
     );
   }
 
@@ -598,6 +643,8 @@ class _IntervalStats {
     required this.deltaMah,
     required this.isRising,
     required this.isFalling,
+    required this.isHeavyDrain,
+    required this.drainRatePctPerHour,
   });
 
   final int startMs;
@@ -608,6 +655,8 @@ class _IntervalStats {
   final double deltaMah;
   final bool isRising;
   final bool isFalling;
+  final bool isHeavyDrain;
+  final double drainRatePctPerHour;
 }
 
 class _HighlightSummaryBanner extends StatelessWidget {
@@ -629,8 +678,12 @@ class _HighlightSummaryBanner extends StatelessWidget {
     final mahStr = '$mahSign${stats.deltaMah.round()} mAh';
     final accentColor = stats.isRising
         ? AppColors.successFg
-        : (stats.isFalling ? AppColors.accentBlue : AppColors.textSecondary);
-    final bgTint = stats.isRising ? AppColors.successBg : AppColors.infoBg;
+        : (stats.isHeavyDrain
+            ? AppColors.dangerFg
+            : (stats.isFalling ? AppColors.accentBlue : AppColors.textSecondary));
+    final bgTint = stats.isRising
+        ? AppColors.successBg
+        : (stats.isHeavyDrain ? AppColors.dangerBg : AppColors.infoBg);
 
     return Container(
       key: const ValueKey<String>('battery-highlight-summary'),
@@ -686,6 +739,17 @@ class _HighlightSummaryBanner extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (stats.isHeavyDrain)
+                      Text(
+                        'Boros · -${stats.drainRatePctPerHour.round()}%/jam',
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.dangerFg,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ],
@@ -816,51 +880,83 @@ class _BatteryTimelinePainter extends CustomPainter {
     final snappedEnd =
         hasHighlight ? highlightEndPos!.round().clamp(0, points.length - 1) : null;
 
-    // 3. Area fill lembut di bawah kurva (netral saat mode sorotan agar tidak
-    // membentuk kotak berwarna; hanya segmen garis tersorot yang berwarna).
+    // 3. Area fill & garis:
+    //    - Tanpa sorotan: tiap segmen mendapat warna & sapuan area sesuai
+    //      statusnya sendiri: hijau (mengisi/naik), merah (menukik tajam/boros),
+    //      atau biru (pemakaian normal). Bila tak ada segmen boros, warna merah
+    //      tidak muncul sama sekali.
+    //    - Saat disorot: latar & garis dasar netral, lalu segmen tersorot
+    //      digambar kontinu 1:1 di atasnya (tanpa kotak & tanpa garis vertikal).
+    Color highlightedLabelColor = AppColors.accentBlue;
     if (coords.length >= 2) {
-      final areaPath = Path()..moveTo(coords.first.dx, plotBottom);
-      for (final c in coords) {
-        areaPath.lineTo(c.dx, c.dy);
-      }
-      areaPath
-        ..lineTo(coords.last.dx, plotBottom)
-        ..close();
-
-      final baseTint = hasHighlight
-          ? AppColors.textMuted
-          : (isChargingNow ? AppColors.chargingLine : AppColors.dischargingLine);
-      final areaPaint = Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[
-            baseTint.withValues(alpha: hasHighlight ? 0.07 : 0.20),
-            baseTint.withValues(alpha: 0.00),
-          ],
-        ).createShader(Rect.fromLTRB(plotLeft, plotTop, plotRight, plotBottom));
-      canvas.drawPath(areaPath, areaPaint);
-
-      // 4. Gambar garis dasar:
-      //    - Tanpa sorotan: seluruh segmen berwarna sesuai status cas/turun.
-      //    - Saat disorot: seluruh garis dasar abu-abu netral, lalu segmen
-      //      tersorot digambar kontinu 1:1 di atasnya (tanpa kotak & tanpa garis vertikal).
       if (!hasHighlight) {
         for (var i = 1; i < coords.length; i++) {
           final prev = points[i - 1];
           final curr = points[i];
-          final segmentCharging =
-              prev.isCharging || curr.isCharging || curr.batteryPct > prev.batteryPct;
+          final segmentCharging = curr.batteryPct > prev.batteryPct ||
+              (curr.isCharging && curr.batteryPct >= prev.batteryPct);
+          final segmentHeavy = !segmentCharging &&
+              BatteryHistoryChartCard.isHeavyDrainSegment(prev, curr);
+          final segColor = segmentCharging
+              ? AppColors.chargingLine
+              : (segmentHeavy
+                  ? AppColors.heavyDrainLine
+                  : AppColors.dischargingLine);
+
+          final segArea = Path()
+            ..moveTo(coords[i - 1].dx, plotBottom)
+            ..lineTo(coords[i - 1].dx, coords[i - 1].dy)
+            ..lineTo(coords[i].dx, coords[i].dy)
+            ..lineTo(coords[i].dx, plotBottom)
+            ..close();
+          canvas.drawPath(
+            segArea,
+            Paint()
+              ..shader = LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: <Color>[
+                  segColor.withValues(alpha: segmentHeavy ? 0.22 : 0.18),
+                  segColor.withValues(alpha: 0.0),
+                ],
+              ).createShader(
+                Rect.fromLTRB(
+                  coords[i - 1].dx,
+                  plotTop,
+                  coords[i].dx,
+                  plotBottom,
+                ),
+              ),
+          );
+
           final segPaint = Paint()
-            ..color = segmentCharging
-                ? AppColors.chargingLine
-                : AppColors.dischargingLine
-            ..strokeWidth = 2.8
+            ..color = segColor
+            ..strokeWidth = segmentHeavy ? 3.1 : 2.8
             ..strokeCap = StrokeCap.round
             ..style = PaintingStyle.stroke;
           canvas.drawLine(coords[i - 1], coords[i], segPaint);
         }
       } else {
+        final areaPath = Path()..moveTo(coords.first.dx, plotBottom);
+        for (final c in coords) {
+          areaPath.lineTo(c.dx, c.dy);
+        }
+        areaPath
+          ..lineTo(coords.last.dx, plotBottom)
+          ..close();
+        canvas.drawPath(
+          areaPath,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: <Color>[
+                AppColors.textMuted.withValues(alpha: 0.07),
+                AppColors.textMuted.withValues(alpha: 0.00),
+              ],
+            ).createShader(Rect.fromLTRB(plotLeft, plotTop, plotRight, plotBottom)),
+        );
+
         final basePath = Path()..moveTo(coords.first.dx, coords.first.dy);
         for (var i = 1; i < coords.length; i++) {
           basePath.lineTo(coords[i].dx, coords[i].dy);
@@ -880,11 +976,22 @@ class _BatteryTimelinePainter extends CustomPainter {
         final startPt = pointAt(sPos);
         final endPt = pointAt(ePos);
 
+        final startIdx = snappedStart!;
+        final endIdx = snappedEnd!;
         final deltaPct = pctAt(ePos) - pctAt(sPos);
         final segRising = deltaPct > 0.25 ||
-            (points[snappedStart!].isCharging && points[snappedEnd!].isCharging);
-        final activeColor =
-            segRising ? AppColors.chargingLine : AppColors.dischargingLine;
+            (points[startIdx].isCharging && points[endIdx].isCharging);
+        final segHeavy = !segRising &&
+            BatteryHistoryChartCard.isHeavyDrainSegment(
+              points[startIdx],
+              points[endIdx],
+            );
+        final activeColor = segRising
+            ? AppColors.chargingLine
+            : (segHeavy ? AppColors.heavyDrainLine : AppColors.dischargingLine);
+        highlightedLabelColor = segRising
+            ? AppColors.successFg
+            : (segHeavy ? AppColors.dangerFg : AppColors.accentBlue);
 
         final highlightPath = Path()..moveTo(startPt.dx, startPt.dy);
         final firstInterior = sPos.floor() + 1;
@@ -930,8 +1037,15 @@ class _BatteryTimelinePainter extends CustomPainter {
 
     // 5. Titik penanda ujung terkini (diredam bila bukan bagian sorotan).
     if (!hasHighlight) {
-      final lastColor =
-          isChargingNow ? AppColors.chargingLine : AppColors.dischargingLine;
+      final lastHeavy = coords.length >= 2 &&
+          !isChargingNow &&
+          BatteryHistoryChartCard.isHeavyDrainSegment(
+            points[points.length - 2],
+            points.last,
+          );
+      final lastColor = isChargingNow
+          ? AppColors.chargingLine
+          : (lastHeavy ? AppColors.heavyDrainLine : AppColors.dischargingLine);
       canvas.drawCircle(
         coords.last,
         7.0,
@@ -965,7 +1079,7 @@ class _BatteryTimelinePainter extends CustomPainter {
           fontWeight:
               (isHighlighted || i == points.length - 1) ? FontWeight.w700 : FontWeight.w500,
           color: isHighlighted
-              ? AppColors.accentBlue
+              ? highlightedLabelColor
               : (i == points.length - 1
                   ? AppColors.textPrimary
                   : AppColors.textSecondary),

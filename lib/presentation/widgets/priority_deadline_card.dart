@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,51 @@ typedef DeadlineToggleActionResult = ({
   bool authExpired,
   String? errorMessage,
 });
+
+/// Menampilkan `SnackBar` yang tetap bisa digeser manual oleh pengguna, namun
+/// dijamin otomatis menutup setelah [duration] (default 7 detik) meskipun
+/// layanan aksesibilitas Android aktif dan menahan timer bawaan saat ada
+/// tombol `action` seperti `Urungkan`.
+Timer? showAutoDismissSnackBar(
+  ScaffoldMessengerState? messenger, {
+  required SnackBar snackBar,
+  Duration duration = const Duration(seconds: 7),
+}) {
+  if (messenger == null) return null;
+  messenger.hideCurrentSnackBar();
+  final controller = messenger.showSnackBar(
+    SnackBar(
+      key: snackBar.key,
+      content: snackBar.content,
+      backgroundColor: snackBar.backgroundColor,
+      elevation: snackBar.elevation,
+      margin: snackBar.margin,
+      padding: snackBar.padding,
+      width: snackBar.width,
+      shape: snackBar.shape,
+      hitTestBehavior: snackBar.hitTestBehavior,
+      behavior: snackBar.behavior,
+      action: snackBar.action,
+      actionOverflowThreshold: snackBar.actionOverflowThreshold,
+      showCloseIcon: snackBar.showCloseIcon,
+      closeIconColor: snackBar.closeIconColor,
+      duration: duration,
+      animation: snackBar.animation,
+      onVisible: snackBar.onVisible,
+      dismissDirection: snackBar.dismissDirection,
+      clipBehavior: snackBar.clipBehavior,
+    ),
+  );
+  final timer = Timer(duration, () {
+    try {
+      controller.close();
+    } catch (_) {
+      // Abaikan bila ScaffoldMessenger sudah ditutup saat widget di-dispose.
+    }
+  });
+  unawaited(controller.closed.whenComplete(timer.cancel));
+  return timer;
+}
 
 /// Kartu `Deadline Prioritas` dan kartu tab `Deadline` (penuh-lebar sejajar
 /// kartu lain, tanpa bayangan pada kondisi istirahat, tanpa tombol fisik):
@@ -406,9 +452,9 @@ Future<bool?> showDeadlineFocusActionOverlay({
       opaque: false,
       barrierDismissible: false,
       transitionDuration:
-          reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
+          reduceMotion ? Duration.zero : const Duration(milliseconds: 290),
       reverseTransitionDuration:
-          reduceMotion ? Duration.zero : const Duration(milliseconds: 170),
+          reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
       pageBuilder: (routeCtx, animation, _) => _DeadlineFocusBlurOverlay(
         entry: entry,
         nowMs: nowMs,
@@ -499,10 +545,20 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
       curve: Curves.easeOutCubic,
       reverseCurve: Curves.easeInCubic,
     );
-    final flyCurve = CurvedAnimation(
+    final cardLiftCurve = CurvedAnimation(
       parent: widget.animation,
-      curve: Curves.easeOutBack,
+      curve: Curves.easeOutCubic,
       reverseCurve: Curves.easeInCubic,
+    );
+    final menuSlideCurve = CurvedAnimation(
+      parent: widget.animation,
+      curve: Curves.easeOutQuart,
+      reverseCurve: Curves.easeInCubic,
+    );
+    final menuOpacityCurve = CurvedAnimation(
+      parent: widget.animation,
+      curve: const Interval(0.08, 0.85, curve: Curves.easeOutCubic),
+      reverseCurve: const Interval(0.0, 0.72, curve: Curves.easeInCubic),
     );
 
     const menuHeight = 50.0;
@@ -707,18 +763,9 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
               },
               child: Stack(
                 children: [
-                  Positioned(
-                    left: cardLeft,
-                    top: cardTop,
-                    width: cardWidth,
-                    child: reduceMotion
-                        ? cardHighlight
-                        : ScaleTransition(
-                            scale: Tween<double>(begin: 0.985, end: 1.02)
-                                .animate(flyCurve),
-                            child: cardHighlight,
-                          ),
-                  ),
+                  // Tombol aksi meluncur mulus keluar dari balik sisi kartu tugas
+                  // (berada di belakang kartu dalam urutan Stack sehingga terasa
+                  // keluar langsung dari arah tugasnya).
                   Positioned(
                     left: cardLeft,
                     top: placeMenuBelow ? menuTop : null,
@@ -729,15 +776,33 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
                     child: reduceMotion
                         ? menuAndNotice
                         : FadeTransition(
-                            opacity: curved,
-                            child: ScaleTransition(
-                              scale: Tween<double>(begin: 0.86, end: 1.0)
-                                  .animate(flyCurve),
-                              alignment: placeMenuBelow
-                                  ? Alignment.topLeft
-                                  : Alignment.bottomLeft,
-                              child: menuAndNotice,
+                            opacity: menuOpacityCurve,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: Offset(0, placeMenuBelow ? -0.58 : 0.58),
+                                end: Offset.zero,
+                              ).animate(menuSlideCurve),
+                              child: ScaleTransition(
+                                scale: Tween<double>(begin: 0.92, end: 1.0)
+                                    .animate(menuSlideCurve),
+                                alignment: placeMenuBelow
+                                    ? Alignment.topLeft
+                                    : Alignment.bottomLeft,
+                                child: menuAndNotice,
+                              ),
                             ),
+                          ),
+                  ),
+                  Positioned(
+                    left: cardLeft,
+                    top: cardTop,
+                    width: cardWidth,
+                    child: reduceMotion
+                        ? cardHighlight
+                        : ScaleTransition(
+                            scale: Tween<double>(begin: 0.99, end: 1.018)
+                                .animate(cardLiftCurve),
+                            child: cardHighlight,
                           ),
                   ),
                 ],

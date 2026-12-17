@@ -44,6 +44,9 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AppIconManager.reconcileIfNeeded(applicationContext)
+        Thread {
+            AppIconManager.getNotificationIconPath(applicationContext)
+        }.start()
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
         MethodChannel(messenger, CHANNEL)
@@ -217,6 +220,15 @@ class MainActivity : FlutterFragmentActivity() {
                 when (call.method) {
                     "getActiveIcon" -> {
                         result.success(AppIconManager.getActiveIcon(applicationContext))
+                    }
+                    "getNotificationIconPath" -> {
+                        val requestedId = call.argument<String>("iconId")
+                        result.success(
+                            AppIconManager.getNotificationIconPath(
+                                applicationContext,
+                                requestedId,
+                            ),
+                        )
                     }
                     "setActiveIcon" -> {
                         val iconId = call.argument<String>("iconId")

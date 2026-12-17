@@ -82,12 +82,11 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
               data: (report) {
                 final live = report.liveSnapshot;
                 final visual = ChipsetVisualResolver.resolve(live);
-                final onlineBytes =
-                    ref.watch(chipsetOnlineImageProvider(visual)).asData?.value;
-                final chipsetName =
-                    (live?.chipsetName?.trim().isNotEmpty ?? false)
-                        ? live!.chipsetName!.trim()
-                        : 'Android SoC';
+                final appleSpec = ChipsetVisualResolver.resolveAppleChip(live);
+                final onlineBytes = visual.onlineImageUrl != null
+                    ? ref.watch(chipsetOnlineImageProvider(visual)).asData?.value
+                    : null;
+                final chipsetName = _resolveChipsetTitle(live, appleSpec);
 
                 return RefreshIndicator(
                   onRefresh: () async {
@@ -108,6 +107,7 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
                       Center(
                         child: _ChipsetAuraHero(
                           visual: visual,
+                          appleSpec: appleSpec,
                           onlineImageBytes: onlineBytes,
                         ),
                       ),
@@ -136,22 +136,22 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
                           children: [
                             _SpecRow(
                               label: 'CPU & Arsitektur',
-                              value: _formatCpuArch(live),
+                              value: _formatCpuArch(live, appleSpec),
                             ),
                             const Divider(height: 20),
                             _SpecRow(
                               label: 'Model Perangkat',
-                              value: live?.deviceModel ?? '-',
+                              value: _formatDeviceModel(live, appleSpec),
                             ),
                             const Divider(height: 20),
                             _SpecRow(
                               label: 'RAM Perangkat',
-                              value: _formatRam(live?.totalRamMb),
+                              value: _formatRam(live?.totalRamMb, appleSpec),
                             ),
                             const Divider(height: 20),
                             _SpecRow(
                               label: 'Kode SoC',
-                              value: _formatSocCode(live),
+                              value: _formatSocCode(live, appleSpec),
                             ),
                           ],
                         ),
@@ -178,10 +178,55 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
     );
   }
 
-  static String _formatCpuArch(PowerSnapshot? live) {
-    if (live == null) return '-';
-    final cores = live.cpuCores;
-    final abi = live.abi;
+  static String _resolveChipsetTitle(
+    PowerSnapshot? live,
+    AppleChipSpec? appleSpec,
+  ) {
+    final raw = live?.chipsetName?.trim();
+    if (appleSpec != null) {
+      if (raw == null ||
+          raw.isEmpty ||
+          raw == '-' ||
+          raw.toLowerCase() == 'tidak diketahui' ||
+          raw.toLowerCase() == 'android soc') {
+        return appleSpec.chipName;
+      }
+    }
+    if (raw != null && raw.isNotEmpty && raw != '-') return raw;
+    if (appleSpec != null) return appleSpec.chipName;
+    return 'Mobile SoC';
+  }
+
+  static String _formatDeviceModel(
+    PowerSnapshot? live,
+    AppleChipSpec? appleSpec,
+  ) {
+    final raw = live?.deviceModel?.trim();
+    final marketing = appleSpec?.marketingModel;
+    if (marketing != null && marketing.isNotEmpty) {
+      if (raw != null &&
+          raw.isNotEmpty &&
+          !raw.toLowerCase().contains(marketing.toLowerCase())) {
+        return '$marketing ($raw)';
+      }
+      return marketing;
+    }
+    if (raw == null || raw.isEmpty) return '-';
+    return raw;
+  }
+
+  static String _formatCpuArch(
+    PowerSnapshot? live,
+    AppleChipSpec? appleSpec,
+  ) {
+    final rawCores = live?.cpuCores;
+    final cores = (rawCores != null && rawCores > 0)
+        ? rawCores
+        : appleSpec?.cpuCores;
+    final rawAbi = live?.abi?.trim();
+    final abi = (rawAbi != null && rawAbi.isNotEmpty && rawAbi != '-')
+        ? rawAbi
+        : appleSpec?.abi;
     if (cores == null && (abi == null || abi.isEmpty)) return '-';
     if (cores != null && abi != null && abi.isNotEmpty) {
       return '$cores Core ($abi)';
@@ -190,36 +235,49 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
     return abi!;
   }
 
-  static String _formatRam(int? ramMb) {
-    if (ramMb == null || ramMb <= 0) return '-';
-    final gb = ramMb / 1024.0;
-    return '${gb.toStringAsFixed(1)} GB ($ramMb MB)';
+  static String _formatRam(int? ramMb, AppleChipSpec? appleSpec) {
+    final effective =
+        (ramMb != null && ramMb > 0) ? ramMb : appleSpec?.defaultRamMb;
+    if (effective == null || effective <= 0) return '-';
+    final gb = effective / 1024.0;
+    return '${gb.toStringAsFixed(1)} GB ($effective MB)';
   }
 
-  static String _formatSocCode(PowerSnapshot? live) {
-    if (live == null) return '-';
-    final model = live.chipsetModel?.trim();
-    final board = live.boardPlatform?.trim();
-    final hasModel = model != null && model.isNotEmpty && model != '-';
-    final hasBoard = board != null && board.isNotEmpty && board != '-';
+  static String _formatSocCode(
+    PowerSnapshot? live,
+    AppleChipSpec? appleSpec,
+  ) {
+    final model = live?.chipsetModel?.trim();
+    final board = live?.boardPlatform?.trim();
+    final hasModel = model != null &&
+        model.isNotEmpty &&
+        model != '-' &&
+        model.toLowerCase() != 'unknown';
+    final hasBoard = board != null &&
+        board.isNotEmpty &&
+        board != '-' &&
+        board.toLowerCase() != 'unknown';
     if (hasModel && hasBoard && model.toLowerCase() != board.toLowerCase()) {
       return '$model · $board';
     }
     if (hasModel) return model;
     if (hasBoard) return board;
+    if (appleSpec != null) return appleSpec.socCode;
     return '-';
   }
 }
 
 /// Visual chipset (PNG/WebP transparan resmi online bercache lokal dengan
-/// fallback WebP offline) melayang di pusat aura cahaya radial berlapis.
+/// fallback WebP offline atau die vektor Apple Silicon) melayang di pusat aura.
 class _ChipsetAuraHero extends StatefulWidget {
   const _ChipsetAuraHero({
     required this.visual,
+    this.appleSpec,
     this.onlineImageBytes,
   });
 
   final ChipsetVisualProfile visual;
+  final AppleChipSpec? appleSpec;
   final Uint8List? onlineImageBytes;
 
   @override
@@ -258,6 +316,83 @@ class _ChipsetAuraHeroState extends State<_ChipsetAuraHero>
   }
 
   Widget _buildOfflineFallback(ChipsetVisualProfile visual) {
+    if (visual.familyKey == 'apple') {
+      final badge = widget.appleSpec?.shortBadge ?? 'APPLE';
+      return Container(
+        key: const ValueKey<String>('offline_apple_vector'),
+        width: 138,
+        height: 138,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: <Color>[
+              AppColors.textPrimary,
+              AppColors.inkDark,
+            ],
+          ),
+          border: Border.all(
+            color: AppColors.chipBezelEdge,
+            width: 1.4,
+          ),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: visual.auraHalo.withValues(alpha: 0.28),
+              blurRadius: 28,
+              spreadRadius: 2,
+              offset: const Offset(0, 8),
+            ),
+            BoxShadow(
+              color: AppColors.inkDark.withValues(alpha: 0.24),
+              blurRadius: 18,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const AppSvgIcon(
+                AppIcons.cpu,
+                size: 28,
+                color: AppColors.portalWashSky,
+              ),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  badge,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontFamily: AppTextStyles.brandFontFamily,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 1.0,
+                    color: AppColors.surfaceCard,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'APPLE SILICON',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.caption.copyWith(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.1,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final decodedPx = (138 * dpr).round().clamp(138, 512);
     return Container(

@@ -16,6 +16,7 @@ import '../widgets/course_banner_card.dart';
 import '../widgets/priority_deadline_card.dart';
 import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
+import '../widgets/spada_skeleton.dart';
 import '../widgets/spada_sync_dialog.dart';
 import '../widgets/task_manual_done_button.dart';
 import 'browser_screen.dart';
@@ -46,7 +47,14 @@ class CourseDetailScreen extends ConsumerStatefulWidget {
 class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
   bool _syncing = false;
   bool _autoSynced = false;
+  Timer? _snackAutoHideTimer;
   final Set<String> _togglingTaskIds = <String>{};
+
+  @override
+  void dispose() {
+    _snackAutoHideTimer?.cancel();
+    super.dispose();
+  }
 
   Future<DeadlineToggleActionResult> _executeManualDoneToggle(
     CourseItem item, {
@@ -105,10 +113,11 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
       ),
     );
     if (!mounted || confirmed != true) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
+    _snackAutoHideTimer?.cancel();
+    _snackAutoHideTimer = showAutoDismissSnackBar(
+      ScaffoldMessenger.maybeOf(context),
+      duration: const Duration(seconds: 7),
+      snackBar: SnackBar(
         content: Text(
           nextCompleted
               ? '"${item.title}" ditandai selesai di SPADA.'
@@ -181,7 +190,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
           ),
           Expanded(
             child: detailAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const CourseDetailPageSkeleton(),
               error: (e, _) => Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -252,60 +261,72 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                           ? null
                           : () => _openBrowser(context, c.attendanceUrl!),
                     ),
-                    if (data.sessions.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      _DetectedSessionsCard(
-                        sessions: data.sessions,
-                        onOpenSessionUrl: (url) => _openBrowser(context, url),
+                    if (_syncing &&
+                        data.items.isEmpty &&
+                        data.sessions.isEmpty) ...[
+                      const CourseDetailContentSkeleton(),
+                    ] else ...[
+                      if (data.sessions.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        _DetectedSessionsCard(
+                          sessions: data.sessions,
+                          onOpenSessionUrl: (url) => _openBrowser(context, url),
+                        ),
+                      ],
+                      const SizedBox(height: 22),
+                      SectionHeadingRow(
+                        title: tasks.isEmpty
+                            ? 'Tugas & Kuis'
+                            : 'Tugas & Kuis ($pendingTasks belum selesai)',
+                      ),
+                      const SizedBox(height: 8),
+                      if (tasks.isEmpty)
+                        const _EditorialSurfaceCard(
+                          padding: EdgeInsets.all(18),
+                          child: Text(
+                            'Belum ada tugas atau kuis.',
+                            style: AppTextStyles.body,
+                          ),
+                        )
+                      else
+                        for (final t in tasks)
+                          PriorityDeadlineCard(
+                            key: ValueKey<String>('detail_task_card_${t.id}'),
+                            entry: CourseTaskWithCourse(
+                              course: c,
+                              item: t,
+                              pendingCountInCourse: pendingTasks,
+                            ),
+                            nowMs: nowMs,
+                            showCourseName: false,
+                            compact: true,
+                            onTap: () =>
+                                _openBrowser(context, t.itemUrl ?? c.viewUrl),
+                            onLongPress: canShowManualDoneToggle(t)
+                                ? (cardRect) => unawaited(
+                                      _openTaskFocusOverlay(
+                                        c,
+                                        t,
+                                        pendingCount: pendingTasks,
+                                        nowMs: nowMs,
+                                        cardRect: cardRect,
+                                      ),
+                                    )
+                                : null,
+                          ),
+                      const SizedBox(height: 20),
+                      SectionHeadingRow(
+                        title: materials.isEmpty
+                            ? 'Materi Kuliah'
+                            : 'Materi Kuliah (${materials.length})',
+                      ),
+                      const SizedBox(height: 8),
+                      _MaterialsCard(
+                        materials: materials,
+                        onOpenMaterial: (it) =>
+                            _openBrowser(context, it.itemUrl ?? c.viewUrl),
                       ),
                     ],
-                    const SizedBox(height: 22),
-                    SectionHeadingRow(
-                      title: tasks.isEmpty
-                          ? 'Tugas & Kuis'
-                          : 'Tugas & Kuis ($pendingTasks belum selesai)',
-                    ),
-                    const SizedBox(height: 8),
-                    if (tasks.isEmpty)
-                      const _EditorialSurfaceCard(
-                        padding: EdgeInsets.all(18),
-                        child: Text(
-                          'Belum ada tugas atau kuis pada mata kuliah ini.',
-                          style: AppTextStyles.body,
-                        ),
-                      )
-                    else
-                      for (final t in tasks)
-                        PriorityDeadlineCard(
-                          key: ValueKey<String>('detail_task_card_${t.id}'),
-                          entry: CourseTaskWithCourse(
-                            course: c,
-                            item: t,
-                            pendingCountInCourse: pendingTasks,
-                          ),
-                          nowMs: nowMs,
-                          showCourseName: false,
-                          compact: true,
-                          onTap: () =>
-                              _openBrowser(context, t.itemUrl ?? c.viewUrl),
-                          onLongPress: canShowManualDoneToggle(t)
-                              ? (cardRect) => unawaited(
-                                    _openTaskFocusOverlay(
-                                      c,
-                                      t,
-                                      pendingCount: pendingTasks,
-                                      nowMs: nowMs,
-                                      cardRect: cardRect,
-                                    ),
-                                  )
-                              : null,
-                        ),
-                    const SizedBox(height: 16),
-                    _MaterialsCard(
-                      materials: materials,
-                      onOpenMaterial: (it) =>
-                          _openBrowser(context, it.itemUrl ?? c.viewUrl),
-                    ),
                   ],
                 );
               },
@@ -551,21 +572,81 @@ class _DetectedSessionsCard extends StatefulWidget {
   State<_DetectedSessionsCard> createState() => _DetectedSessionsCardState();
 }
 
-class _DetectedSessionsCardState extends State<_DetectedSessionsCard> {
+class _DetectedSessionsCardState extends State<_DetectedSessionsCard>
+    with SingleTickerProviderStateMixin {
   bool _expanded = false;
+  late final AnimationController _expandCtrl;
+  late final Animation<double> _expandAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _expandCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+      reverseDuration: const Duration(milliseconds: 240),
+    );
+    _expandAnim = CurvedAnimation(
+      parent: _expandCtrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInOutCubic,
+    );
+  }
+
+  @override
+  void dispose() {
+    _expandCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toggleExpanded() {
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    setState(() => _expanded = !_expanded);
+    if (reducedMotion) {
+      _expandCtrl.value = _expanded ? 1.0 : 0.0;
+    } else if (_expanded) {
+      _expandCtrl.forward();
+    } else {
+      _expandCtrl.reverse();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final reducedMotion =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final animDuration =
-        reducedMotion ? Duration.zero : const Duration(milliseconds: 220);
-
     final sessions = widget.sessions;
-    final presentCount = sessions.where(_isSessionPresent).length;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final elapsedCount =
+        sessions.where((s) => s.isElapsedForPercentage(nowMs)).length;
+    final presentCount = sessions.where((s) => s.isCountedAsPresent).length;
+    final denom = elapsedCount > 0 ? elapsedCount : sessions.length;
     final openCount =
         sessions.where((s) => s.canSubmitNow && !s.isRecordedPresent).length;
-    final visible = sessions.take(12).toList(growable: false);
+
+    final sessionList = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(
+          height: 1,
+          thickness: 1,
+          color: AppColors.dividerSoft,
+        ),
+        for (var i = 0; i < sessions.length; i++) ...[
+          if (i > 0)
+            const Divider(
+              height: 1,
+              thickness: 1,
+              indent: 18,
+              endIndent: 18,
+              color: AppColors.dividerSoft,
+            ),
+          _SessionLedgerRow(
+            session: sessions[i],
+            onOpenSessionUrl: widget.onOpenSessionUrl,
+          ),
+        ],
+      ],
+    );
 
     return _EditorialSurfaceCard(
       child: Column(
@@ -578,7 +659,7 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard> {
             child: Material(
               color: Colors.transparent,
               child: InkWell(
-                onTap: () => setState(() => _expanded = !_expanded),
+                onTap: _toggleExpanded,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
                   child: Row(
@@ -599,8 +680,8 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard> {
                             const SizedBox(height: 3),
                             Text(
                               openCount > 0
-                                  ? '$presentCount/${sessions.length} hadir · $openCount dibuka sekarang'
-                                  : '$presentCount/${sessions.length} sesi tercatat hadir',
+                                  ? '$presentCount/$denom hadir · $openCount dibuka sekarang'
+                                  : '$presentCount/$denom sesi tercatat hadir',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.caption.copyWith(
@@ -629,10 +710,9 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard> {
                           ),
                         ),
                         alignment: Alignment.center,
-                        child: AnimatedRotation(
-                          turns: _expanded ? 0.25 : 0.0,
-                          duration: animDuration,
-                          curve: Curves.easeOutCubic,
+                        child: RotationTransition(
+                          turns: Tween<double>(begin: 0.0, end: 0.25)
+                              .animate(_expandAnim),
                           child: const AppSvgIcon(
                             AppIcons.chevronRight,
                             size: 16,
@@ -646,37 +726,26 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard> {
               ),
             ),
           ),
-          AnimatedSize(
-            duration: animDuration,
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            clipBehavior: Clip.hardEdge,
-            child: _expanded
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.dividerSoft,
-                      ),
-                      for (var i = 0; i < visible.length; i++) ...[
-                        if (i > 0)
-                          const Divider(
-                            height: 1,
-                            thickness: 1,
-                            indent: 18,
-                            endIndent: 18,
-                            color: AppColors.dividerSoft,
-                          ),
-                        _SessionLedgerRow(
-                          session: visible[i],
-                          onOpenSessionUrl: widget.onOpenSessionUrl,
-                        ),
-                      ],
-                    ],
-                  )
-                : const SizedBox.shrink(),
+          ClipRect(
+            child: AnimatedBuilder(
+              animation: _expandAnim,
+              builder: (context, child) {
+                final v = _expandAnim.value;
+                if (v <= 0.001) return const SizedBox.shrink();
+                return Align(
+                  alignment: Alignment.topCenter,
+                  heightFactor: v,
+                  child: Opacity(
+                    opacity: Curves.easeOut.transform(v).clamp(0.0, 1.0),
+                    child: Transform.translate(
+                      offset: Offset(0, (1.0 - v) * -10.0),
+                      child: child,
+                    ),
+                  ),
+                );
+              },
+              child: sessionList,
+            ),
           ),
         ],
       ),
@@ -684,21 +753,7 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard> {
   }
 }
 
-bool _isSessionPresent(AttendanceSession s) {
-  if (s.isRecordedPresent) return true;
-  final raw = (s.statusText ?? '').trim().toLowerCase();
-  if (raw.isEmpty || raw == '?' || raw == '-') return false;
-  if (raw.contains('tidak') ||
-      raw.contains('absen') ||
-      raw.contains('alpha') ||
-      raw.contains('alpa')) {
-    return false;
-  }
-  return raw == 'p' ||
-      raw == 'h' ||
-      raw.contains('present') ||
-      raw.contains('hadir');
-}
+bool _isSessionPresent(AttendanceSession s) => s.isCountedAsPresent;
 
 class _SessionLedgerRow extends StatelessWidget {
   const _SessionLedgerRow({
@@ -880,11 +935,6 @@ class _MaterialsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Materi Kuliah (${materials.length})',
-            style: AppTextStyles.sectionHeading,
-          ),
-          const SizedBox(height: 10),
           if (materials.isEmpty)
             const Text(
               'Belum ada materi terdeteksi.',

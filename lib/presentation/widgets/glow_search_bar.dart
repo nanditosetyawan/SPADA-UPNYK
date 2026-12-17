@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/theme/app_tokens.dart';
 import 'app_icon.dart';
@@ -52,11 +53,36 @@ class _GlowSearchBarState extends State<GlowSearchBar>
   late final AnimationController _pulseCtrl;
   late final Animation<double> _pulseCurve;
   FocusNode? _ownedFocusNode;
+  final Object _tapRegionGroupId = Object();
+  final GlobalKey _textFieldKey = GlobalKey();
 
   FocusNode get _effectiveFocusNode =>
       widget.focusNode ?? (_ownedFocusNode ??= FocusNode());
 
   bool get _isActive => _effectiveFocusNode.hasFocus || widget.voiceListening;
+
+  void _focusAndShowKeyboard() {
+    if (!_effectiveFocusNode.hasFocus) {
+      _effectiveFocusNode.requestFocus();
+      return;
+    }
+    EditableTextState? editable;
+    void visit(Element element) {
+      if (editable != null) return;
+      if (element is StatefulElement && element.state is EditableTextState) {
+        editable = element.state as EditableTextState;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    _textFieldKey.currentContext?.visitChildElements(visit);
+    if (editable != null) {
+      editable!.requestKeyboard();
+    } else {
+      SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    }
+  }
 
   @override
   void initState() {
@@ -169,243 +195,329 @@ class _GlowSearchBarState extends State<GlowSearchBar>
     super.dispose();
   }
 
+  void _handleClear() {
+    widget.controller.value = const TextEditingValue(
+      text: '',
+      selection: TextSelection.collapsed(offset: 0),
+      composing: TextRange.empty,
+    );
+    widget.onChanged?.call('');
+    widget.onClear?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasQuery = widget.controller.text.isNotEmpty;
+    final textColor = widget.lightBackground
+        ? GlowSearchColors.lightBgForegroundActive
+        : GlowSearchColors.foregroundActive;
+    final hintColorStatic = widget.lightBackground
+        ? GlowSearchColors.lightBgPlaceholderIdle
+        : GlowSearchColors.foregroundIdle;
+    final rippleColor = widget.lightBackground
+        ? AppColors.textPrimary.withValues(alpha: 0.08)
+        : GlowSearchColors.tapRipple;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onTap: () {
-        if (!_effectiveFocusNode.hasFocus) {
-          _effectiveFocusNode.requestFocus();
-        }
-      },
-      child: AnimatedBuilder(
-        animation: Listenable.merge(<Listenable>[_glowCurve, _pulseCurve]),
-        builder: (context, _) {
-          final double t = _glowCurve.value;
-          final double pulse = _pulseCurve.value;
-
-          final fgColor = widget.lightBackground
-              ? Color.lerp(
-                  GlowSearchColors.lightBgForegroundIdle,
-                  GlowSearchColors.lightBgForegroundActive,
-                  t,
-                )!
-              : Color.lerp(
-                  GlowSearchColors.foregroundIdle,
-                  GlowSearchColors.foregroundActive,
-                  t,
-                )!;
-          final hintColor = widget.lightBackground
-              ? Color.lerp(
-                  GlowSearchColors.lightBgPlaceholderIdle,
-                  GlowSearchColors.lightBgForegroundIdle,
-                  t,
-                )!
-              : fgColor;
-          final textColor = widget.lightBackground
-              ? GlowSearchColors.lightBgForegroundActive
-              : GlowSearchColors.foregroundActive;
-          final rippleColor = widget.lightBackground
-              ? AppColors.textPrimary.withValues(alpha: 0.08)
-              : GlowSearchColors.tapRipple;
-
-          return SizedBox(
-            key: const ValueKey<String>('glow-search-bar-box'),
-            height: 52,
-            child: Stack(
-              key: const ValueKey<String>('glow-search-bar-stack'),
-              clipBehavior: Clip.none,
-              children: [
-                // Bayangan kapsul putih lembut saat idle (memudar halus saat glow aktif).
-                if (widget.lightBackground && t < 0.999)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(AppRadii.pill),
-                          boxShadow: AppShadows.canvasButton
-                              .map(
-                                (s) => BoxShadow(
-                                  color: s.color
-                                      .withValues(alpha: s.color.a * (1.0 - t)),
-                                  offset: s.offset,
-                                  blurRadius: s.blurRadius,
-                                  spreadRadius: s.spreadRadius,
-                                ),
-                              )
-                              .toList(growable: false),
-                        ),
-                      ),
-                    ),
+    // Seluruh foreground interaktif (ikon kiri, TextField, tombol X, tombol Mic)
+    // ditempatkan DI LUAR AnimatedBuilder 60fps & di dalam anak Stack ber-index
+    // tetap, sehingga EditableTextState tidak pernah unmount/reparent saat glow
+    // mencapai t == 1.0 (360ms) dan keyboard Android tidak pernah tiba-tiba tutup.
+    final foregroundRow = Material(
+      color: Colors.transparent,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _focusAndShowKeyboard,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 18, right: 12),
+              child: SizedBox(
+                height: 52,
+                child: Center(
+                  child: AnimatedBuilder(
+                    animation: _glowCurve,
+                    builder: (context, _) {
+                      final t = _glowCurve.value;
+                      final fgColor = widget.lightBackground
+                          ? Color.lerp(
+                              GlowSearchColors.lightBgForegroundIdle,
+                              GlowSearchColors.lightBgForegroundActive,
+                              t,
+                            )!
+                          : Color.lerp(
+                              GlowSearchColors.foregroundIdle,
+                              GlowSearchColors.foregroundActive,
+                              t,
+                            )!;
+                      return AppSvgIcon(
+                        AppIcons.search,
+                        size: 20,
+                        color: fgColor,
+                      );
+                    },
                   ),
-
-                // Layer 1, 2, 3: Halo Luar Simetris Horizontal (Violet->Cyan->Pink)
-                // yang memeluk siluet kapsul & berdenyut (radius blur + opasitas).
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      key: const ValueKey<String>('glow-search-outer-painter'),
-                      painter: _OuterGlowPainter(
-                        t: t,
-                        pulse: pulse,
-                        lightBackground: widget.lightBackground,
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: TextField(
+              key: _textFieldKey,
+              groupId: _tapRegionGroupId,
+              focusNode: _effectiveFocusNode,
+              controller: widget.controller,
+              onChanged: widget.onChanged,
+              onTapOutside: (_) {},
+              onSubmitted: (value) {
+                if (_effectiveFocusNode.hasFocus) {
+                  _effectiveFocusNode.unfocus();
+                }
+                widget.onSubmitted?.call(value);
+              },
+              cursorColor: widget.lightBackground
+                  ? AppColors.accentBlue
+                  : GlowSearchColors.foregroundActive,
+              textInputAction: TextInputAction.search,
+              textAlignVertical: TextAlignVertical.center,
+              style: TextStyle(
+                fontFamily: AppTextStyles.fontFamily,
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: textColor,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                hintText: widget.voiceListening
+                    ? 'Mendengarkan suara...'
+                    : widget.hintText,
+                hintStyle: TextStyle(
+                  fontFamily: AppTextStyles.fontFamily,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w400,
+                  color: hintColorStatic,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  vertical: 14,
+                ),
+              ),
+            ),
+          ),
+          if (hasQuery && widget.onClear != null)
+            Tooltip(
+              message: 'Hapus pencarian',
+              child: Semantics(
+                button: true,
+                label: 'Hapus pencarian',
+                child: InkWell(
+                  key: const ValueKey<String>('search-clear-button'),
+                  canRequestFocus: false,
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  splashColor: rippleColor,
+                  highlightColor: rippleColor,
+                  onTap: _handleClear,
+                  child: SizedBox(
+                    width: 40,
+                    height: 52,
+                    child: Center(
+                      child: AppSvgIcon(
+                        AppIcons.close,
+                        size: 17,
+                        color: hintColorStatic,
                       ),
                     ),
                   ),
                 ),
-
-                // Layer 4: Kapsul Putih Bersih (Idle) -> Frosted White + Inner Rim Glow (Active)
-                Positioned.fill(
-                  child: ClipRRect(
+              ),
+            ),
+          if (widget.onVoiceSearch != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Tooltip(
+                message: 'Cari dengan suara',
+                child: Semantics(
+                  button: true,
+                  label: 'Cari dengan suara',
+                  child: InkWell(
+                    key: const ValueKey<String>('search-voice-mic-button'),
+                    canRequestFocus: false,
                     borderRadius: BorderRadius.circular(AppRadii.pill),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                      child: CustomPaint(
-                        key: const ValueKey<String>('glow-search-inner-painter'),
-                        painter: _InnerGlassGlowPainter(
-                          t: t,
-                          lightBackground: widget.lightBackground,
-                        ),
-                        child: Material(
-                          color: Colors.transparent,
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 18, right: 10),
-                            child: Row(
-                              children: [
-                                AppSvgIcon(
-                                  AppIcons.search,
-                                  size: 20,
-                                  color: fgColor,
+                    splashColor: rippleColor,
+                    highlightColor: rippleColor,
+                    onTap: widget.voiceListening ? null : widget.onVoiceSearch,
+                    child: SizedBox(
+                      width: 42,
+                      height: 52,
+                      child: Center(
+                        child: widget.voiceListening
+                            ? SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: widget.lightBackground
+                                      ? AppColors.accentBlue
+                                      : GlowSearchColors.foregroundActive,
                                 ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: TextField(
-                                    focusNode: _effectiveFocusNode,
-                                    controller: widget.controller,
-                                    onChanged: widget.onChanged,
-                                    onSubmitted: widget.onSubmitted,
-                                    onTapOutside: (_) {
-                                      if (_effectiveFocusNode.hasFocus) {
-                                        _effectiveFocusNode.unfocus();
-                                      }
-                                    },
-                                    cursorColor: widget.lightBackground
-                                        ? AppColors.accentBlue
-                                        : GlowSearchColors.foregroundActive,
-                                    textInputAction: TextInputAction.search,
-                                    style: TextStyle(
-                                      fontFamily: AppTextStyles.fontFamily,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w500,
-                                      color: textColor,
-                                    ),
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      filled: false,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      hintText: widget.voiceListening
-                                          ? 'Mendengarkan suara...'
-                                          : widget.hintText,
-                                      hintStyle: TextStyle(
-                                        fontFamily: AppTextStyles.fontFamily,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w400,
-                                        color: hintColor,
-                                      ),
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                        vertical: 12,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                if (hasQuery && widget.onClear != null) ...[
-                                  const SizedBox(width: 4),
-                                  IconButton(
-                                    tooltip: 'Hapus pencarian',
-                                    visualDensity: VisualDensity.compact,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 34,
-                                      minHeight: 34,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                    splashColor: rippleColor,
-                                    highlightColor: rippleColor,
-                                    onPressed: widget.onClear,
-                                    icon: AppSvgIcon(
-                                      AppIcons.close,
-                                      size: 17,
-                                      color: hintColor,
-                                    ),
-                                  ),
-                                ],
-                                if (widget.onVoiceSearch != null) ...[
-                                  const SizedBox(width: 4),
-                                  IconButton(
-                                    key: const ValueKey<String>(
-                                      'search-voice-mic-button',
-                                    ),
-                                    tooltip: 'Cari dengan suara',
-                                    visualDensity: VisualDensity.compact,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 38,
-                                      minHeight: 38,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                    splashColor: rippleColor,
-                                    highlightColor: rippleColor,
-                                    onPressed: widget.voiceListening
-                                        ? null
-                                        : widget.onVoiceSearch,
-                                    icon: widget.voiceListening
-                                        ? SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: widget.lightBackground
-                                                  ? AppColors.accentBlue
-                                                  : GlowSearchColors
-                                                      .foregroundActive,
-                                            ),
-                                          )
-                                        : AppSvgIcon(
-                                            AppIcons.micFill,
-                                            size: 20,
-                                            color: fgColor,
-                                          ),
-                                  ),
-                                ],
-                              ],
+                              )
+                            : AnimatedBuilder(
+                                animation: _glowCurve,
+                                builder: (context, _) {
+                                  final t = _glowCurve.value;
+                                  final fgColor = widget.lightBackground
+                                      ? Color.lerp(
+                                          GlowSearchColors.lightBgForegroundIdle,
+                                          GlowSearchColors
+                                              .lightBgForegroundActive,
+                                          t,
+                                        )!
+                                      : Color.lerp(
+                                          GlowSearchColors.foregroundIdle,
+                                          GlowSearchColors.foregroundActive,
+                                          t,
+                                        )!;
+                                  return AppSvgIcon(
+                                    AppIcons.micFill,
+                                    size: 20,
+                                    color: fgColor,
+                                  );
+                                },
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            const SizedBox(width: 12),
+        ],
+      ),
+    );
+
+    return TapRegion(
+      groupId: _tapRegionGroupId,
+      onTapOutside: (_) {
+        if (_effectiveFocusNode.hasFocus) {
+          _effectiveFocusNode.unfocus();
+        }
+      },
+      child: SizedBox(
+        key: const ValueKey<String>('glow-search-bar-box'),
+        height: 52,
+        child: Stack(
+          key: const ValueKey<String>('glow-search-bar-stack'),
+          clipBehavior: Clip.none,
+          children: [
+            // Layer 0 (posisi selalu tetap): bayangan kapsul putih lembut saat idle.
+            Positioned.fill(
+              key: const ValueKey<String>('glow-search-idle-shadow-layer'),
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _glowCurve,
+                  builder: (context, _) {
+                    final t = _glowCurve.value;
+                    if (!widget.lightBackground || t >= 0.999) {
+                      return const SizedBox.shrink();
+                    }
+                    return DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        boxShadow: AppShadows.canvasButton
+                            .map(
+                              (s) => BoxShadow(
+                                color: s.color
+                                    .withValues(alpha: s.color.a * (1.0 - t)),
+                                offset: s.offset,
+                                blurRadius: s.blurRadius,
+                                spreadRadius: s.spreadRadius,
+                              ),
+                            )
+                            .toList(growable: false),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+
+            // Layer 1, 2, 3: Halo Luar Simetris Horizontal (Violet->Cyan->Pink)
+            // yang memeluk siluet kapsul & berdenyut (radius blur + opasitas).
+            Positioned.fill(
+              key: const ValueKey<String>('glow-search-outer-layer'),
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: Listenable.merge(
+                    <Listenable>[_glowCurve, _pulseCurve],
+                  ),
+                  builder: (context, _) => CustomPaint(
+                    key: const ValueKey<String>('glow-search-outer-painter'),
+                    painter: _OuterGlowPainter(
+                      t: _glowCurve.value,
+                      pulse: _pulseCurve.value,
+                      lightBackground: widget.lightBackground,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            // Layer 4: Kapsul Putih Bersih (Idle) -> Frosted White + Inner Rim Glow (Active)
+            // dengan foregroundRow stabil di luar AnimatedBuilder.
+            Positioned.fill(
+              key: const ValueKey<String>('glow-search-pill-layer'),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: AnimatedBuilder(
+                            animation: _glowCurve,
+                            builder: (context, _) => CustomPaint(
+                              key: const ValueKey<String>(
+                                'glow-search-inner-painter',
+                              ),
+                              painter: _InnerGlassGlowPainter(
+                                t: _glowCurve.value,
+                                lightBackground: widget.lightBackground,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
+                      foregroundRow,
+                    ],
                   ),
                 ),
-
-                // Layer 5: Garis Tepi Idle 1.0px + Garis Bercahaya Aktif 1.5px
-                //          (statis & tajam seperti video referensi).
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      key: const ValueKey<String>('glow-search-core-painter'),
-                      painter: _CoreBorderPainter(
-                        t: t,
-                        lightBackground: widget.lightBackground,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-          );
-        },
+
+            // Layer 5: Garis Tepi Idle 1.0px + Garis Bercahaya Aktif 1.5px.
+            Positioned.fill(
+              key: const ValueKey<String>('glow-search-core-layer'),
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _glowCurve,
+                  builder: (context, _) => CustomPaint(
+                    key: const ValueKey<String>('glow-search-core-painter'),
+                    painter: _CoreBorderPainter(
+                      t: _glowCurve.value,
+                      lightBackground: widget.lightBackground,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

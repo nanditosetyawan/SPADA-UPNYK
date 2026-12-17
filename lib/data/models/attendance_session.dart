@@ -44,10 +44,57 @@ class AttendanceSession {
         s == 'terlambat' ||
         s == 'excused' ||
         s == 'izin' ||
+        s == 'sakit' ||
         s == 'absent' ||
         s == 'alpha' ||
-        s == 'alpa';
+        s == 'alpa' ||
+        s.startsWith('present ') ||
+        s.startsWith('hadir ') ||
+        s.startsWith('late ') ||
+        s.startsWith('terlambat ') ||
+        s.startsWith('excused ') ||
+        s.startsWith('izin ') ||
+        s.startsWith('absent ') ||
+        s.startsWith('tidak hadir');
   }
+
+  /// Menandakan sesi sudah memiliki status final dari SPADA (bukan kosong/`?`/`-`).
+  bool get hasFinalStatus {
+    final raw = (statusText ?? '').trim().toLowerCase();
+    if (raw.isEmpty || raw == '?' || raw == '-') return false;
+    if (raw.contains('belum') || raw.contains('pending')) return false;
+    return true;
+  }
+
+  /// Menandakan sesi terhitung positif hadir (Present/Hadir/Late/Excused/Izin/Sakit),
+  /// secara tegas mengecualikan Absent/Tidak Hadir/Alpha/Alpa atau status kosong.
+  bool get isCountedAsPresent {
+    final raw = (statusText ?? '').trim().toLowerCase();
+    if (raw.isEmpty || raw == '?' || raw == '-') return false;
+    if (raw.contains('tidak') ||
+        raw.contains('absen') ||
+        raw.contains('alpha') ||
+        raw.contains('alpa')) {
+      return false;
+    }
+    return raw == 'p' ||
+        raw == 'h' ||
+        raw == 'l' ||
+        raw == 'e' ||
+        raw.contains('present') ||
+        raw.contains('hadir') ||
+        raw.contains('late') ||
+        raw.contains('terlambat') ||
+        raw.contains('excused') ||
+        raw.contains('izin') ||
+        raw.contains('sakit');
+  }
+
+  /// Apakah sesi ini masuk ke pembagi persentase kehadiran pada waktu [nowMs].
+  /// Sesi yang dijadwalkan di masa depan (`startAt > nowMs`) tanpa status final
+  /// tidak menurunkan persentase sebelum kelas benar-benar dimulai, namun otomatis
+  /// ikut terhitung begitu jadwalnya tiba atau saat dosen menambah sesi baru.
+  bool isElapsedForPercentage(int nowMs) => hasFinalStatus || startAt <= nowMs;
 
   bool isOpenAt(int nowMs) => nowMs >= startAt && nowMs <= endAt;
 
