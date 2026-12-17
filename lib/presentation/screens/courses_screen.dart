@@ -242,26 +242,48 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
             ),
           ),
           Expanded(
-            child: tasksAsync.when(
-              loading: () => const DeadlineListSkeleton(),
-              error: (e, _) => _buildDbErrorView(e),
-              data: (raw) {
-                final filteredRaw = raw
+            child: Builder(
+              builder: (context) {
+                final raw = tasksAsync.asData?.value;
+                if (tasksAsync.hasError && raw == null) {
+                  return _buildDbErrorView(tasksAsync.error!);
+                }
+                final filteredRaw = (raw ?? const <CourseTaskWithCourse>[])
                     .where((e) => e.course.isCurrentSemester)
                     .toList(growable: false);
-                if (filteredRaw.isEmpty) {
-                  return ListenableBuilder(
-                    listenable: Listenable.merge(<Listenable>[
-                      SpadaSyncSessionManager.isRunning,
-                      SpadaSyncSessionManager.isQuietSyncing,
-                    ]),
-                    builder: (context, _) {
-                      final syncingNow = _syncing ||
-                          SpadaSyncSessionManager.isRunning.value ||
-                          SpadaSyncSessionManager.isQuietSyncing.value;
-                      if (syncingNow) {
-                        return const DeadlineListSkeleton();
+                final sorted = List<CourseTaskWithCourse>.of(filteredRaw)
+                  ..sort((a, b) {
+                    int rank(CourseItem it) {
+                      if (!it.isCompleted &&
+                          it.dueAt != null &&
+                          it.dueAt! >= nowMs) {
+                        return 0;
                       }
+                      if (!it.isCompleted && it.dueAt != null) return 1;
+                      if (!it.isCompleted) return 2;
+                      return 3;
+                    }
+
+                    final rCmp = rank(a.item).compareTo(rank(b.item));
+                    if (rCmp != 0) return rCmp;
+                    return (a.item.dueAt ?? 0).compareTo(b.item.dueAt ?? 0);
+                  });
+
+                return ListenableBuilder(
+                  listenable: Listenable.merge(<Listenable>[
+                    SpadaSyncSessionManager.isRunning,
+                    SpadaSyncSessionManager.isQuietSyncing,
+                  ]),
+                  builder: (context, _) {
+                    final syncingNow = _syncing ||
+                        SpadaSyncSessionManager.isRunning.value ||
+                        SpadaSyncSessionManager.isQuietSyncing.value;
+                    final showInitialSkeleton =
+                        raw == null && tasksAsync.isLoading;
+                    final showTrailingSkeleton =
+                        syncingNow || showInitialSkeleton;
+
+                    if (sorted.isEmpty && !showTrailingSkeleton) {
                       return SoftBounceRefreshScrollView(
                         handoffToHeaderSpinner: true,
                         onRefresh: _syncNow,
@@ -292,60 +314,53 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                           ),
                         ],
                       );
-                    },
-                  );
-                }
-
-                final sorted = List<CourseTaskWithCourse>.of(filteredRaw)
-                  ..sort((a, b) {
-                    int rank(CourseItem it) {
-                      if (!it.isCompleted &&
-                          it.dueAt != null &&
-                          it.dueAt! >= nowMs) {
-                        return 0;
-                      }
-                      if (!it.isCompleted && it.dueAt != null) return 1;
-                      if (!it.isCompleted) return 2;
-                      return 3;
                     }
 
-                    final rCmp = rank(a.item).compareTo(rank(b.item));
-                    if (rCmp != 0) return rCmp;
-                    return (a.item.dueAt ?? 0).compareTo(b.item.dueAt ?? 0);
-                  });
-
-                return SoftBounceRefreshScrollView(
-                  handoffToHeaderSpinner: true,
-                  onRefresh: _syncNow,
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.xs,
-                    AppSpacing.lg,
-                    AppSpacing.subPageBottomPadding(context),
-                  ),
-                  children: [
-                    for (final entry in sorted)
-                      PriorityDeadlineCard(
-                        key: ValueKey<String>(
-                          'deadline_tab_card_${entry.item.id}',
-                        ),
-                        entry: entry,
-                        nowMs: nowMs,
-                        onTap: () => _openUrl(
-                          entry.item.itemUrl ?? entry.course.viewUrl,
-                          courseId: entry.course.id,
-                        ),
-                        onLongPress: canShowManualDoneToggle(entry.item)
-                            ? (cardRect) => unawaited(
-                                  _openDeadlineFocusOverlay(
-                                    entry,
-                                    nowMs: nowMs,
-                                    cardRect: cardRect,
-                                  ),
-                                )
-                            : null,
+                    return SoftBounceRefreshScrollView(
+                      handoffToHeaderSpinner: true,
+                      onRefresh: _syncNow,
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        AppSpacing.xs,
+                        AppSpacing.lg,
+                        AppSpacing.subPageBottomPadding(context),
                       ),
-                  ],
+                      children: [
+                        for (final entry in sorted)
+                          LiveRevealItem(
+                            key: ValueKey<String>(
+                              'deadline_tab_reveal_${entry.item.id}',
+                            ),
+                            animate: syncingNow,
+                            child: PriorityDeadlineCard(
+                              key: ValueKey<String>(
+                                'deadline_tab_card_${entry.item.id}',
+                              ),
+                              entry: entry,
+                              nowMs: nowMs,
+                              onTap: () => _openUrl(
+                                entry.item.itemUrl ?? entry.course.viewUrl,
+                                courseId: entry.course.id,
+                              ),
+                              onLongPress: canShowManualDoneToggle(entry.item)
+                                  ? (cardRect) => unawaited(
+                                        _openDeadlineFocusOverlay(
+                                          entry,
+                                          nowMs: nowMs,
+                                          cardRect: cardRect,
+                                        ),
+                                      )
+                                  : null,
+                            ),
+                          ),
+                        if (showTrailingSkeleton)
+                          const SpadaShimmer(
+                            key: ValueKey<String>('deadline-list-skeleton'),
+                            child: DeadlineCardSkeleton(),
+                          ),
+                      ],
+                    );
+                  },
                 );
               },
             ),

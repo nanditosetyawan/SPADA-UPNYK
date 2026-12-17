@@ -754,20 +754,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             final syncingNow = _syncing ||
                                 SpadaSyncSessionManager.isRunning.value ||
                                 SpadaSyncSessionManager.isQuietSyncing.value;
-                            if ((tasksAsync.isLoading || syncingNow) &&
-                                sortedTasks.isEmpty) {
-                              return const SpadaShimmer(
-                                key: ValueKey<String>(
-                                  'home-deadline-skeleton',
-                                ),
-                                child: Column(
-                                  children: [
-                                    DeadlineCardSkeleton(),
-                                    DeadlineCardSkeleton(),
-                                  ],
-                                ),
-                              );
-                            }
+                            final pendingTasks = sortedTasks
+                                .where((t) => !t.item.isCompleted)
+                                .toList(growable: false);
+                            final visiblePending =
+                                pendingTasks.take(2).toList(growable: false);
+
                             if (tasksAsync.hasError && sortedTasks.isEmpty) {
                               return SoftCard(
                                 radius: AppRadii.cardRound,
@@ -783,9 +775,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ),
                               );
                             }
-                            if (sortedTasks
-                                .where((t) => !t.item.isCompleted)
-                                .isEmpty) {
+
+                            final showStreamingSkeleton =
+                                (syncingNow || tasksAsync.isLoading) &&
+                                    visiblePending.length < 2;
+
+                            if (visiblePending.isEmpty &&
+                                !showStreamingSkeleton) {
                               return SizedBox(
                                 width: double.infinity,
                                 child: DecoratedBox(
@@ -811,41 +807,55 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ),
                               );
                             }
+
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                for (final t in sortedTasks
-                                    .where((t) => !t.item.isCompleted)
-                                    .take(2))
-                                  PriorityDeadlineCard(
+                                for (final t in visiblePending)
+                                  LiveRevealItem(
                                     key: ValueKey<String>(
-                                      'home_deadline_card_${t.item.id}',
+                                      'home_deadline_reveal_${t.item.id}',
                                     ),
-                                    entry: t,
-                                    nowMs: nowMs,
-                                    onLongPress: canShowManualDoneToggle(t.item)
-                                        ? (cardRect) => unawaited(
-                                              _openDeadlineFocusOverlay(
-                                                site,
-                                                t,
-                                                nowMs: nowMs,
-                                                cardRect: cardRect,
-                                                isLoggedIn: account.isLoggedIn,
-                                              ),
+                                    animate: syncingNow,
+                                    child: PriorityDeadlineCard(
+                                      key: ValueKey<String>(
+                                        'home_deadline_card_${t.item.id}',
+                                      ),
+                                      entry: t,
+                                      nowMs: nowMs,
+                                      onLongPress:
+                                          canShowManualDoneToggle(t.item)
+                                              ? (cardRect) => unawaited(
+                                                    _openDeadlineFocusOverlay(
+                                                      site,
+                                                      t,
+                                                      nowMs: nowMs,
+                                                      cardRect: cardRect,
+                                                      isLoggedIn:
+                                                          account.isLoggedIn,
+                                                    ),
+                                                  )
+                                              : null,
+                                      onTap: () => account.isLoggedIn
+                                          ? _openBrowser(
+                                              site,
+                                              url: t.item.itemUrl ??
+                                                  t.course.viewUrl,
+                                              courseId: t.course.id,
                                             )
-                                        : null,
-                                    onTap: () => account.isLoggedIn
-                                        ? _openBrowser(
-                                            site,
-                                            url: t.item.itemUrl ??
-                                                t.course.viewUrl,
-                                            courseId: t.course.id,
-                                          )
-                                        : showSpadaLoginRequiredDialog(
-                                            context: context,
-                                            ref: ref,
-                                            site: site,
-                                          ),
+                                          : showSpadaLoginRequiredDialog(
+                                              context: context,
+                                              ref: ref,
+                                              site: site,
+                                            ),
+                                    ),
+                                  ),
+                                if (showStreamingSkeleton)
+                                  const SpadaShimmer(
+                                    key: ValueKey<String>(
+                                      'home-deadline-skeleton',
+                                    ),
+                                    child: DeadlineCardSkeleton(),
                                   ),
                               ],
                             );
@@ -860,15 +870,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
           // Daftar Progress Matkul & Hasil Pencarian langsung di atas `--bg-canvas`.
           if (!isSearching) ...[
-            SectionHeadingRow(
-              title: showAllSemesters
-                  ? 'Semua Mata Kuliah'
-                  : 'Mata Kuliah Aktif',
-              trailingText:
-                  courses.isNotEmpty ? '${courses.length} Tersedia' : null,
-              trailingAccent: true,
-            ),
-            const SizedBox(height: 14),
             ListenableBuilder(
               listenable: Listenable.merge(<Listenable>[
                 SpadaSyncSessionManager.isRunning,
@@ -878,109 +879,133 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 final syncingNow = _syncing ||
                     SpadaSyncSessionManager.isRunning.value ||
                     SpadaSyncSessionManager.isQuietSyncing.value;
-                if ((summariesAsync.isLoading || syncingNow) &&
-                    courses.isEmpty) {
-                  return const SpadaShimmer(
-                    key: ValueKey<String>('home-courses-skeleton'),
-                    child: Column(
-                      children: [
-                        CourseBannerCardSkeleton(),
-                        CourseBannerCardSkeleton(),
-                        CourseBannerCardSkeleton(),
-                      ],
-                    ),
-                  );
-                }
-                if (summariesAsync.hasError && courses.isEmpty) {
-                  return _InlineRetryBox(
-                    message: 'Gagal memuat mata kuliah dari database lokal.',
-                    onRetry: () async {
-                      await ref.read(appDatabaseProvider).reopen();
-                      _invalidateAcademic(site.id);
-                    },
-                  );
-                }
-                if (filteredCourses.isEmpty) {
-                  return SoftCard(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Belum ada data tersinkron.',
-                          style: AppTextStyles.cardTitle,
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Masuk lewat portal SPADA atau ketuk Sinkronkan untuk mengambil mata kuliah semester ini.',
-                          style: AppTextStyles.body,
-                        ),
-                        const SizedBox(height: 14),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final openBtn = OutlinedButton(
-                              onPressed: () => account.isLoggedIn
-                                  ? _openBrowser(site)
-                                  : startSpadaLoginFlow(
-                                      context: context,
-                                      ref: ref,
-                                      site: site,
-                                    ),
-                              child: const Text(
-                                'Buka SPADA',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            );
-                            final syncBtn = FilledButton(
-                              onPressed: _syncing
-                                  ? null
-                                  : () => _syncNow(
-                                        site,
-                                        isLoggedIn: account.isLoggedIn,
-                                      ),
-                              child: const Text(
-                                'Sinkronkan',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            );
-                            if (constraints.maxWidth < 250) {
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  openBtn,
-                                  const SizedBox(height: 8),
-                                  syncBtn,
-                                ],
-                              );
-                            }
-                            return Row(
-                              children: [
-                                Expanded(child: openBtn),
-                                const SizedBox(width: 10),
-                                Expanded(child: syncBtn),
-                              ],
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  );
-                }
+                final readyCourses = syncingNow
+                    ? filteredCourses
+                        .where((c) => c.course.baselineSyncedAt != null)
+                        .toList(growable: false)
+                    : filteredCourses;
+                final hasPendingCourses = syncingNow &&
+                    (filteredCourses.isEmpty ||
+                        readyCourses.length < filteredCourses.length);
+                final showInitialSkeleton =
+                    !syncingNow && summariesAsync.isLoading && courses.isEmpty;
+                final shownCount =
+                    syncingNow ? readyCourses.length : courses.length;
+
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (var i = 0; i < filteredCourses.length; i++)
-                      _buildCourseProgressRow(
-                        context,
-                        site: site,
-                        summary: filteredCourses[i],
-                        index: i,
-                        nowMs: nowMs,
-                        isLoggedIn: account.isLoggedIn,
-                        showSemesterTag: showAllSemesters,
-                      ),
+                    SectionHeadingRow(
+                      title: showAllSemesters
+                          ? 'Semua Mata Kuliah'
+                          : 'Mata Kuliah Aktif',
+                      trailingText:
+                          shownCount > 0 ? '$shownCount Tersedia' : null,
+                      trailingAccent: true,
+                    ),
+                    const SizedBox(height: 14),
+                    if (summariesAsync.hasError && courses.isEmpty)
+                      _InlineRetryBox(
+                        message:
+                            'Gagal memuat mata kuliah dari database lokal.',
+                        onRetry: () async {
+                          await ref.read(appDatabaseProvider).reopen();
+                          _invalidateAcademic(site.id);
+                        },
+                      )
+                    else if (readyCourses.isEmpty &&
+                        !hasPendingCourses &&
+                        !showInitialSkeleton)
+                      SoftCard(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Belum ada data tersinkron.',
+                              style: AppTextStyles.cardTitle,
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Masuk lewat portal SPADA atau ketuk Sinkronkan untuk mengambil mata kuliah semester ini.',
+                              style: AppTextStyles.body,
+                            ),
+                            const SizedBox(height: 14),
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final openBtn = OutlinedButton(
+                                  onPressed: () => account.isLoggedIn
+                                      ? _openBrowser(site)
+                                      : startSpadaLoginFlow(
+                                          context: context,
+                                          ref: ref,
+                                          site: site,
+                                        ),
+                                  child: const Text(
+                                    'Buka SPADA',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                                final syncBtn = FilledButton(
+                                  onPressed: _syncing
+                                      ? null
+                                      : () => _syncNow(
+                                            site,
+                                            isLoggedIn: account.isLoggedIn,
+                                          ),
+                                  child: const Text(
+                                    'Sinkronkan',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                                if (constraints.maxWidth < 250) {
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      openBtn,
+                                      const SizedBox(height: 8),
+                                      syncBtn,
+                                    ],
+                                  );
+                                }
+                                return Row(
+                                  children: [
+                                    Expanded(child: openBtn),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: syncBtn),
+                                  ],
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      )
+                    else ...[
+                      for (var i = 0; i < readyCourses.length; i++)
+                        LiveRevealItem(
+                          key: ValueKey<String>(
+                            'home_course_reveal_${readyCourses[i].course.id}',
+                          ),
+                          animate: syncingNow,
+                          child: _buildCourseProgressRow(
+                            context,
+                            site: site,
+                            summary: readyCourses[i],
+                            index: i,
+                            nowMs: nowMs,
+                            isLoggedIn: account.isLoggedIn,
+                            showSemesterTag: showAllSemesters,
+                          ),
+                        ),
+                      if (hasPendingCourses || showInitialSkeleton)
+                        const SpadaShimmer(
+                          key: ValueKey<String>('home-courses-skeleton'),
+                          child: CourseBannerCardSkeleton(),
+                        ),
+                    ],
                   ],
                 );
               },

@@ -20,6 +20,8 @@ import '../widgets/spada_skeleton.dart';
 import '../widgets/spada_sync_dialog.dart';
 import '../widgets/task_manual_done_button.dart';
 import 'browser_screen.dart';
+import 'course_grades_screen.dart';
+import 'course_participants_screen.dart';
 import 'courses_screen.dart';
 
 /// Detail satu mata kuliah bergaya Soft-UI Editorial (anti-slop):
@@ -260,6 +262,26 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                       onOpenAttendance: c.attendanceUrl == null
                           ? null
                           : () => _openBrowser(context, c.attendanceUrl!),
+                      onOpenGrades: () {
+                        Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (_) => CourseGradesScreen(
+                              site: widget.site,
+                              course: c,
+                            ),
+                          ),
+                        );
+                      },
+                      onOpenParticipants: () {
+                        Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (_) => CourseParticipantsScreen(
+                              site: widget.site,
+                              course: c,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                     if (_syncing &&
                         data.items.isEmpty &&
@@ -275,9 +297,10 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                       ],
                       const SizedBox(height: 22),
                       SectionHeadingRow(
-                        title: tasks.isEmpty
-                            ? 'Tugas & Kuis'
-                            : 'Tugas & Kuis ($pendingTasks belum selesai)',
+                        title: 'Tugas & Kuis',
+                        metaText: tasks.isEmpty
+                            ? null
+                            : '($pendingTasks belum selesai)',
                       ),
                       const SizedBox(height: 8),
                       if (tasks.isEmpty)
@@ -316,12 +339,13 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                           ),
                       const SizedBox(height: 20),
                       SectionHeadingRow(
-                        title: materials.isEmpty
-                            ? 'Materi Kuliah'
-                            : 'Materi Kuliah (${materials.length})',
+                        title: 'Materi Kuliah',
+                        metaText: materials.isEmpty
+                            ? null
+                            : '(${materials.length})',
                       ),
                       const SizedBox(height: 8),
-                      _MaterialsCard(
+                      _MaterialsList(
                         materials: materials,
                         onOpenMaterial: (it) =>
                             _openBrowser(context, it.itemUrl ?? c.viewUrl),
@@ -376,11 +400,15 @@ class _CourseHeroCard extends StatelessWidget {
   const _CourseHeroCard({
     required this.course,
     required this.onOpenCourse,
+    required this.onOpenGrades,
+    required this.onOpenParticipants,
     this.onOpenAttendance,
   });
 
   final SiteCourse course;
   final VoidCallback onOpenCourse;
+  final VoidCallback onOpenGrades;
+  final VoidCallback onOpenParticipants;
   final VoidCallback? onOpenAttendance;
 
   @override
@@ -404,7 +432,7 @@ class _CourseHeroCard extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -483,7 +511,138 @@ class _CourseHeroCard extends StatelessWidget {
               ],
             ),
           ),
+          const Divider(
+            height: 1,
+            thickness: 1,
+            color: AppColors.dividerSoft,
+          ),
+          _HeroQuickAccessStrip(
+            onOpenGrades: onOpenGrades,
+            onOpenParticipants: onOpenParticipants,
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// Bilah akses cepat tenang di kaki hero kartu untuk membuka `Nilai` dan
+/// `Partisipan` tanpa menambah kartu mengambang atau memadatkan tombol utama.
+class _HeroQuickAccessStrip extends StatelessWidget {
+  const _HeroQuickAccessStrip({
+    required this.onOpenGrades,
+    required this.onOpenParticipants,
+  });
+
+  final VoidCallback onOpenGrades;
+  final VoidCallback onOpenParticipants;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stack = constraints.maxWidth < 220 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.45;
+        final gradesItem = _HeroQuickAccessCell(
+          key: const ValueKey<String>('course_detail_grades_btn'),
+          label: 'Nilai',
+          icon: AppIcons.award,
+          iconColor: AppColors.accentBlue,
+          onTap: onOpenGrades,
+        );
+        final participantsItem = _HeroQuickAccessCell(
+          key: const ValueKey<String>('course_detail_participants_btn'),
+          label: 'Partisipan',
+          icon: AppIcons.usersGroup,
+          iconColor: AppColors.accentPurple,
+          onTap: onOpenParticipants,
+        );
+        if (stack) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              gradesItem,
+              const Divider(
+                height: 1,
+                thickness: 1,
+                color: AppColors.dividerSoft,
+              ),
+              participantsItem,
+            ],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: gradesItem),
+              const VerticalDivider(
+                width: 1,
+                thickness: 1,
+                indent: 10,
+                endIndent: 10,
+                color: AppColors.dividerSoft,
+              ),
+              Expanded(child: participantsItem),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _HeroQuickAccessCell extends StatelessWidget {
+  const _HeroQuickAccessCell({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final String icon;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 46),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AppSvgIcon(icon, size: 16, color: iconColor),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const AppSvgIcon(
+                  AppIcons.chevronRight,
+                  size: 13,
+                  color: AppColors.textMuted,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -919,8 +1078,8 @@ class _SessionLedgerRow extends StatelessWidget {
   }
 }
 
-class _MaterialsCard extends StatelessWidget {
-  const _MaterialsCard({
+class _MaterialsList extends StatelessWidget {
+  const _MaterialsList({
     required this.materials,
     required this.onOpenMaterial,
   });
@@ -930,77 +1089,101 @@ class _MaterialsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SoftCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (materials.isEmpty)
-            const Text(
-              'Belum ada materi terdeteksi.',
-              style: AppTextStyles.body,
-            )
-          else
-            for (var i = 0; i < materials.length; i++) ...[
-              if (i > 0)
-                const Divider(
-                  height: 1,
-                  thickness: 1,
-                  indent: 46,
-                  color: AppColors.dividerSoft,
-                ),
-              _buildMaterialRow(materials[i]),
-            ],
+    if (materials.isEmpty) {
+      return const _EditorialSurfaceCard(
+        padding: EdgeInsets.all(18),
+        child: Text(
+          'Belum ada materi terdeteksi.',
+          style: AppTextStyles.body,
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < materials.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          _MaterialItemCard(
+            key: ValueKey<String>('detail_material_card_${materials[i].id}'),
+            material: materials[i],
+            onTap: () => onOpenMaterial(materials[i]),
+          ),
         ],
-      ),
+      ],
     );
   }
+}
 
-  Widget _buildMaterialRow(CourseItem m) {
-    final section = m.sectionName?.trim();
+/// Kartu individual per materi kuliah tanpa tambahan teks atau lencana baru.
+class _MaterialItemCard extends StatelessWidget {
+  const _MaterialItemCard({
+    super.key,
+    required this.material,
+    required this.onTap,
+  });
+
+  final CourseItem material;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final section = material.sectionName?.trim();
     final hasSection = section != null && section.isNotEmpty;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => onOpenMaterial(m),
-        borderRadius: BorderRadius.circular(AppRadii.thumb),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 50),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                const CategoryBadge(
-                  icon: AppIcons.document,
-                  color: AppColors.accentPurple,
-                  size: 34,
-                  iconSize: 16,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        m.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
-                      ),
-                      if (hasSection) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          section,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.caption,
-                        ),
-                      ],
-                    ],
+    final radius = BorderRadius.circular(AppRadii.card);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceCard,
+        borderRadius: radius,
+        border: Border.all(
+          color: AppColors.portalBannerBorder,
+          width: 1,
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  const CategoryBadge(
+                    icon: AppIcons.document,
+                    color: AppColors.accentPurple,
+                    size: 34,
+                    iconSize: 16,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          material.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
+                        ),
+                        if (hasSection) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            section,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.caption,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

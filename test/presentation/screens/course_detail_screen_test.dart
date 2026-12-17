@@ -5,10 +5,14 @@ import 'package:webvault/core/constants/spada_preset.dart';
 import 'package:webvault/core/theme/app_tokens.dart';
 import 'package:webvault/data/models/attendance_schedule.dart';
 import 'package:webvault/data/models/attendance_session.dart';
+import 'package:webvault/data/models/course_grade_item.dart';
 import 'package:webvault/data/models/course_item.dart';
+import 'package:webvault/data/models/course_participant.dart';
 import 'package:webvault/data/models/site_course.dart';
 import 'package:webvault/presentation/providers/academic_provider.dart';
 import 'package:webvault/presentation/screens/course_detail_screen.dart';
+import 'package:webvault/presentation/screens/course_grades_screen.dart';
+import 'package:webvault/presentation/screens/course_participants_screen.dart';
 import 'package:webvault/presentation/screens/home_screen.dart';
 import 'package:webvault/presentation/widgets/app_icon.dart';
 import 'package:webvault/presentation/widgets/priority_deadline_card.dart';
@@ -79,6 +83,18 @@ void main() {
             firstSeenAt: now,
             updatedAt: now,
           ),
+          CourseItem(
+            id: 'm2',
+            siteId: site.id,
+            courseId: course.id,
+            remoteCmid: '12',
+            moduleType: 'url',
+            category: CourseItemCategory.material,
+            title: 'Referensi ISO 25010',
+            sectionName: 'Pertemuan 2',
+            firstSeenAt: now,
+            updatedAt: now,
+          ),
         ],
         sessions: <AttendanceSession>[
           AttendanceSession(
@@ -99,6 +115,37 @@ void main() {
         ProviderScope(
           overrides: [
             courseDetailProvider(course.id).overrideWith((ref) async => detail),
+            courseGradesProvider((
+              site: site,
+              remoteCourseId: course.remoteCourseId,
+              courseName: course.fullname,
+            )).overrideWith(
+              (ref) async => CourseGradeFetchResult(
+                ok: true,
+                report: CourseGradeReport(
+                  courseId: course.remoteCourseId,
+                  courseName: course.fullname,
+                  rows: const <CourseGradeRow>[],
+                  fetchedAt: now,
+                ),
+              ),
+            ),
+            courseParticipantsProvider((
+              site: site,
+              remoteCourseId: course.remoteCourseId,
+              courseName: course.fullname,
+            )).overrideWith(
+              (ref) async => CourseParticipantsFetchResult(
+                ok: true,
+                report: CourseParticipantsReport(
+                  courseId: course.remoteCourseId,
+                  courseName: course.fullname,
+                  participants: const <CourseParticipant>[],
+                  totalFound: 0,
+                  fetchedAt: now,
+                ),
+              ),
+            ),
           ],
           child: MaterialApp(
             theme: AppTheme.light(),
@@ -138,6 +185,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Buka Presensi'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('course_detail_grades_btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('course_detail_participants_btn')), findsOneWidget);
+      expect(find.text('Nilai'), findsOneWidget);
+      expect(find.text('Partisipan'), findsOneWidget);
       expect(find.text('Sesi Presensi SPADA'), findsOneWidget);
       expect(find.text('Sesi Presensi SPADA (1)'), findsNothing);
 
@@ -165,31 +216,83 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Tugas & Kuis (1 belum selesai)'), findsOneWidget);
+      // Penanda dalam kurung memakai font DMMono yang lebih kecil dari judul.
+      final tasksRichText = tester.widget<Text>(
+        find.text('Tugas & Kuis (1 belum selesai)'),
+      );
+      final tasksMetaSpan =
+          (tasksRichText.textSpan! as TextSpan).children!.last as TextSpan;
+      expect(tasksMetaSpan.style?.fontFamily, AppTextStyles.metaTagFamily);
+      expect(tasksMetaSpan.style?.fontSize, lessThan(14));
       expect(find.textContaining('total'), findsNothing);
       expect(find.byType(PriorityDeadlineCard), findsOneWidget);
       expect(find.text('Worksheet 1 Audit Sistem Informasi'), findsOneWidget);
 
       await tester.scrollUntilVisible(
-        find.text('Slide Pertemuan 1'),
+        find.text('Referensi ISO 25010'),
         180,
         scrollable: scrollable,
       );
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Materi Kuliah (1)'), findsOneWidget);
-      // Judul Materi Kuliah berada di luar SoftCard (di SectionHeadingRow), sejajar gaya Tugas & Kuis.
+      expect(find.text('Materi Kuliah (2)'), findsOneWidget);
+      // Setiap materi berada di kartu individualnya sendiri tanpa tambahan teks.
+      expect(
+        find.byKey(const ValueKey<String>('detail_material_card_m1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('detail_material_card_m2')),
+        findsOneWidget,
+      );
       expect(
         find.ancestor(
-          of: find.text('Materi Kuliah (1)'),
+          of: find.text('Materi Kuliah (2)'),
           matching: find.byType(SoftCard),
         ),
         findsNothing,
       );
       expect(find.text('Slide Pertemuan 1'), findsOneWidget);
+      expect(find.text('Referensi ISO 25010'), findsOneWidget);
       expect(find.text('Pertemuan 1'), findsWidgets);
       expect(find.textContaining('Tautan'), findsNothing);
       expect(find.textContaining('URL'), findsNothing);
       expect(find.textContaining('Berkas'), findsNothing);
       expect(find.textContaining('RESOURCE'), findsNothing);
+
+      // Gulir kembali ke atas dan uji navigasi ke Nilai & Partisipan.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey<String>('course_detail_grades_btn')),
+        -220,
+        scrollable: scrollable,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(
+        find.byKey(const ValueKey<String>('course_detail_grades_btn')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(CourseGradesScreen), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(CourseGradesScreen),
+          matching: find.byTooltip('Kembali'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('course_detail_participants_btn')),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('course_detail_participants_btn')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(CourseParticipantsScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

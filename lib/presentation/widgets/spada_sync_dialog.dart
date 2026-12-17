@@ -22,7 +22,7 @@ import 'soft_components.dart';
 import 'spada_auth_dialogs.dart';
 
 /// Menginvalidasi seluruh provider akademik & akun SPADA setelah sinkronisasi
-/// selesai dari layar mana pun.
+/// selesai atau setiap kali satu mata kuliah selesai dipindai secara live.
 void invalidateSpadaAcademicProviders(WidgetRef ref, String siteId) {
   ref.invalidate(
     courseSummariesProvider((siteId: siteId, currentOnly: true)),
@@ -37,18 +37,56 @@ void invalidateSpadaAcademicProviders(WidgetRef ref, String siteId) {
   ref.invalidate(spadaAccountProvider);
 }
 
+/// Menginvalidasi provider akademik langsung via [ProviderContainer] sehingga
+/// pembaruan 1-per-1 tetap mulus masuk ke semua tab/halaman aktif meskipun
+/// layar pemanggil awal telah berpindah atau dialog ditutup ke latar.
+void invalidateSpadaAcademicProvidersWithContainer(
+  ProviderContainer container,
+  String siteId, {
+  bool includeAccount = true,
+}) {
+  try {
+    container.invalidate(
+      courseSummariesProvider((siteId: siteId, currentOnly: true)),
+    );
+    container.invalidate(
+      courseSummariesProvider((siteId: siteId, currentOnly: false)),
+    );
+    container.invalidate(
+      siteTasksProvider((siteId: siteId, currentOnly: true)),
+    );
+    container.invalidate(
+      siteTasksProvider((siteId: siteId, currentOnly: false)),
+    );
+    container.invalidate(siteSchedulesProvider(siteId));
+    container.invalidate(siteAttendanceSessionsProvider(siteId));
+    if (includeAccount) {
+      container.invalidate(spadaAccountProvider);
+    }
+  } catch (_) {
+    // Abaikan bila ProviderContainer sudah ter-dispose saat pengujian selesai.
+  }
+}
+
 /// Pengelola sesi sinkronisasi SPADA yang sedang berjalan secara global agar:
 /// - tombol reload berputar di kanan atas (Home, Presensi, Matkul) selalu sinkron,
 /// - mengetuk tombol reload berputar atau notifikasi progres Android langsung
-///   membuka kembali pop-up progres yang sama tanpa memulai proses ganda.
+///   membuka kembali pop-up progres yang sama tanpa memulai proses ganda,
+/// - setiap data matkul/tugas/presensi yang baru selesai dipindai langsung
+///   mengalir masuk 1-per-1 ke seluruh layar tanpa perlu refresh manual.
 abstract final class SpadaSyncSessionManager {
   static final ValueNotifier<bool> isRunning = ValueNotifier<bool>(false);
   static final ValueNotifier<bool> isQuietSyncing = ValueNotifier<bool>(false);
+  static final ValueNotifier<int> dataRevision = ValueNotifier<int>(0);
   static int _quietSyncCount = 0;
   static _ActiveSpadaSyncHandle? _active;
 
   static bool get hasActiveSync =>
       _active != null && !_active!.completed && !_active!.disposed;
+
+  static void notifyDataChanged() {
+    dataRevision.value = dataRevision.value + 1;
+  }
 
   static void beginQuietSync() {
     _quietSyncCount++;
@@ -69,6 +107,7 @@ abstract final class SpadaSyncSessionManager {
     isRunning.value = false;
     _quietSyncCount = 0;
     isQuietSyncing.value = false;
+    dataRevision.value = 0;
     if (cur != null && !cur.disposed) {
       cur.completed = true;
       cur.modalOpen = false;
@@ -448,6 +487,7 @@ Future<SpadaSyncOutcome?> runSpadaSyncWithDialog({
     return res;
   }
 
+  final container = ProviderScope.containerOf(context, listen: false);
   final syncService = ref.read(spadaSyncServiceProvider);
   final vault = ref.read(secureVaultProvider);
   final telemetryRepo = ref.read(powerTelemetryRepositoryProvider);
@@ -533,6 +573,14 @@ Future<SpadaSyncOutcome?> runSpadaSyncWithDialog({
           if (handle.disposed) return;
           progressNotifier.value = p;
           handle.pushProgressNotification(p);
+          if (p.dataChanged) {
+            invalidateSpadaAcademicProvidersWithContainer(
+              container,
+              site.id,
+              includeAccount: false,
+            );
+            SpadaSyncSessionManager.notifyDataChanged();
+          }
         },
       );
       sw.stop();
@@ -550,9 +598,12 @@ Future<SpadaSyncOutcome?> runSpadaSyncWithDialog({
         } catch (_) {}
       }
       if (!handle.disposed) outcomeNotifier.value = res;
-      if (context.mounted) {
-        invalidateSpadaAcademicProviders(ref, site.id);
-      }
+      invalidateSpadaAcademicProvidersWithContainer(
+        container,
+        site.id,
+        includeAccount: true,
+      );
+      SpadaSyncSessionManager.notifyDataChanged();
       if (!handle.modalOpen &&
           handle.modalDismissedToBackground &&
           messenger != null &&

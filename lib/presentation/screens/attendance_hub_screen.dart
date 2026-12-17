@@ -435,22 +435,26 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                 final syncingNow = _syncing ||
                     SpadaSyncSessionManager.isRunning.value ||
                     SpadaSyncSessionManager.isQuietSyncing.value;
-                if ((schedulesAsync.isLoading ||
-                        summariesAsync.isLoading ||
-                        syncingNow) &&
-                    unifiedEntries.isEmpty) {
-                  return const SpadaShimmer(
-                    key: ValueKey<String>('attendance-schedules-skeleton'),
-                    child: Column(
-                      children: [
-                        AttendanceScheduleCardSkeleton(),
-                        AttendanceScheduleCardSkeleton(),
-                        AttendanceScheduleCardSkeleton(),
-                      ],
-                    ),
-                  );
-                }
-                if (unifiedEntries.isEmpty) {
+                final readyEntries = syncingNow
+                    ? unifiedEntries
+                        .where(
+                          (e) =>
+                              e.course.baselineSyncedAt != null ||
+                              e.schedule != null ||
+                              e.sessions.isNotEmpty,
+                        )
+                        .toList(growable: false)
+                    : unifiedEntries;
+                final hasPendingEntries = syncingNow &&
+                    (unifiedEntries.isEmpty ||
+                        readyEntries.length < unifiedEntries.length);
+                final showInitialSkeleton = !syncingNow &&
+                    (schedulesAsync.isLoading || summariesAsync.isLoading) &&
+                    unifiedEntries.isEmpty;
+
+                if (readyEntries.isEmpty &&
+                    !hasPendingEntries &&
+                    !showInitialSkeleton) {
                   return const SoftCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -468,33 +472,45 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                     ),
                   );
                 }
+
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (var i = 0; i < unifiedEntries.length; i++)
-                      _UnifiedAttendanceCard(
-                        entry: unifiedEntries[i],
-                        nowMs: nowMs,
-                        accentColor: unifiedEntries[i].hasOpenSession
-                            ? AppColors.accentPink
-                            : AppColors.categoryAt(i),
-                        onTap: () => _openCourseDetail(
-                          site,
-                          unifiedEntries[i].course.id,
-                          isLoggedIn: isLoggedIn,
+                    for (var i = 0; i < readyEntries.length; i++)
+                      LiveRevealItem(
+                        key: ValueKey<String>(
+                          'attendance_sched_reveal_${readyEntries[i].course.id}',
                         ),
-                        onOpenWeb: () => isLoggedIn
-                            ? _openUrl(
-                                site,
-                                unifiedEntries[i].course.attendanceUrl ??
-                                    unifiedEntries[i].course.viewUrl,
-                                courseId: unifiedEntries[i].course.id,
-                              )
-                            : showSpadaLoginRequiredDialog(
-                                context: context,
-                                ref: ref,
-                                site: site,
-                              ),
+                        animate: syncingNow,
+                        child: _UnifiedAttendanceCard(
+                          entry: readyEntries[i],
+                          nowMs: nowMs,
+                          accentColor: readyEntries[i].hasOpenSession
+                              ? AppColors.accentPink
+                              : AppColors.categoryAt(i),
+                          onTap: () => _openCourseDetail(
+                            site,
+                            readyEntries[i].course.id,
+                            isLoggedIn: isLoggedIn,
+                          ),
+                          onOpenWeb: () => isLoggedIn
+                              ? _openUrl(
+                                  site,
+                                  readyEntries[i].course.attendanceUrl ??
+                                      readyEntries[i].course.viewUrl,
+                                  courseId: readyEntries[i].course.id,
+                                )
+                              : showSpadaLoginRequiredDialog(
+                                  context: context,
+                                  ref: ref,
+                                  site: site,
+                                ),
+                        ),
+                      ),
+                    if (hasPendingEntries || showInitialSkeleton)
+                      const SpadaShimmer(
+                        key: ValueKey<String>('attendance-schedules-skeleton'),
+                        child: AttendanceScheduleCardSkeleton(),
                       ),
                   ],
                 );

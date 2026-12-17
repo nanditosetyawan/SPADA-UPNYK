@@ -4,10 +4,13 @@ import '../../core/notifications/custom_sound_channel.dart';
 import '../../core/security/tls_trust_helper.dart';
 import '../../data/models/attendance_schedule.dart';
 import '../../data/models/attendance_session.dart';
+import '../../data/models/course_grade_item.dart';
 import '../../data/models/course_item.dart';
+import '../../data/models/course_participant.dart';
 import '../../data/models/course_summary.dart';
 import '../../data/models/custom_sound.dart';
 import '../../data/models/site_course.dart';
+import '../../data/models/site_profile.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../../engine/moodle/academic_reminder_evaluator.dart';
 import '../../engine/moodle/moodle_mobile_ws_client.dart';
@@ -128,5 +131,32 @@ final courseDetailProvider = FutureProvider.autoDispose
     sessions: results[1] as List<AttendanceSession>,
     schedules: results[2] as List<AttendanceSchedule>,
   );
+});
+
+final courseGradesProvider = FutureProvider.autoDispose.family<
+    CourseGradeFetchResult,
+    ({SiteProfile site, int remoteCourseId, String courseName})>((ref, arg) {
+  return ref.watch(spadaSyncServiceProvider).fetchCourseGrades(
+        arg.site,
+        remoteCourseId: arg.remoteCourseId,
+        courseName: arg.courseName,
+      );
+});
+
+final courseParticipantsProvider = FutureProvider.autoDispose.family<
+    CourseParticipantsFetchResult,
+    ({SiteProfile site, int remoteCourseId, String courseName})>((ref, arg) {
+  return ref.watch(spadaSyncServiceProvider).fetchCourseParticipants(
+        arg.site,
+        remoteCourseId: arg.remoteCourseId,
+        courseName: arg.courseName,
+      );
+});
+
+final spadaAuthImageBytesProvider = FutureProvider.autoDispose
+    .family<List<int>?, ({SiteProfile site, String url})>((ref, arg) {
+  return ref
+      .watch(spadaSyncServiceProvider)
+      .fetchAuthenticatedImageBytes(arg.site, arg.url);
 });
 

@@ -97,6 +97,40 @@ class _SpadaShimmerState extends State<SpadaShimmer>
   }
 }
 
+/// Animasi masuk halus satu kali (fade + glide naik 10px, 240ms) untuk kartu
+/// yang baru selesai dipindai saat live streaming 1-per-1 agar transisi dari
+/// skeleton ke data terasa mengalir lembut tanpa loop baterai.
+class LiveRevealItem extends StatelessWidget {
+  const LiveRevealItem({
+    super.key,
+    required this.child,
+    this.animate = true,
+  });
+
+  final Widget child;
+  final bool animate;
+
+  @override
+  Widget build(BuildContext context) {
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (!animate || reducedMotion) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, inner) => Opacity(
+        opacity: t.clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(0, (1.0 - t) * 10.0),
+          child: inner,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
 /// Blok bentuk dasar skeleton (kotak membulat atau lingkaran).
 class SkeletonBox extends StatelessWidget {
   const SkeletonBox({

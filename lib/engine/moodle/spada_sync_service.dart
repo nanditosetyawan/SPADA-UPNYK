@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
@@ -11,7 +12,9 @@ import '../../core/security/tls_trust_helper.dart';
 import '../../core/telemetry/scheduler_channel.dart';
 import '../../core/utils/hash_utils.dart';
 import '../../core/utils/user_agent_helper.dart';
+import '../../data/models/course_grade_item.dart';
 import '../../data/models/course_item.dart';
+import '../../data/models/course_participant.dart';
 import '../../data/models/session_log_entry.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
@@ -47,6 +50,7 @@ class SpadaSyncProgress {
     this.detail,
     this.completedCourses = 0,
     this.totalCourses = 0,
+    this.dataChanged = false,
   });
 
   final SpadaSyncStage stage;
@@ -54,6 +58,11 @@ class SpadaSyncProgress {
   final String? detail;
   final int completedCourses;
   final int totalCourses;
+
+  /// Menandakan data lokal SQLite baru saja diperbarui (matkul/tugas/presensi)
+  /// sehingga layar yang sedang terbuka dapat langsung memuat tampilan terbaru
+  /// satu per satu tanpa menunggu sinkronisasi selesai penuh.
+  final bool dataChanged;
 
   double get fraction => switch (stage) {
         SpadaSyncStage.connecting => 0.12,
@@ -561,6 +570,7 @@ class SpadaSyncService {
           stage: SpadaSyncStage.fetchingTimeline,
           message: labels.fetchingTimelineMessage,
           detail: labels.timelineFoundDetail(discoveredCount),
+          dataChanged: true,
         ),
       );
 
@@ -658,10 +668,68 @@ class SpadaSyncService {
             totalCourses: coursesToSync.length,
           ),
         );
-      }
 
-      for (var i = 0; i < coursesToSync.length; i += 3) {
-        if (_isCancelled(site.id)) {
+        var nextIdx = 0;
+        var doneCount = 0;
+        var authExpiredHit = false;
+        var cancelledHit = false;
+        final workerCount =
+            coursesToSync.length < 3 ? coursesToSync.length : 3;
+
+        Future<void> runWorker() async {
+          while (true) {
+            if (authExpiredHit || cancelledHit || _isCancelled(site.id)) {
+              if (_isCancelled(site.id)) cancelledHit = true;
+              return;
+            }
+            if (nextIdx >= coursesToSync.length) return;
+            final course = coursesToSync[nextIdx++];
+            final r = await _syncSingleCourse(
+              site: site,
+              course: course,
+              baseOrigin: baseOrigin,
+              calendarEvents: calendarEventsByCourse[course.id] ??
+                  const <String, CourseItem>{},
+              nowMs: nowMs,
+              prevHtmlHash: prevHtmlHashes[course.id],
+              forceRecheckTasks: forceFullScan,
+            );
+            if (_isCancelled(site.id)) {
+              cancelledHit = true;
+              return;
+            }
+            if (r.authExpired) {
+              authExpiredHit = true;
+              return;
+            }
+            newMaterialsTotal += r.newMaterials;
+            newTasksTotal += r.newTasks;
+            if (r.courseId != null &&
+                r.htmlHash != null &&
+                r.htmlHash != updatedHtmlHashes[r.courseId]) {
+              updatedHtmlHashes[r.courseId!] = r.htmlHash!;
+              hashesChanged = true;
+            }
+            doneCount++;
+            _emitProgress(
+              site.id,
+              SpadaSyncProgress(
+                stage: SpadaSyncStage.scanningCourses,
+                message: labels.scanningMessage,
+                detail:
+                    '$doneCount dari ${coursesToSync.length} matkul · ${course.fullname}',
+                completedCourses: doneCount,
+                totalCourses: coursesToSync.length,
+                dataChanged: true,
+              ),
+            );
+          }
+        }
+
+        await Future.wait<void>(
+          List<Future<void>>.generate(workerCount, (_) => runWorker()),
+        );
+        if (cancelledHit || _isCancelled(site.id)) {
           return SpadaSyncOutcome(
             cancelled: true,
             httpRequests: stats.requests,
@@ -669,46 +737,9 @@ class SpadaSyncService {
             txBytes: stats.txBytes,
           );
         }
-        final chunk = coursesToSync.skip(i).take(3).toList(growable: false);
-        final results = await Future.wait(
-          chunk.map(
-            (course) => _syncSingleCourse(
-              site: site,
-              course: course,
-              baseOrigin: baseOrigin,
-              calendarEvents:
-                  calendarEventsByCourse[course.id] ?? const <String, CourseItem>{},
-              nowMs: nowMs,
-              prevHtmlHash: prevHtmlHashes[course.id],
-              forceRecheckTasks: forceFullScan,
-            ),
-          ),
-        );
-        for (final r in results) {
-          if (r.authExpired) {
-            return const SpadaSyncOutcome(authExpired: true);
-          }
-          newMaterialsTotal += r.newMaterials;
-          newTasksTotal += r.newTasks;
-          if (r.courseId != null &&
-              r.htmlHash != null &&
-              r.htmlHash != updatedHtmlHashes[r.courseId]) {
-            updatedHtmlHashes[r.courseId!] = r.htmlHash!;
-            hashesChanged = true;
-          }
+        if (authExpiredHit) {
+          return const SpadaSyncOutcome(authExpired: true);
         }
-        final doneCount = i + chunk.length;
-        _emitProgress(
-          site.id,
-          SpadaSyncProgress(
-            stage: SpadaSyncStage.scanningCourses,
-            message: labels.scanningMessage,
-            detail:
-                '$doneCount dari ${coursesToSync.length} matkul · ${chunk.last.fullname}',
-            completedCourses: doneCount,
-            totalCourses: coursesToSync.length,
-          ),
-        );
       }
 
       if (isFullScanDue || hashesChanged) {
@@ -1957,8 +1988,9 @@ class SpadaSyncService {
   Future<({bool authExpired, String? html, int? httpStatus})> _getHtml(
     SiteProfile site,
     String url,
-    int nowMs,
-  ) async {
+    int nowMs, {
+    bool respectSiteCancel = true,
+  }) async {
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasAuthority) {
       return (authExpired: false, html: null, httpStatus: null);
@@ -1973,7 +2005,7 @@ class SpadaSyncService {
           );
     final response = await _dio.getUri<String>(
       uri,
-      cancelToken: _cancelTokensBySite[site.id],
+      cancelToken: respectSiteCancel ? _cancelTokensBySite[site.id] : null,
       options: Options(
         followRedirects: false,
         responseType: ResponseType.plain,
@@ -2220,6 +2252,7 @@ class SpadaSyncService {
         stage: SpadaSyncStage.fetchingTimeline,
         message: labels.fetchingTimelineMessage,
         detail: labels.timelineFoundDetail(discoveredCount),
+        dataChanged: true,
       ),
     );
     final eventsRes = await ws.callRest(
@@ -2395,21 +2428,22 @@ class SpadaSyncService {
           totalCourses: coursesToSync.length,
         ),
       );
-    }
 
-    for (var i = 0; i < coursesToSync.length; i += 3) {
-      if (_isCancelled(site.id)) {
-        return SpadaSyncOutcome(
-          cancelled: true,
-          httpRequests: stats.requests,
-          rxBytes: stats.rxBytes,
-          txBytes: stats.txBytes,
-        );
-      }
-      final chunk = coursesToSync.skip(i).take(3).toList(growable: false);
-      final results = await Future.wait(
-        chunk.map(
-          (course) => _syncSingleCourseViaWs(
+      var nextIdx = 0;
+      var doneCount = 0;
+      var cancelledHit = false;
+      var networkInterrupted = false;
+      final workerCount = coursesToSync.length < 3 ? coursesToSync.length : 3;
+
+      Future<void> runWsWorker() async {
+        while (true) {
+          if (cancelledHit || networkInterrupted || _isCancelled(site.id)) {
+            if (_isCancelled(site.id)) cancelledHit = true;
+            return;
+          }
+          if (nextIdx >= coursesToSync.length) return;
+          final course = coursesToSync[nextIdx++];
+          final r = await _syncSingleCourseViaWs(
             site: site,
             course: course,
             userid: userid,
@@ -2421,30 +2455,49 @@ class SpadaSyncService {
             stats: stats,
             prevWsHash: prevWsHashes[course.id],
             forceRecheckTasks: forceFullScan,
-          ),
-        ),
-      );
-      var networkInterrupted = false;
-      for (final r in results) {
-        if (r.cancelled || _isCancelled(site.id)) {
-          return SpadaSyncOutcome(
-            cancelled: true,
-            httpRequests: stats.requests,
-            rxBytes: stats.rxBytes,
-            txBytes: stats.txBytes,
+          );
+          if (r.cancelled || _isCancelled(site.id)) {
+            cancelledHit = true;
+            return;
+          }
+          if (r.networkError) {
+            networkInterrupted = true;
+            return;
+          }
+          newMaterialsTotal += r.newMaterials;
+          newTasksTotal += r.newTasks;
+          if (r.courseId != null &&
+              r.wsHash != null &&
+              r.wsHash != updatedWsHashes[r.courseId]) {
+            updatedWsHashes[r.courseId!] = r.wsHash!;
+            hashesChanged = true;
+          }
+          doneCount++;
+          _emitProgress(
+            site.id,
+            SpadaSyncProgress(
+              stage: SpadaSyncStage.scanningCourses,
+              message: labels.scanningMessage,
+              detail:
+                  '$doneCount dari ${coursesToSync.length} matkul · ${course.fullname}',
+              completedCourses: doneCount,
+              totalCourses: coursesToSync.length,
+              dataChanged: true,
+            ),
           );
         }
-        if (r.networkError) {
-          networkInterrupted = true;
-        }
-        newMaterialsTotal += r.newMaterials;
-        newTasksTotal += r.newTasks;
-        if (r.courseId != null &&
-            r.wsHash != null &&
-            r.wsHash != updatedWsHashes[r.courseId]) {
-          updatedWsHashes[r.courseId!] = r.wsHash!;
-          hashesChanged = true;
-        }
+      }
+
+      await Future.wait<void>(
+        List<Future<void>>.generate(workerCount, (_) => runWsWorker()),
+      );
+      if (cancelledHit || _isCancelled(site.id)) {
+        return SpadaSyncOutcome(
+          cancelled: true,
+          httpRequests: stats.requests,
+          rxBytes: stats.rxBytes,
+          txBytes: stats.txBytes,
+        );
       }
       if (networkInterrupted) {
         return SpadaSyncOutcome(
@@ -2454,18 +2507,6 @@ class SpadaSyncService {
           errorMessage: _networkInterruptedMsg,
         );
       }
-      final doneCount = i + chunk.length;
-      _emitProgress(
-        site.id,
-        SpadaSyncProgress(
-          stage: SpadaSyncStage.scanningCourses,
-          message: labels.scanningMessage,
-          detail:
-              '$doneCount dari ${coursesToSync.length} matkul · ${chunk.last.fullname}',
-          completedCourses: doneCount,
-          totalCourses: coursesToSync.length,
-        ),
-      );
     }
 
     if (isFullScanDue || hashesChanged) {
@@ -3173,6 +3214,186 @@ class SpadaSyncService {
 
     if (toSave.isNotEmpty) {
       await _academic.upsertCourseItems(course, toSave, nowMs);
+    }
+  }
+
+  static final Map<String, Uint8List> _authImageCache = <String, Uint8List>{};
+  static const int _maxAuthImageCacheEntries = 80;
+
+  /// Mengambil laporan nilai satu mata kuliah langsung dari halaman
+  /// `/grade/report/user/index.php?id=<remoteCourseId>` (read-only).
+  Future<CourseGradeFetchResult> fetchCourseGrades(
+    SiteProfile site, {
+    required int remoteCourseId,
+    required String courseName,
+  }) async {
+    final baseUri = Uri.tryParse(site.baseUrl);
+    if (baseUri == null || !baseUri.hasAuthority) {
+      return const CourseGradeFetchResult(
+        ok: false,
+        errorMessage: 'URL situs SPADA tidak valid.',
+      );
+    }
+    final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
+    final nowMs = _clock();
+    final url = '$baseOrigin/grade/report/user/index.php?id=$remoteCourseId';
+    try {
+      final res = await _getHtml(site, url, nowMs, respectSiteCancel: false);
+      if (res.authExpired) {
+        return const CourseGradeFetchResult(
+          ok: false,
+          authExpired: true,
+          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+        );
+      }
+      if (res.html == null) {
+        final code = res.httpStatus;
+        return CourseGradeFetchResult(
+          ok: false,
+          errorMessage: code == 403
+              ? 'Dosen belum membuka akses halaman nilai untuk mata kuliah ini.'
+              : 'Gagal memuat nilai mata kuliah${code != null ? ' (HTTP $code)' : ''}.',
+        );
+      }
+      final report = SpadaParser.parseGradesHtml(
+        remoteCourseId,
+        courseName,
+        res.html!,
+        nowMs: nowMs,
+        baseOrigin: baseOrigin,
+      );
+      return CourseGradeFetchResult(ok: true, report: report);
+    } on DioException catch (e) {
+      final isTimeout = e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.connectionError;
+      return CourseGradeFetchResult(
+        ok: false,
+        errorMessage: isTimeout
+            ? 'Koneksi ke SPADA terputus saat memuat nilai. Coba lagi.'
+            : LogSanitizer.sanitizeError(e),
+      );
+    } catch (e) {
+      return CourseGradeFetchResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    }
+  }
+
+  /// Mengambil daftar partisipan satu mata kuliah langsung dari halaman
+  /// `/user/index.php?id=<remoteCourseId>&perpage=5000` (read-only).
+  Future<CourseParticipantsFetchResult> fetchCourseParticipants(
+    SiteProfile site, {
+    required int remoteCourseId,
+    required String courseName,
+  }) async {
+    final baseUri = Uri.tryParse(site.baseUrl);
+    if (baseUri == null || !baseUri.hasAuthority) {
+      return const CourseParticipantsFetchResult(
+        ok: false,
+        errorMessage: 'URL situs SPADA tidak valid.',
+      );
+    }
+    final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
+    final nowMs = _clock();
+    final url = '$baseOrigin/user/index.php?id=$remoteCourseId&perpage=5000';
+    try {
+      final res = await _getHtml(site, url, nowMs, respectSiteCancel: false);
+      if (res.authExpired) {
+        return const CourseParticipantsFetchResult(
+          ok: false,
+          authExpired: true,
+          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+        );
+      }
+      if (res.html == null) {
+        final code = res.httpStatus;
+        return CourseParticipantsFetchResult(
+          ok: false,
+          errorMessage: code == 403
+              ? 'Daftar partisipan tidak tersedia untuk mata kuliah ini.'
+              : 'Gagal memuat daftar partisipan${code != null ? ' (HTTP $code)' : ''}.',
+        );
+      }
+      final report = SpadaParser.parseParticipantsHtml(
+        remoteCourseId,
+        courseName,
+        res.html!,
+        nowMs: nowMs,
+        baseOrigin: baseOrigin,
+      );
+      return CourseParticipantsFetchResult(ok: true, report: report);
+    } on DioException catch (e) {
+      final isTimeout = e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.connectionError;
+      return CourseParticipantsFetchResult(
+        ok: false,
+        errorMessage: isTimeout
+            ? 'Koneksi ke SPADA terputus saat memuat partisipan. Coba lagi.'
+            : LogSanitizer.sanitizeError(e),
+      );
+    } catch (e) {
+      return CourseParticipantsFetchResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    }
+  }
+
+  /// Mengunduh gambar terautentikasi dari SPADA (`pluginfile.php` foto profil
+  /// partisipan atau lampiran gambar feedback nilai) menggunakan [Dio]
+  /// ber-TLS ketat (`TlsTrustHelper`) + cookie sesi + cache memori terbatas.
+  Future<Uint8List?> fetchAuthenticatedImageBytes(
+    SiteProfile site,
+    String imageUrl,
+  ) async {
+    final trimmed = imageUrl.trim();
+    if (trimmed.isEmpty) return null;
+    final cacheKey = '${site.id}|$trimmed';
+    final cached = _authImageCache[cacheKey];
+    if (cached != null) return cached;
+
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasAuthority) return null;
+    final nowMs = _clock();
+    try {
+      final cookieSet = await _sites.readCookies(site.id);
+      final cookieHeader = cookieSet == null
+          ? ''
+          : SyncedCookie.buildCookieHeader(
+              cookieSet.cookies,
+              uri: uri,
+              nowMs: nowMs,
+            );
+      final resp = await _dio.getUri<List<int>>(
+        uri,
+        options: Options(
+          followRedirects: true,
+          maxRedirects: 3,
+          responseType: ResponseType.bytes,
+          validateStatus: (s) => s != null && s < 500,
+          headers: <String, Object>{
+            'User-Agent': UserAgentHelper.ensureValid(site.userAgent),
+            'Accept': 'image/webp,image/png,image/jpeg,image/*,*/*;q=0.8',
+            if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader,
+          },
+        ),
+      );
+      if ((resp.statusCode ?? 0) != 200 || resp.data == null) return null;
+      final contentType =
+          resp.headers.value('content-type')?.toLowerCase() ?? '';
+      if (contentType.contains('text/html')) return null;
+      final bytes = Uint8List.fromList(resp.data!);
+      if (!SpadaAvatarHelper.looksLikeImageBytes(bytes)) return null;
+      if (_authImageCache.length >= _maxAuthImageCacheEntries) {
+        _authImageCache.remove(_authImageCache.keys.first);
+      }
+      _authImageCache[cacheKey] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
     }
   }
 

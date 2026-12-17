@@ -4,9 +4,12 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
 import '../../data/models/attendance_session.dart';
+import '../../data/models/course_grade_item.dart';
 import '../../data/models/course_item.dart';
+import '../../data/models/course_participant.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
+import 'spada_avatar_helper.dart';
 import 'spada_course_image_helper.dart';
 
 /// Hasil parsing daftar mata kuliah dari AJAX Moodle.
@@ -1403,6 +1406,468 @@ class SpadaParser {
           .replaceAll('&#39;', "'")
           .replaceAll('&nbsp;', ' '),
     );
+  }
+
+  /// Mengurai tabel laporan nilai SPADA (`/grade/report/user/index.php?id=...`).
+  ///
+  /// Menangkap seluruh kolom resmi Moodle 3.11 (`Grade item`, `Calculated weight`,
+  /// `Grade`, `Range`, `Percentage`, `Feedback` termasuk gambar umpan balik,
+  /// `Contribution to course total`, serta kolom opsional seperti `Letter grade`,
+  /// `Rank`, dan `Average`), baik untuk item bertautan (`a.gradeitemheader`)
+  /// maupun item manual/non-tautan (`span.gradeitemheader`).
+  static CourseGradeReport parseGradesHtml(
+    int courseId,
+    String courseName,
+    String html, {
+    required int nowMs,
+    String baseOrigin = 'https://spada.upnyk.ac.id',
+  }) {
+    final doc = html_parser.parse(html);
+    final baseUri = Uri.tryParse(baseOrigin);
+    final table = doc.querySelector('table.user-grade') ??
+        doc.querySelector('table.generaltable.user-grade') ??
+        doc.querySelectorAll('table').cast<Element?>().firstWhere(
+              (t) =>
+                  t != null &&
+                  (t.querySelector('td.column-grade') != null ||
+                      t.querySelector('th.column-itemname') != null),
+              orElse: () => null,
+            );
+
+    if (table == null) {
+      return CourseGradeReport(
+        courseId: courseId,
+        courseName: courseName,
+        rows: const <CourseGradeRow>[],
+        fetchedAt: nowMs,
+      );
+    }
+
+    final availableColumns = <String>[];
+    for (final th in table.querySelectorAll('thead th')) {
+      final cls = th.classes;
+      for (final name in cls) {
+        if (name.startsWith('column-') && !availableColumns.contains(name)) {
+          availableColumns.add(name);
+        }
+      }
+    }
+
+    final rows = <CourseGradeRow>[];
+    CourseGradeRow? courseTotal;
+    var rowSeq = 0;
+
+    for (final tr in table.querySelectorAll('tbody tr')) {
+      if (tr.classes.contains('spacer')) continue;
+      final headerCell = tr.querySelector('th');
+      if (headerCell == null) continue;
+
+      final thClasses = headerCell.classes;
+      final levelMatch = RegExp(r'\blevel(\d+)\b').firstMatch(
+        headerCell.attributes['class'] ?? '',
+      );
+      final level = int.tryParse(levelMatch?.group(1) ?? '') ?? 1;
+
+      final isTotalRow = thClasses.contains('baggt') ||
+          thClasses.contains('baggb') ||
+          tr.classes.contains('baggt') ||
+          tr.classes.contains('baggb');
+      final gradeCell = _findGradeCell(tr, 'grade', 'grade');
+      final colspan = int.tryParse(headerCell.attributes['colspan'] ?? '') ?? 1;
+
+      final CourseGradeRowKind kind;
+      if (isTotalRow) {
+        kind = level <= 1
+            ? CourseGradeRowKind.courseTotal
+            : CourseGradeRowKind.categoryTotal;
+      } else if (headerCell.id.startsWith('cat_') ||
+          (gradeCell == null &&
+              (thClasses.contains('category') || colspan > 1))) {
+        kind = CourseGradeRowKind.category;
+      } else {
+        kind = CourseGradeRowKind.item;
+      }
+
+      final linkEl = headerCell.querySelector('a.gradeitemheader') ??
+          headerCell.querySelector('a');
+      final spanEl = headerCell.querySelector('span.gradeitemheader');
+      final titleSource = linkEl ?? spanEl ?? headerCell;
+      final title = _cleanElementTextWithoutHidden(titleSource);
+      final itemUrl = _resolveUrl(baseUri, linkEl?.attributes['href']);
+      final moduleType = _extractGradeModuleType(headerCell);
+
+      final weightCell = _findGradeCell(tr, 'weight', 'weight');
+      final rawWeight = _cleanGradeCellText(weightCell);
+      final weightIsEmpty = rawWeight != null &&
+          RegExp(r'\(\s*(?:empty|kosong)\s*\)', caseSensitive: false)
+              .hasMatch(rawWeight);
+      final calculatedWeight = rawWeight == null
+          ? null
+          : _normalizeWhitespace(
+              rawWeight.replaceAll(
+                RegExp(r'\(\s*(?:empty|kosong)\s*\)', caseSensitive: false),
+                '',
+              ),
+            );
+
+      final grade = _cleanGradeCellText(gradeCell);
+      final rawRange = _cleanGradeCellText(_findGradeCell(tr, 'range', 'range'));
+      final range = rawRange == null
+          ? null
+          : _normalizeWhitespace(
+              rawRange
+                  .replaceAll('\u2013', ' - ')
+                  .replaceAll('\u2014', ' - '),
+            );
+      final percentage =
+          _cleanGradeCellText(_findGradeCell(tr, 'percentage', 'percentage'));
+      final contribution = _cleanGradeCellText(
+        _findGradeCell(
+          tr,
+          'contributiontocoursetotal',
+          'contributiontocoursetotal',
+        ),
+      );
+      final letterGrade =
+          _cleanGradeCellText(_findGradeCell(tr, 'lettergrade', 'lettergrade'));
+      final rank = _cleanGradeCellText(_findGradeCell(tr, 'rank', 'rank'));
+      final average =
+          _cleanGradeCellText(_findGradeCell(tr, 'average', 'average'));
+
+      final feedbackCell = _findGradeCell(tr, 'feedback', 'feedback');
+      final feedbackExtracted = _extractFeedbackCell(feedbackCell, baseUri);
+
+      if (title.isEmpty &&
+          grade == null &&
+          (calculatedWeight == null || calculatedWeight.isEmpty) &&
+          feedbackExtracted.text == null &&
+          feedbackExtracted.imageUrls.isEmpty) {
+        continue;
+      }
+
+      final rowId = headerCell.id.trim().isNotEmpty
+          ? headerCell.id.trim()
+          : 'grade_row_${rowSeq++}';
+      final row = CourseGradeRow(
+        id: rowId,
+        title: title.isEmpty ? 'Item Nilai' : title,
+        kind: kind,
+        level: level,
+        moduleType: moduleType,
+        itemUrl: itemUrl,
+        calculatedWeight:
+            (calculatedWeight != null && calculatedWeight.isNotEmpty)
+                ? calculatedWeight
+                : null,
+        weightIsEmpty: weightIsEmpty,
+        grade: grade,
+        range: range,
+        percentage: percentage,
+        feedback: feedbackExtracted.text,
+        feedbackImageUrls: feedbackExtracted.imageUrls,
+        contributionToCourseTotal: contribution,
+        letterGrade: letterGrade,
+        rank: rank,
+        average: average,
+      );
+      rows.add(row);
+      if (kind == CourseGradeRowKind.courseTotal) {
+        courseTotal = row;
+      }
+    }
+
+    return CourseGradeReport(
+      courseId: courseId,
+      courseName: courseName,
+      rows: rows,
+      fetchedAt: nowMs,
+      courseTotal: courseTotal,
+      availableColumns: availableColumns,
+    );
+  }
+
+  /// Mengurai tabel daftar partisipan SPADA (`/user/index.php?id=...&perpage=5000`).
+  ///
+  /// Membedakan foto profil kustom (`pluginfile.php/.../user/icon/...`) dari
+  /// avatar bawaan (`defaultuserpic` / `theme/image.php/.../u/f*`) serta
+  /// membersihkan duplikasi nama bawaan akun SPADA melalui
+  /// [deduplicateSpadaDisplayName] tanpa mengubah nama yang sudah normal.
+  static CourseParticipantsReport parseParticipantsHtml(
+    int courseId,
+    String courseName,
+    String html, {
+    required int nowMs,
+    String baseOrigin = 'https://spada.upnyk.ac.id',
+  }) {
+    final doc = html_parser.parse(html);
+    final baseUri = Uri.tryParse(baseOrigin);
+
+    var totalFound = 0;
+    final countEl = doc.querySelector('[data-region="participant-count"]');
+    if (countEl != null) {
+      final m = RegExp(r'(\d+)').firstMatch(countEl.text);
+      if (m != null) {
+        totalFound = int.tryParse(m.group(1) ?? '') ?? 0;
+      }
+    }
+
+    final table = doc.querySelector('table#participants') ??
+        doc.querySelector('table.userlist');
+    if (table == null) {
+      return CourseParticipantsReport(
+        courseId: courseId,
+        courseName: courseName,
+        participants: const <CourseParticipant>[],
+        totalFound: totalFound,
+        fetchedAt: nowMs,
+      );
+    }
+
+    // Petakan indeks kolom dari header agar kebal terhadap kolom checkbox dosen.
+    final headerCells = table.querySelectorAll('thead tr th');
+    int? rolesIdx;
+    int? groupsIdx;
+    int? lastAccessIdx;
+    for (var i = 0; i < headerCells.length; i++) {
+      final txt = _normalizeWhitespace(headerCells[i].text).toLowerCase();
+      if (txt.contains('role') || txt.contains('peran')) {
+        rolesIdx = i;
+      } else if (txt.contains('group') || txt.contains('grup')) {
+        groupsIdx = i;
+      } else if (txt.contains('last access') ||
+          txt.contains('akses terakhir')) {
+        lastAccessIdx = i;
+      }
+    }
+
+    final participants = <CourseParticipant>[];
+    for (final tr in table.querySelectorAll('tbody tr')) {
+      if (tr.classes.contains('emptyrow')) continue;
+      final cells = tr.children
+          .where((el) => el.localName == 'td' || el.localName == 'th')
+          .toList(growable: false);
+      if (cells.isEmpty) continue;
+
+      Element? userLink;
+      var nameColIdx = -1;
+      for (var i = 0; i < cells.length; i++) {
+        final link = cells[i].querySelector('a[href*="/user/view.php"]');
+        if (link != null) {
+          userLink = link;
+          nameColIdx = i;
+          break;
+        }
+      }
+      if (userLink == null || nameColIdx < 0) continue;
+
+      final nameCell = cells[nameColIdx];
+      final rawName = _cleanParticipantName(userLink);
+      if (rawName.isEmpty) continue;
+      final displayName = deduplicateSpadaDisplayName(rawName);
+
+      final profileUrl = _resolveUrl(baseUri, userLink.attributes['href']);
+      final userId = profileUrl == null
+          ? null
+          : int.tryParse(Uri.tryParse(profileUrl)?.queryParameters['id'] ?? '');
+
+      final avatarImg = nameCell.querySelector('img.userpicture') ??
+          nameCell.querySelector('img');
+      final avatarUrl = avatarImg == null
+          ? null
+          : SpadaAvatarHelper.normalizeHighResAvatarUrl(
+              avatarImg.attributes['src'],
+              fallbackClassAttr: avatarImg.attributes['class'],
+              baseUrl: baseOrigin,
+            );
+
+      final resolvedRolesIdx = rolesIdx ?? (nameColIdx + 1);
+      final resolvedGroupsIdx = groupsIdx ?? (nameColIdx + 2);
+      final resolvedLastAccessIdx = lastAccessIdx ?? (nameColIdx + 3);
+
+      final rolesRaw = resolvedRolesIdx < cells.length
+          ? _cleanCellWithoutControls(cells[resolvedRolesIdx])
+          : '';
+      final roles = rolesRaw.isEmpty
+          ? const <String>[]
+          : rolesRaw
+              .split(',')
+              .map((s) => _normalizeWhitespace(s))
+              .where((s) => s.isNotEmpty)
+              .toList(growable: false);
+
+      final groupsRaw = resolvedGroupsIdx < cells.length
+          ? _cleanCellWithoutControls(cells[resolvedGroupsIdx])
+          : '';
+      final groupsLower = groupsRaw.toLowerCase();
+      final groups = (groupsRaw.isEmpty ||
+              groupsLower == 'no groups' ||
+              groupsLower == 'tidak ada grup' ||
+              groupsLower == 'none' ||
+              groupsLower == '-')
+          ? const <String>[]
+          : groupsRaw
+              .split(',')
+              .map((s) => _normalizeWhitespace(s))
+              .where((s) => s.isNotEmpty)
+              .toList(growable: false);
+
+      final lastAccess = resolvedLastAccessIdx < cells.length
+          ? _cleanCellWithoutControls(cells[resolvedLastAccessIdx])
+          : '';
+
+      participants.add(
+        CourseParticipant(
+          userId: userId,
+          rawName: rawName,
+          displayName: displayName,
+          profileUrl: profileUrl,
+          avatarUrl: avatarUrl,
+          roles: roles,
+          groups: groups,
+          lastAccess: lastAccess,
+        ),
+      );
+    }
+
+    return CourseParticipantsReport(
+      courseId: courseId,
+      courseName: courseName,
+      participants: participants,
+      totalFound: totalFound > 0 ? totalFound : participants.length,
+      fetchedAt: nowMs,
+    );
+  }
+
+  static Element? _findGradeCell(
+    Element tr,
+    String columnClass,
+    String headerToken,
+  ) {
+    final direct = tr.querySelector('td.column-$columnClass');
+    if (direct != null) return direct;
+    for (final td in tr.querySelectorAll('td')) {
+      final headers = (td.attributes['headers'] ?? '').toLowerCase();
+      if (headers.split(RegExp(r'\s+')).any((h) => h == headerToken)) {
+        return td;
+      }
+    }
+    return null;
+  }
+
+  static String? _cleanGradeCellText(Element? cell) {
+    if (cell == null) return null;
+    final text = _normalizeWhitespace(
+      cell.text.replaceAll('\u00A0', ' '),
+    );
+    if (text.isEmpty) return null;
+    return text;
+  }
+
+  static String _cleanElementTextWithoutHidden(Element source) {
+    final clone = source.clone(true);
+    for (final hidden
+        in clone.querySelectorAll('.accesshide, .sr-only, .visually-hidden')) {
+      hidden.remove();
+    }
+    return _normalizeWhitespace(clone.text.replaceAll('\u00A0', ' '));
+  }
+
+  static String _cleanParticipantName(Element link) {
+    final clone = link.clone(true);
+    for (final hidden in clone.querySelectorAll(
+      '.accesshide, .sr-only, .visually-hidden, .userinitials',
+    )) {
+      hidden.remove();
+    }
+    return _normalizeWhitespace(clone.text.replaceAll('\u00A0', ' '));
+  }
+
+  static String _cleanCellWithoutControls(Element cell) {
+    final clone = cell.clone(true);
+    for (final noise in clone.querySelectorAll(
+      '.accesshide, .sr-only, .visually-hidden, .quickediticon, a[data-action]',
+    )) {
+      noise.remove();
+    }
+    return _normalizeWhitespace(clone.text.replaceAll('\u00A0', ' '));
+  }
+
+  static String? _extractGradeModuleType(Element headerCell) {
+    final icon = headerCell.querySelector('img.itemicon') ??
+        headerCell.querySelector('img');
+    if (icon == null) return null;
+    final alt = (icon.attributes['alt'] ?? icon.attributes['title'] ?? '')
+        .trim()
+        .toLowerCase();
+    final src = (icon.attributes['src'] ?? '').toLowerCase();
+    final combined = '$alt $src';
+    if (combined.contains('assign')) return 'assign';
+    if (combined.contains('quiz') || combined.contains('kuis')) return 'quiz';
+    if (combined.contains('attendance') || combined.contains('presensi')) {
+      return 'attendance';
+    }
+    if (combined.contains('forum')) return 'forum';
+    if (combined.contains('workshop')) return 'workshop';
+    if (combined.contains('lesson')) return 'lesson';
+    if (combined.contains('manual')) return 'manual';
+    return alt.isNotEmpty ? alt : null;
+  }
+
+  static ({String? text, List<String> imageUrls}) _extractFeedbackCell(
+    Element? cell,
+    Uri? baseUri,
+  ) {
+    if (cell == null) {
+      return (text: null, imageUrls: const <String>[]);
+    }
+    final imageUrls = <String>[];
+    for (final img in cell.querySelectorAll('img')) {
+      final resolved = _resolveUrl(baseUri, img.attributes['src']);
+      if (resolved == null) continue;
+      final lower = resolved.toLowerCase();
+      if (lower.contains('spacer.gif') || lower.startsWith('data:')) continue;
+      if (!imageUrls.contains(resolved)) {
+        imageUrls.add(resolved);
+      }
+    }
+
+    final rawHtml = cell.innerHtml;
+    if (rawHtml.trim().isEmpty) {
+      return (text: null, imageUrls: imageUrls);
+    }
+    final withNewlines = rawHtml
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll(
+          RegExp(r'</(?:p|div|li|tr|h[1-6])>', caseSensitive: false),
+          '\n',
+        )
+        .replaceAll(RegExp(r'<li\b[^>]*>', caseSensitive: false), '- ');
+    final stripped = html_parser.parseFragment(withNewlines).text ?? '';
+    final lines = stripped
+        .replaceAll('\u00A0', ' ')
+        .split('\n')
+        .map((l) => l.replaceAll(RegExp(r'[ \t]+'), ' ').trim())
+        .toList(growable: false);
+
+    final buf = StringBuffer();
+    var lastBlank = true;
+    for (final line in lines) {
+      if (line.isEmpty) {
+        if (!lastBlank) {
+          buf.writeln();
+          lastBlank = true;
+        }
+      } else {
+        if (buf.isNotEmpty && !lastBlank) {
+          buf.writeln();
+        }
+        buf.write(line);
+        lastBlank = false;
+      }
+    }
+    final cleaned = buf.toString().trim();
+    final text = (cleaned.isEmpty || cleaned == '-') ? null : cleaned;
+    return (text: text, imageUrls: imageUrls);
   }
 
   static String _normalizeWhitespace(String raw) =>

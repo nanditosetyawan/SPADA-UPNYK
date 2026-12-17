@@ -22,6 +22,7 @@ class CourseGradeRow {
     this.range,
     this.percentage,
     this.feedback,
+    this.feedbackImageUrls = const <String>[],
     this.contributionToCourseTotal,
     this.letterGrade,
     this.rank,
@@ -40,6 +41,7 @@ class CourseGradeRow {
   final String? range;
   final String? percentage;
   final String? feedback;
+  final List<String> feedbackImageUrls;
   final String? contributionToCourseTotal;
   final String? letterGrade;
   final String? rank;
@@ -52,7 +54,8 @@ class CourseGradeRow {
 
   bool get hasFeedback {
     final f = feedback?.trim();
-    return f != null && f.isNotEmpty && f != '-';
+    return (f != null && f.isNotEmpty && f != '-') ||
+        feedbackImageUrls.isNotEmpty;
   }
 
   /// Nilai persentase numerik (`0.0..1.0`) untuk progress bar visual, atau `null`.
@@ -94,4 +97,19 @@ class CourseGradeReport {
   int get gradedItemCount => gradeItems.where((r) => r.hasScore).length;
 
   int get feedbackCount => rows.where((r) => r.hasFeedback).length;
+}
+
+/// Hasil pemuatan laporan nilai mata kuliah dari SPADA secara on-demand.
+class CourseGradeFetchResult {
+  const CourseGradeFetchResult({
+    required this.ok,
+    this.authExpired = false,
+    this.report,
+    this.errorMessage,
+  });
+
+  final bool ok;
+  final bool authExpired;
+  final CourseGradeReport? report;
+  final String? errorMessage;
 }
