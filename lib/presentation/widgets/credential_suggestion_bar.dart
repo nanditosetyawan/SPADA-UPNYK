@@ -153,7 +153,7 @@ class CredentialSuggestionBar extends StatelessWidget {
                             child: Text(
                               hasOtherAccounts
                                   ? 'Belum ada login tersimpan untuk akun ini.'
-                                  : 'Masuk sekali; aplikasi akan menawarkan simpan kata sandi.',
+                                  : 'Masuk sekali, tanpa login ulang',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.caption,

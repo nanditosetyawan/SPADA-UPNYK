@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -47,90 +46,19 @@ class LocalNotificationService implements NotificationDispatcher {
     AppIconChannel? appIconChannel,
     int Function()? clock,
   })  : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
-        _appIconChannel = appIconChannel ?? const AppIconChannel(),
         _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final FlutterLocalNotificationsPlugin _plugin;
-  final AppIconChannel _appIconChannel;
   final int Function() _clock;
   bool _initialized = false;
   bool _tzInitialized = false;
   final Set<String> _ensuredAcademicChannels = <String>{};
   bool? _canExactAlarms;
-  String? _activeAppIconId;
-  AndroidBitmap<Object>? _cachedLargeIcon;
-  FilePathAndroidBitmap? _cachedFileLargeIcon;
-  bool _largeIconLoaded = false;
-  Future<void>? _largeIconInFlight;
-  int _largeIconEpoch = 0;
 
-  /// Menyegarkan cache `largeIcon` notifikasi agar selalu menampilkan logo
-  /// aplikasi sesuai ikon aktif pilihan pengguna (Default, Gelap, Lebaran,
-  /// Natal, Imlek, dst.).
-  Future<void> refreshAppIcon({String? iconId}) async {
-    if (iconId != null && AppIconCatalog.isValidId(iconId)) {
-      _activeAppIconId = iconId;
-    }
-    _largeIconEpoch++;
-    _cachedLargeIcon = null;
-    _cachedFileLargeIcon = null;
-    _largeIconLoaded = false;
-    _largeIconInFlight = null;
-    await _ensureLargeIconLoaded();
-  }
-
-  Future<void> _ensureLargeIconLoaded() {
-    if (_largeIconLoaded) return Future<void>.value();
-    final existing = _largeIconInFlight;
-    if (existing != null) return existing;
-    final epoch = _largeIconEpoch;
-    final future = () async {
-      FilePathAndroidBitmap? fileBmp;
-      AndroidBitmap<Object>? anyBmp;
-      try {
-        final path = await _appIconChannel.getNotificationIconPath(
-          iconId: _activeAppIconId,
-        );
-        if (path != null && path.isNotEmpty) {
-          final file = File(path);
-          if (file.existsSync() && file.lengthSync() > 100) {
-            fileBmp = FilePathAndroidBitmap(path);
-            anyBmp = fileBmp;
-          }
-        }
-      } catch (_) {}
-
-      if (anyBmp == null) {
-        try {
-          final opt = AppIconCatalog.byId(_activeAppIconId);
-          final data = await rootBundle.load(opt.assetPath);
-          final bytes = data.buffer.asUint8List();
-          if (bytes.length > 100) {
-            anyBmp = ByteArrayAndroidBitmap(bytes);
-          }
-        } catch (_) {}
-      }
-
-      if (epoch == _largeIconEpoch) {
-        _cachedFileLargeIcon = fileBmp;
-        _cachedLargeIcon = anyBmp;
-        _largeIconLoaded = true;
-      }
-    }();
-    _largeIconInFlight = future;
-    return future.whenComplete(() {
-      if (identical(_largeIconInFlight, future)) {
-        _largeIconInFlight = null;
-      }
-    });
-  }
-
-  Future<AndroidBitmap<Object>?> _resolveLargeIcon({
-    bool filePathOnly = false,
-  }) async {
-    await _ensureLargeIconLoaded();
-    return filePathOnly ? _cachedFileLargeIcon : _cachedLargeIcon;
-  }
+  /// Hook kompatibilitas saat ikon aplikasi berubah. Ikon utama di posisi kiri
+  /// panel notifikasi Android mengikuti ikon launcher aplikasi (`@mipmap/ic_launcher*`)
+  /// tanpa menambah `largeIcon` ganda di sisi kanan notifikasi.
+  Future<void> refreshAppIcon({String? iconId}) async {}
 
   AndroidFlutterLocalNotificationsPlugin? get _android =>
       _plugin.resolvePlatformSpecificImplementation<
@@ -154,7 +82,6 @@ class LocalNotificationService implements NotificationDispatcher {
       onDidReceiveBackgroundNotificationResponse: onBackgroundTap,
     );
     await ensureBaseChannels();
-    unawaited(refreshAppIcon());
     _canExactAlarms = null;
     _initialized = true;
   }
@@ -312,13 +239,11 @@ class LocalNotificationService implements NotificationDispatcher {
       await registerChannelForRule(rule);
     }
 
-    final largeIcon = await _resolveLargeIcon();
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
         channelId,
         channelName,
         icon: notificationSmallIcon,
-        largeIcon: largeIcon,
         color: AppColors.accentBlue,
         importance: Importance.max,
         priority: Priority.high,
@@ -357,7 +282,6 @@ class LocalNotificationService implements NotificationDispatcher {
             channelId,
             channelName,
             icon: notificationSmallIcon,
-            largeIcon: largeIcon,
             color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
@@ -377,7 +301,6 @@ class LocalNotificationService implements NotificationDispatcher {
     if (!_initialized) await initialize();
     await registerChannelForRule(rule);
     final vib = rule.vibrationPattern;
-    final largeIcon = await _resolveLargeIcon();
     await _plugin.show(
       id: rule.id.hashCode & 0x7fffffff,
       title: 'Uji suara: ${rule.ruleName}',
@@ -388,7 +311,6 @@ class LocalNotificationService implements NotificationDispatcher {
           rule.channelId,
           rule.ruleName,
           icon: notificationSmallIcon,
-          largeIcon: largeIcon,
           color: AppColors.accentBlue,
           importance: Importance.max,
           priority: Priority.high,
@@ -414,7 +336,6 @@ class LocalNotificationService implements NotificationDispatcher {
     final detail = reason == null || reason.isEmpty
         ? 'Buka situs untuk login manual.'
         : 'Login manual dibutuhkan ($reason).';
-    final largeIcon = await _resolveLargeIcon();
     try {
       await _plugin.show(
         id: ('manual_$siteId').hashCode & 0x7fffffff,
@@ -426,7 +347,6 @@ class LocalNotificationService implements NotificationDispatcher {
             NotificationChannels.alertChannelName,
             channelDescription: NotificationChannels.alertChannelDescription,
             icon: notificationSmallIcon,
-            largeIcon: largeIcon,
             color: AppColors.accentBlue,
             importance: Importance.high,
             priority: Priority.high,
@@ -449,7 +369,6 @@ class LocalNotificationService implements NotificationDispatcher {
             NotificationChannels.alertChannelName,
             channelDescription: NotificationChannels.alertChannelDescription,
             icon: notificationSmallIcon,
-            largeIcon: largeIcon,
             color: AppColors.accentBlue,
             importance: Importance.high,
             priority: Priority.high,
@@ -510,13 +429,11 @@ class LocalNotificationService implements NotificationDispatcher {
       return;
     }
     final pct = progressPercent.clamp(0, 100);
-    final largeIcon = await _resolveLargeIcon();
     final androidDetails = AndroidNotificationDetails(
       NotificationChannels.syncProgressChannelId,
       NotificationChannels.syncProgressChannelName,
       channelDescription: NotificationChannels.syncProgressChannelDescription,
       icon: notificationSmallIcon,
-      largeIcon: largeIcon,
       color: AppColors.accentBlue,
       importance: Importance.defaultImportance,
       priority: Priority.defaultPriority,
@@ -650,7 +567,6 @@ class LocalNotificationService implements NotificationDispatcher {
       kind: kind,
       soundResourceName: sound,
     );
-    final largeIcon = await _resolveLargeIcon();
     try {
       await _plugin.show(
         id: id,
@@ -661,7 +577,6 @@ class LocalNotificationService implements NotificationDispatcher {
             channelId,
             'Notifikasi Akademik',
             icon: notificationSmallIcon,
-            largeIcon: largeIcon,
             color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
@@ -682,7 +597,6 @@ class LocalNotificationService implements NotificationDispatcher {
             channelId,
             'Notifikasi Akademik',
             icon: notificationSmallIcon,
-            largeIcon: largeIcon,
             color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
@@ -729,7 +643,6 @@ class LocalNotificationService implements NotificationDispatcher {
       }
     } catch (_) {}
 
-    final scheduledLargeIcon = await _resolveLargeIcon(filePathOnly: true);
     try {
       await _plugin.zonedSchedule(
         id: id,
@@ -741,7 +654,6 @@ class LocalNotificationService implements NotificationDispatcher {
             channelId,
             'Notifikasi Akademik',
             icon: notificationSmallIcon,
-            largeIcon: scheduledLargeIcon,
             color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
@@ -764,7 +676,6 @@ class LocalNotificationService implements NotificationDispatcher {
             channelId,
             'Notifikasi Akademik',
             icon: notificationSmallIcon,
-            largeIcon: scheduledLargeIcon,
             color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,

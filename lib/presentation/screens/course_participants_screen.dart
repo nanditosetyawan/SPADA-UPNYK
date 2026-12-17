@@ -7,6 +7,7 @@ import '../../core/theme/app_tokens.dart';
 import '../../data/models/course_participant.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
+import '../../engine/moodle/spada_sync_service.dart';
 import '../providers/academic_provider.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/soft_bounce_refresh.dart';
@@ -17,8 +18,15 @@ import 'browser_screen.dart';
 enum _ParticipantRoleFilter { all, teacher, student }
 
 /// Halaman daftar partisipan mata kuliah SPADA (`/user/index.php?id=...`)
-/// dengan foto profil terautentikasi (fallback avatar kosong), nama bersih
-/// bebas duplikasi, peran, grup, dan akses terakhir ke mata kuliah.
+/// bergaya Soft-UI Editorial (anti-slop):
+/// - Bilah pencarian identik dengan Home (`PillSearchBar` / 05 GLOW).
+/// - Segmented filter editorial tenang tanpa bentuk pill generik; angka jumlah
+///   mungil hanya muncul mulus pada segmen yang sedang dipilih.
+/// - Avatar bulat selalu rata tengah vertikal secara dinamis mengikuti tinggi
+///   kartu, dan ketukan pada foto profil membuka pratinjau kotak tanpa frame
+///   dengan tombol silang sederhana.
+/// - Status akses terakhir diberi kode warna keterbaruan (<=24 jam hijau,
+///   beberapa hari merah, sudah lama / belum pernah abu-abu).
 class CourseParticipantsScreen extends ConsumerStatefulWidget {
   const CourseParticipantsScreen({
     super.key,
@@ -37,6 +45,7 @@ class CourseParticipantsScreen extends ConsumerStatefulWidget {
 class _CourseParticipantsScreenState
     extends ConsumerState<CourseParticipantsScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   String _query = '';
   _ParticipantRoleFilter _roleFilter = _ParticipantRoleFilter.all;
   bool _refreshing = false;
@@ -57,15 +66,31 @@ class _CourseParticipantsScreenState
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  String get _cleanCourseSubtitle {
+    return widget.course.fullname
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#039;', "'")
+        .replaceAll('&#39;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll(RegExp(r'\s*\(\s*\d{4,6}\s*\)\s*$'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
 
   Future<void> _refresh() async {
     if (_refreshing) return;
     setState(() => _refreshing = true);
     try {
-      ref.invalidate(courseParticipantsProvider(_providerKey));
-      await ref.read(courseParticipantsProvider(_providerKey).future);
+      SpadaSyncService.clearAuthImageCacheForSite(widget.site.id);
+      ref.invalidate(spadaAuthImageBytesProvider);
+      final _ =
+          await ref.refresh(courseParticipantsProvider(_providerKey).future);
     } catch (_) {
       // Kesalahan ditangani oleh tampilan AsyncValue di build().
     } finally {
@@ -100,7 +125,7 @@ class _CourseParticipantsScreenState
           p.groupLabel.toLowerCase().contains(q);
     }).toList();
 
-    // Dosen diletakkan di bagian atas, lalu mahasiswa sesuai urutan SPADA.
+    // Dosen ditampilkan di urutan atas, disusul mahasiswa sesuai urutan SPADA.
     filtered.sort((a, b) {
       if (a.isTeacher != b.isTeacher) return a.isTeacher ? -1 : 1;
       return 0;
@@ -120,7 +145,7 @@ class _CourseParticipantsScreenState
         children: [
           SoftSubPageHeader(
             title: 'Partisipan',
-            subtitle: widget.course.fullname,
+            subtitle: _cleanCourseSubtitle,
             trailing: SoftCircleIconButton(
               icon: AppIcons.sync,
               tooltip: 'Muat ulang partisipan dari SPADA',
@@ -131,6 +156,7 @@ class _CourseParticipantsScreenState
           ),
           Expanded(
             child: participantsAsync.when(
+              skipLoadingOnReload: true,
               loading: () => const _ParticipantsLoadingSkeleton(),
               error: (err, _) => _ParticipantsStateView(
                 icon: AppIcons.info,
@@ -188,58 +214,41 @@ class _CourseParticipantsScreenState
                   ),
                   children: [
                     if (report.participants.isNotEmpty) ...[
-                      _ParticipantsSearchBar(
-                        controller: _searchCtrl,
-                        query: _query,
-                        onChanged: (v) => setState(() => _query = v),
-                        onClear: () {
-                          _searchCtrl.clear();
-                          setState(() => _query = '');
-                        },
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: PillSearchBar(
+                          key: const ValueKey<String>(
+                            'participants-pill-search-bar',
+                          ),
+                          controller: _searchCtrl,
+                          focusNode: _searchFocusNode,
+                          hintText: 'Cari nama, peran, atau grup...',
+                          onChanged: (v) => setState(() => _query = v),
+                          onClear: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       if (showRoleFilters)
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _RoleFilterChip(
-                              label: 'Semua (${report.participants.length})',
-                              selected:
-                                  _roleFilter == _ParticipantRoleFilter.all,
-                              onTap: () => setState(
-                                () => _roleFilter = _ParticipantRoleFilter.all,
-                              ),
-                            ),
-                            _RoleFilterChip(
-                              label: 'Dosen (${report.teacherCount})',
-                              selected:
-                                  _roleFilter == _ParticipantRoleFilter.teacher,
-                              onTap: () => setState(
-                                () =>
-                                    _roleFilter = _ParticipantRoleFilter.teacher,
-                              ),
-                            ),
-                            _RoleFilterChip(
-                              label: 'Mahasiswa (${report.studentCount})',
-                              selected:
-                                  _roleFilter == _ParticipantRoleFilter.student,
-                              onTap: () => setState(
-                                () =>
-                                    _roleFilter = _ParticipantRoleFilter.student,
-                              ),
-                            ),
-                          ],
+                        _RoleSegmentedBar(
+                          selected: _roleFilter,
+                          allCount: report.participants.length,
+                          teacherCount: report.teacherCount,
+                          studentCount: report.studentCount,
+                          onChanged: (next) =>
+                              setState(() => _roleFilter = next),
                         )
                       else
                         Text(
                           '${report.totalFound} partisipan terdaftar',
                           style: AppTextStyles.sectionMetaTag.copyWith(
-                            fontSize: 12,
+                            fontSize: 11.5,
                             color: AppColors.textSecondary,
                           ),
                         ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                     ],
                     if (report.participants.isEmpty)
                       _ParticipantSurfaceCard(
@@ -316,111 +325,193 @@ class _ParticipantSurfaceCard extends StatelessWidget {
   }
 }
 
-class _ParticipantsSearchBar extends StatelessWidget {
-  const _ParticipantsSearchBar({
-    required this.controller,
-    required this.query,
+/// Bilah segmen editorial tenang pengganti pill chip generik:
+/// - Jalur cekung netral ber-radius `14px` (berbeda dari kapsul search bar).
+/// - Segmen aktif terangkat pada permukaan putih dengan transisi halus.
+/// - Angka jumlah mungil (`10px` DM Mono) hanya muncul halus saat segmen
+///   dipilih menggunakan `AnimatedSize` + `AnimatedOpacity`.
+class _RoleSegmentedBar extends StatelessWidget {
+  const _RoleSegmentedBar({
+    required this.selected,
+    required this.allCount,
+    required this.teacherCount,
+    required this.studentCount,
     required this.onChanged,
-    required this.onClear,
   });
 
-  final TextEditingController controller;
-  final String query;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onClear;
+  final _ParticipantRoleFilter selected;
+  final int allCount;
+  final int teacherCount;
+  final int studentCount;
+  final ValueChanged<_ParticipantRoleFilter> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 46,
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        border: Border.all(color: AppColors.searchBorder, width: 1),
+        color: AppColors.trackEmpty,
+        borderRadius: BorderRadius.circular(14),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        children: [
-          const AppSvgIcon(
-            AppIcons.search,
-            size: 18,
-            color: AppColors.textSecondary,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              style: AppTextStyles.body.copyWith(
-                fontSize: 14,
-                color: AppColors.textPrimary,
-              ),
-              decoration: InputDecoration(
-                hintText: 'Cari nama, peran, atau grup...',
-                hintStyle: AppTextStyles.body.copyWith(
-                  fontSize: 13.5,
-                  color: AppColors.textSecondary,
-                ),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          children: [
+            Expanded(
+              child: _RoleSegmentTab(
+                key: const ValueKey<String>('role_seg_all'),
+                label: 'Semua',
+                count: allCount,
+                selected: selected == _ParticipantRoleFilter.all,
+                reducedMotion: reducedMotion,
+                onTap: () => onChanged(_ParticipantRoleFilter.all),
               ),
             ),
-          ),
-          if (query.isNotEmpty)
-            GestureDetector(
-              onTap: onClear,
-              behavior: HitTestBehavior.opaque,
-              child: const Padding(
-                padding: EdgeInsets.all(6),
-                child: AppSvgIcon(
-                  AppIcons.close,
-                  size: 16,
-                  color: AppColors.textSecondary,
-                ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: _RoleSegmentTab(
+                key: const ValueKey<String>('role_seg_teacher'),
+                label: 'Dosen',
+                count: teacherCount,
+                selected: selected == _ParticipantRoleFilter.teacher,
+                reducedMotion: reducedMotion,
+                onTap: () => onChanged(_ParticipantRoleFilter.teacher),
               ),
             ),
-        ],
+            const SizedBox(width: 4),
+            Expanded(
+              child: _RoleSegmentTab(
+                key: const ValueKey<String>('role_seg_student'),
+                label: 'Mahasiswa',
+                count: studentCount,
+                selected: selected == _ParticipantRoleFilter.student,
+                reducedMotion: reducedMotion,
+                onTap: () => onChanged(_ParticipantRoleFilter.student),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _RoleFilterChip extends StatelessWidget {
-  const _RoleFilterChip({
+class _RoleSegmentTab extends StatelessWidget {
+  const _RoleSegmentTab({
+    super.key,
     required this.label,
+    required this.count,
     required this.selected,
+    required this.reducedMotion,
     required this.onTap,
   });
 
   final String label;
+  final int count;
   final bool selected;
+  final bool reducedMotion;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(AppRadii.pill);
-    return Material(
-      color: selected ? AppColors.accentBlue : AppColors.surfaceCard,
-      shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: BorderSide(
-          color:
-              selected ? AppColors.accentBlue : AppColors.portalBannerBorder,
-          width: 1,
+    final dur =
+        reducedMotion ? Duration.zero : const Duration(milliseconds: 220);
+    final radius = BorderRadius.circular(10);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: selected ? '$label ($count)' : label,
+      child: AnimatedContainer(
+        duration: dur,
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: selected ? AppColors.surfaceCard : Colors.transparent,
+          borderRadius: radius,
+          border: Border.all(
+            color:
+                selected ? AppColors.portalBannerBorder : Colors.transparent,
+            width: 1,
+          ),
+          boxShadow: selected
+              ? <BoxShadow>[
+                  BoxShadow(
+                    color: AppColors.inkDark.withValues(alpha: 0.05),
+                    offset: const Offset(0, 2),
+                    blurRadius: 8,
+                  ),
+                ]
+              : null,
         ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Text(
-            label,
-            style: AppTextStyles.sectionMetaTag.copyWith(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : AppColors.textOnInput,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: radius,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 38),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: AnimatedDefaultTextStyle(
+                        duration: dur,
+                        curve: Curves.easeOutCubic,
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 12.5,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w500,
+                          color: selected
+                              ? AppColors.textPrimary
+                              : AppColors.textSecondary,
+                        ),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(end: selected ? 1.0 : 0.0),
+                      duration: dur,
+                      curve: Curves.easeOutCubic,
+                      builder: (context, factor, child) {
+                        if (factor <= 0.01) return const SizedBox.shrink();
+                        return ClipRect(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: factor.clamp(0.0, 1.0),
+                            child: Opacity(
+                              opacity: factor.clamp(0.0, 1.0),
+                              child: child,
+                            ),
+                          ),
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: Text(
+                          '$count',
+                          key: ValueKey<String>('seg_count_${label}_$count'),
+                          maxLines: 1,
+                          style: AppTextStyles.sectionMetaTag.copyWith(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.accentBlue,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -438,22 +529,30 @@ class _ParticipantCard extends StatelessWidget {
   final SiteProfile site;
   final CourseParticipant participant;
 
+  Color get _recencyColor => switch (participant.activityRecency) {
+        ParticipantActivityRecency.recent => AppColors.deadlineSuccessText,
+        ParticipantActivityRecency.moderate => AppColors.dangerFg,
+        ParticipantActivityRecency.stale => AppColors.textSecondary,
+      };
+
   @override
   Widget build(BuildContext context) {
     final isTeacher = participant.isTeacher;
     final roleBg = isTeacher ? AppColors.infoBg : AppColors.bgCanvas;
     final roleFg = isTeacher ? AppColors.infoFg : AppColors.textOnInput;
+    final recencyColor = _recencyColor;
 
     return _ParticipantSurfaceCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           _ParticipantAvatar(site: site, participant: participant),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Wrap(
                   spacing: 8,
@@ -475,15 +574,12 @@ class _ParticipantCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: roleBg,
                         borderRadius: BorderRadius.circular(8),
-                        border: isTeacher
-                            ? Border.all(
-                                color: AppColors.portalIconRing,
-                                width: 1,
-                              )
-                            : Border.all(
-                                color: AppColors.dividerSoft,
-                                width: 1,
-                              ),
+                        border: Border.all(
+                          color: isTeacher
+                              ? AppColors.portalIconRing
+                              : AppColors.dividerSoft,
+                          width: 1,
+                        ),
                       ),
                       child: Text(
                         participant.roleLabel,
@@ -526,10 +622,10 @@ class _ParticipantCard extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const AppSvgIcon(
+                        AppSvgIcon(
                           AppIcons.clock,
                           size: 13,
-                          color: AppColors.textSecondary,
+                          color: recencyColor,
                         ),
                         const SizedBox(width: 5),
                         Flexible(
@@ -539,7 +635,11 @@ class _ParticipantCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: AppTextStyles.caption.copyWith(
                               fontSize: 12,
-                              color: AppColors.textSecondary,
+                              fontWeight: participant.activityRecency ==
+                                      ParticipantActivityRecency.stale
+                                  ? FontWeight.w500
+                                  : FontWeight.w600,
+                              color: recencyColor,
                               fontFeatures: const <FontFeature>[
                                 FontFeature.tabularFigures(),
                               ],
@@ -568,6 +668,46 @@ class _ParticipantAvatar extends ConsumerWidget {
   final SiteProfile site;
   final CourseParticipant participant;
 
+  Future<void> _openAvatarLightbox(
+    BuildContext context,
+    Uint8List previewBytes,
+  ) async {
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Tutup pratinjau foto profil',
+      barrierColor: Colors.black.withValues(alpha: 0.82),
+      transitionDuration: reducedMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      transitionBuilder: (ctx, anim, _, child) {
+        if (reducedMotion) return child;
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.9, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+      pageBuilder: (dialogCtx, _, __) {
+        return _FramelessSquareAvatarLightbox(
+          site: site,
+          fullResUrl: participant.fullResAvatarUrl ?? participant.avatarUrl!,
+          fallbackBytes: previewBytes,
+          onClose: () => Navigator.of(dialogCtx).pop(),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final placeholder = _EmptyAvatarCircle(isTeacher: participant.isTeacher);
@@ -582,28 +722,126 @@ class _ParticipantAvatar extends ConsumerWidget {
       error: (_, __) => placeholder,
       data: (bytes) {
         if (bytes == null || bytes.isEmpty) return placeholder;
-        return Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: participant.isTeacher
-                  ? AppColors.portalIconRing
-                  : AppColors.dividerSoft,
-              width: 1.5,
+        final raw = Uint8List.fromList(bytes);
+        return Semantics(
+          button: true,
+          label: 'Perbesar foto ${participant.displayName}',
+          child: GestureDetector(
+            key: ValueKey<String>(
+              'participant_avatar_${participant.userId ?? participant.displayName}',
             ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Image.memory(
-            Uint8List.fromList(bytes),
-            width: 44,
-            height: 44,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => placeholder,
+            onTap: () => _openAvatarLightbox(context, raw),
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: participant.isTeacher
+                      ? AppColors.portalIconRing
+                      : AppColors.dividerSoft,
+                  width: 1.5,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Image.memory(
+                raw,
+                width: 44,
+                height: 44,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => placeholder,
+              ),
+            ),
           ),
         );
       },
+    );
+  }
+}
+
+/// Pratinjau foto profil kotak penuh tanpa bingkai/kartu dengan tombol silang
+/// sederhana di kanan atas. Menampilkan byte pratinjau seketika lalu menukar
+/// mulus ke resolusi penuh `/f3` (512px) saat selesai dimuat.
+class _FramelessSquareAvatarLightbox extends ConsumerWidget {
+  const _FramelessSquareAvatarLightbox({
+    required this.site,
+    required this.fullResUrl,
+    required this.fallbackBytes,
+    required this.onClose,
+  });
+
+  final SiteProfile site;
+  final String fullResUrl;
+  final Uint8List fallbackBytes;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fullAsync =
+        ref.watch(spadaAuthImageBytesProvider((site: site, url: fullResUrl)));
+    final loaded = fullAsync.asData?.value;
+    final activeBytes =
+        (loaded != null && loaded.isNotEmpty)
+            ? Uint8List.fromList(loaded)
+            : fallbackBytes;
+    final side = (MediaQuery.sizeOf(context).shortestSide - 48)
+        .clamp(200.0, 360.0);
+
+    return SafeArea(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onClose,
+              child: Center(
+                child: GestureDetector(
+                  onTap: () {},
+                  child: SizedBox(
+                    width: side,
+                    height: side,
+                    child: Image.memory(
+                      activeBytes,
+                      key: const ValueKey<String>('avatar_lightbox_image'),
+                      width: side,
+                      height: side,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 12,
+            right: 16,
+            child: Tooltip(
+              message: 'Tutup',
+              child: Material(
+                color: Colors.black.withValues(alpha: 0.45),
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey<String>('avatar_lightbox_close'),
+                  onTap: onClose,
+                  child: const SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Center(
+                      child: AppSvgIcon(
+                        AppIcons.close,
+                        size: 20,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -727,18 +965,10 @@ class _ParticipantsLoadingSkeleton extends StatelessWidget {
           AppSpacing.subPageBottomPadding(context),
         ),
         children: const [
-          SkeletonBox(width: double.infinity, height: 46, radius: 99),
-          SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              SkeletonBox(width: 78, height: 28, radius: 99),
-              SkeletonBox(width: 70, height: 28, radius: 99, soft: true),
-              SkeletonBox(width: 88, height: 28, radius: 99, soft: true),
-            ],
-          ),
-          SizedBox(height: 12),
+          SkeletonBox(width: double.infinity, height: 48, radius: 99),
+          SizedBox(height: 14),
+          SkeletonBox(width: double.infinity, height: 46, radius: 14, soft: true),
+          SizedBox(height: 14),
           _ParticipantRowSkeleton(),
           SizedBox(height: 10),
           _ParticipantRowSkeleton(),
@@ -762,6 +992,7 @@ class _ParticipantRowSkeleton extends StatelessWidget {
     return const _ParticipantSurfaceCard(
       padding: EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SkeletonBox(height: 44, circle: true),
           SizedBox(width: 12),

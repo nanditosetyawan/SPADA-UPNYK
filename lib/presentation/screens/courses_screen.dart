@@ -22,6 +22,14 @@ import '../widgets/spada_sync_dialog.dart';
 import '../widgets/task_manual_done_button.dart';
 import 'browser_screen.dart';
 
+/// Mode pengurutan daftar **Deadline Prioritas** pada [CoursesScreen].
+enum DeadlineSortMode {
+  titleAsc,
+  titleDesc,
+  newestFirst,
+  oldestFirst,
+}
+
 /// Layar khusus **Deadline Prioritas** untuk seluruh tugas & kuis semester
 /// aktif (tanpa tab Mata Kuliah / Presensi dan tanpa saklar on/off per matkul).
 class CoursesScreen extends ConsumerStatefulWidget {
@@ -43,6 +51,8 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
   bool _autoSyncAttempted = false;
   Timer? _snackAutoHideTimer;
   final Set<String> _togglingTaskIds = <String>{};
+  final GlobalKey _sortButtonKey = GlobalKey();
+  DeadlineSortMode? _sortMode;
 
   @override
   void dispose() {
@@ -201,6 +211,150 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
     );
   }
 
+  String get _activeSortIcon => switch (_sortMode) {
+        DeadlineSortMode.titleAsc => AppIcons.sortAz,
+        DeadlineSortMode.titleDesc => AppIcons.sortZa,
+        DeadlineSortMode.newestFirst => AppIcons.sortDesc,
+        DeadlineSortMode.oldestFirst => AppIcons.sortAsc,
+        null => AppIcons.sortDesc,
+      };
+
+  Future<void> _openSortMenu() async {
+    final renderObj = _sortButtonKey.currentContext?.findRenderObject();
+    final RenderBox? buttonBox = renderObj is RenderBox ? renderObj : null;
+    final media = MediaQuery.of(context);
+    final screenSize = media.size;
+    final topPad = media.padding.top;
+
+    double anchorTop = topPad + 72.0;
+    double anchorRight = AppSpacing.lg;
+    if (buttonBox != null && buttonBox.hasSize) {
+      final topLeft = buttonBox.localToGlobal(Offset.zero);
+      anchorTop = topLeft.dy + buttonBox.size.height + 8.0;
+      anchorRight =
+          (screenSize.width - (topLeft.dx + buttonBox.size.width))
+              .clamp(12.0, screenSize.width - 210.0);
+    }
+
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    final selected = await showGeneralDialog<DeadlineSortMode>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Tutup pilihan sortir',
+      barrierColor: Colors.black.withValues(alpha: 0.14),
+      transitionDuration: reducedMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 210),
+      transitionBuilder: (ctx, animation, _, child) {
+        if (reducedMotion) return child;
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.86, end: 1.0).animate(curved),
+            alignment: Alignment.topRight,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.03, -0.05),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          ),
+        );
+      },
+      pageBuilder: (dialogCtx, _, __) {
+        return Stack(
+          children: [
+            Positioned(
+              top: anchorTop,
+              right: anchorRight,
+              child: _DeadlineSortPopover(
+                selected: _sortMode,
+                onSelect: (mode) => Navigator.of(dialogCtx).pop(mode),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (selected != null && mounted) {
+      setState(() => _sortMode = selected);
+    }
+  }
+
+  List<CourseTaskWithCourse> _applySort(
+    List<CourseTaskWithCourse> items,
+    int nowMs,
+  ) {
+    final list = List<CourseTaskWithCourse>.of(items);
+    final mode = _sortMode;
+    if (mode == null) {
+      list.sort((a, b) {
+        int rank(CourseItem it) {
+          if (!it.isCompleted && it.dueAt != null && it.dueAt! >= nowMs) {
+            return 0;
+          }
+          if (!it.isCompleted && it.dueAt != null) return 1;
+          if (!it.isCompleted) return 2;
+          return 3;
+        }
+
+        final rCmp = rank(a.item).compareTo(rank(b.item));
+        if (rCmp != 0) return rCmp;
+        return (a.item.dueAt ?? 0).compareTo(b.item.dueAt ?? 0);
+      });
+      return list;
+    }
+
+    switch (mode) {
+      case DeadlineSortMode.titleAsc:
+        list.sort(
+          (a, b) => a.item.title
+              .trim()
+              .toLowerCase()
+              .compareTo(b.item.title.trim().toLowerCase()),
+        );
+      case DeadlineSortMode.titleDesc:
+        list.sort(
+          (a, b) => b.item.title
+              .trim()
+              .toLowerCase()
+              .compareTo(a.item.title.trim().toLowerCase()),
+        );
+      case DeadlineSortMode.newestFirst:
+        list.sort((a, b) {
+          final da = a.item.dueAt;
+          final db = b.item.dueAt;
+          if (da == null && db == null) {
+            return b.item.updatedAt.compareTo(a.item.updatedAt);
+          }
+          if (da == null) return 1;
+          if (db == null) return -1;
+          return db.compareTo(da);
+        });
+      case DeadlineSortMode.oldestFirst:
+        list.sort((a, b) {
+          final da = a.item.dueAt;
+          final db = b.item.dueAt;
+          if (da == null && db == null) {
+            return a.item.updatedAt.compareTo(b.item.updatedAt);
+          }
+          if (da == null) return 1;
+          if (db == null) return -1;
+          return da.compareTo(db);
+        });
+    }
+    return list;
+  }
+
   @override
   Widget build(BuildContext context) {
     // Daftar deadline selalu khusus semester aktif agar tugas semester lampau
@@ -216,29 +370,11 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
         children: [
           SoftSubPageHeader(
             title: 'Deadline Prioritas',
-            trailing: ListenableBuilder(
-              listenable: Listenable.merge(<Listenable>[
-                SpadaSyncSessionManager.isRunning,
-                SpadaSyncSessionManager.isQuietSyncing,
-              ]),
-              builder: (context, _) {
-                final globalSyncing = SpadaSyncSessionManager.isRunning.value;
-                final quietSyncing =
-                    SpadaSyncSessionManager.isQuietSyncing.value;
-                final busy = _syncing || globalSyncing || quietSyncing;
-                return SoftCircleIconButton(
-                  icon: AppIcons.sync,
-                  tooltip: globalSyncing
-                      ? 'Lihat progres sinkronisasi SPADA'
-                      : 'Sinkron sekarang',
-                  busy: busy,
-                  spinWhenBusy: true,
-                  onBusyPressed: globalSyncing
-                      ? () => reopenActiveSpadaSyncDialog(context)
-                      : null,
-                  onPressed: () => _syncNow(),
-                );
-              },
+            trailing: _SortHeaderButton(
+              key: _sortButtonKey,
+              icon: _activeSortIcon,
+              active: _sortMode != null,
+              onPressed: _openSortMenu,
             ),
           ),
           Expanded(
@@ -251,23 +387,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                 final filteredRaw = (raw ?? const <CourseTaskWithCourse>[])
                     .where((e) => e.course.isCurrentSemester)
                     .toList(growable: false);
-                final sorted = List<CourseTaskWithCourse>.of(filteredRaw)
-                  ..sort((a, b) {
-                    int rank(CourseItem it) {
-                      if (!it.isCompleted &&
-                          it.dueAt != null &&
-                          it.dueAt! >= nowMs) {
-                        return 0;
-                      }
-                      if (!it.isCompleted && it.dueAt != null) return 1;
-                      if (!it.isCompleted) return 2;
-                      return 3;
-                    }
-
-                    final rCmp = rank(a.item).compareTo(rank(b.item));
-                    if (rCmp != 0) return rCmp;
-                    return (a.item.dueAt ?? 0).compareTo(b.item.dueAt ?? 0);
-                  });
+                final sorted = _applySort(filteredRaw, nowMs);
 
                 return ListenableBuilder(
                   listenable: Listenable.merge(<Listenable>[
@@ -416,6 +536,195 @@ String formatEpochReadable(int epochMs) {
       '${dt.month.toString().padLeft(2, '0')}/${dt.year} '
       '${dt.hour.toString().padLeft(2, '0')}:'
       '${dt.minute.toString().padLeft(2, '0')}';
+}
+
+class _SortHeaderButton extends StatelessWidget {
+  const _SortHeaderButton({
+    super.key,
+    required this.icon,
+    required this.active,
+    required this.onPressed,
+  });
+
+  final String icon;
+  final bool active;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Urutkan deadline',
+      child: Material(
+        color: active ? AppColors.infoBg : AppColors.surfaceCard,
+        shape: CircleBorder(
+          side: BorderSide(
+            color: active ? AppColors.portalIconRing : Colors.transparent,
+            width: 1,
+          ),
+        ),
+        elevation: 0,
+        child: Container(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: active ? null : AppShadows.card,
+          ),
+          child: InkWell(
+            key: const ValueKey<String>('deadline_sort_button'),
+            onTap: onPressed,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: AppSvgIcon(
+                  icon,
+                  size: 20,
+                  color: active ? AppColors.accentBlue : AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DeadlineSortPopover extends StatelessWidget {
+  const _DeadlineSortPopover({
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final DeadlineSortMode? selected;
+  final ValueChanged<DeadlineSortMode> onSelect;
+
+  static const List<({DeadlineSortMode mode, String label, String icon})>
+      _options = <({DeadlineSortMode mode, String label, String icon})>[
+    (
+      mode: DeadlineSortMode.titleAsc,
+      label: 'A ke Z',
+      icon: AppIcons.sortAz,
+    ),
+    (
+      mode: DeadlineSortMode.titleDesc,
+      label: 'Z ke A',
+      icon: AppIcons.sortZa,
+    ),
+    (
+      mode: DeadlineSortMode.newestFirst,
+      label: 'Terbaru ke Terlama',
+      icon: AppIcons.sortDesc,
+    ),
+    (
+      mode: DeadlineSortMode.oldestFirst,
+      label: 'Terlama ke Terbaru',
+      icon: AppIcons.sortAsc,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(18);
+    return Material(
+      color: Colors.transparent,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 208, maxWidth: 248),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: AppColors.surfaceCard,
+            borderRadius: radius,
+            border: Border.all(color: AppColors.portalBannerBorder, width: 1),
+            boxShadow: AppShadows.elevatedCard,
+          ),
+          child: ClipRRect(
+            borderRadius: radius,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final opt in _options)
+                    _SortOptionTile(
+                      label: opt.label,
+                      icon: opt.icon,
+                      selected: selected == opt.mode,
+                      onTap: () => onSelect(opt.mode),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SortOptionTile extends StatelessWidget {
+  const _SortOptionTile({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(12);
+    return Material(
+      color: selected ? AppColors.infoBg : Colors.transparent,
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                AppSvgIcon(
+                  icon,
+                  size: 16,
+                  color: selected ? AppColors.infoFg : AppColors.textSecondary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color:
+                          selected ? AppColors.infoFg : AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                if (selected) ...[
+                  const SizedBox(width: 8),
+                  const AppSvgIcon(
+                    AppIcons.check,
+                    size: 15,
+                    color: AppColors.infoFg,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 String formatCountdown(

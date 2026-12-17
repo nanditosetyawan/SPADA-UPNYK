@@ -7,6 +7,7 @@ import '../../core/theme/app_tokens.dart';
 import '../../data/models/course_grade_item.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
+import '../../engine/moodle/spada_sync_service.dart';
 import '../providers/academic_provider.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/soft_bounce_refresh.dart';
@@ -52,8 +53,9 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
     if (_refreshing) return;
     setState(() => _refreshing = true);
     try {
-      ref.invalidate(courseGradesProvider(_providerKey));
-      await ref.read(courseGradesProvider(_providerKey).future);
+      SpadaSyncService.clearAuthImageCacheForSite(widget.site.id);
+      ref.invalidate(spadaAuthImageBytesProvider);
+      final _ = await ref.refresh(courseGradesProvider(_providerKey).future);
     } catch (_) {
       // Kesalahan ditangani oleh tampilan AsyncValue di build().
     } finally {
@@ -73,6 +75,24 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
     }
   }
 
+  Future<void> _openGradeDetail(CourseGradeRow row) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => _GradeDetailSheet(
+        site: widget.site,
+        row: row,
+        onOpenWeb: row.itemUrl == null
+            ? null
+            : () {
+                Navigator.of(sheetCtx).pop();
+                _openBrowser(row.itemUrl!);
+              },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final gradesAsync = ref.watch(courseGradesProvider(_providerKey));
@@ -84,7 +104,7 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
         children: [
           SoftSubPageHeader(
             title: 'Nilai Mata Kuliah',
-            subtitle: widget.course.fullname,
+            subtitle: _decodeCourseLabel(widget.course.fullname),
             trailing: SoftCircleIconButton(
               icon: AppIcons.sync,
               tooltip: 'Muat ulang nilai dari SPADA',
@@ -95,6 +115,7 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
           ),
           Expanded(
             child: gradesAsync.when(
+              skipLoadingOnReload: true,
               loading: () => const _GradesLoadingSkeleton(),
               error: (err, _) => _GradesStateView(
                 icon: AppIcons.info,
@@ -208,9 +229,7 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
                             child: _GradeItemCard(
                               site: widget.site,
                               row: row,
-                              onOpenUrl: row.itemUrl == null
-                                  ? null
-                                  : () => _openBrowser(row.itemUrl!),
+                              onTap: () => _openGradeDetail(row),
                             ),
                           ),
                       ],
@@ -436,7 +455,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                       const AppSvgIcon(
                         AppIcons.feedback,
                         size: 15,
-                        color: AppColors.infoFg,
+                        color: AppColors.accentBlue,
                       ),
                       const SizedBox(width: 7),
                       Expanded(
@@ -445,7 +464,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                           style: AppTextStyles.caption.copyWith(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.infoFg,
+                            color: AppColors.textOnInput,
                           ),
                         ),
                       ),
@@ -469,12 +488,12 @@ class _GradeItemCard extends StatelessWidget {
   const _GradeItemCard({
     required this.site,
     required this.row,
-    this.onOpenUrl,
+    this.onTap,
   });
 
   final SiteProfile site;
   final CourseGradeRow row;
-  final VoidCallback? onOpenUrl;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -506,7 +525,7 @@ class _GradeItemCard extends StatelessWidget {
 
     return _GradeSurfaceCard(
       padding: const EdgeInsets.all(15),
-      onTap: onOpenUrl,
+      onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -675,67 +694,254 @@ class _GradeMetricDatum extends StatelessWidget {
   }
 }
 
-class _FeedbackBannerBox extends ConsumerWidget {
+class _FeedbackBannerBox extends ConsumerStatefulWidget {
   const _FeedbackBannerBox({
     required this.site,
     required this.row,
+    this.expandable = true,
   });
 
   final SiteProfile site;
   final CourseGradeRow row;
+  final bool expandable;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final text = row.feedback?.trim();
+  ConsumerState<_FeedbackBannerBox> createState() => _FeedbackBannerBoxState();
+}
+
+class _FeedbackBannerBoxState extends ConsumerState<_FeedbackBannerBox>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _expandCtrl;
+  late final Animation<double> _expandCurve;
+  bool _expanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _expandCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+      reverseDuration: const Duration(milliseconds: 280),
+    );
+    _expandCurve = CurvedAnimation(
+      parent: _expandCtrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInOutCubic,
+    );
+  }
+
+  @override
+  void dispose() {
+    _expandCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toggleExpand(bool reducedMotion) {
+    setState(() => _expanded = !_expanded);
+    if (reducedMotion) {
+      _expandCtrl.value = _expanded ? 1.0 : 0.0;
+    } else if (_expanded) {
+      _expandCtrl.forward();
+    } else {
+      _expandCtrl.reverse();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = widget.row.feedback?.trim();
+    final hasText = text != null && text.isNotEmpty;
+    final hasImages = widget.row.feedbackImageUrls.isNotEmpty;
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final bodyStyle = AppTextStyles.body.copyWith(
+      fontSize: 13,
+      height: 1.45,
+      color: AppColors.textPrimary,
+    );
+
     return Container(
+      key: ValueKey<String>('grade_feedback_box_${widget.row.id}'),
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.infoBg,
+        color: AppColors.bgCanvas,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.portalIconRing, width: 1),
+        border: Border.all(
+          color: AppColors.progressTrack.withValues(alpha: 0.72),
+          width: 1,
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const AppSvgIcon(
-                AppIcons.feedback,
-                size: 14,
-                color: AppColors.infoFg,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Feedback Dosen',
-                style: AppTextStyles.caption.copyWith(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.infoFg,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxTextWidth = constraints.hasBoundedWidth
+                ? constraints.maxWidth.clamp(60.0, double.infinity)
+                : 240.0;
+            var overflowsTwoLines = false;
+            var collapsedHeight = 0.0;
+            var expandedHeight = 0.0;
+
+            if (hasText && widget.expandable && constraints.hasBoundedWidth) {
+              final textDirection = Directionality.of(context);
+              final textScaler = MediaQuery.textScalerOf(context);
+              final collapsedPainter = TextPainter(
+                text: TextSpan(text: text, style: bodyStyle),
+                maxLines: 2,
+                ellipsis: '...',
+                textDirection: textDirection,
+                textScaler: textScaler,
+              )..layout(maxWidth: maxTextWidth);
+              overflowsTwoLines = collapsedPainter.didExceedMaxLines;
+              collapsedHeight = collapsedPainter.height;
+              collapsedPainter.dispose();
+
+              if (overflowsTwoLines) {
+                final fullPainter = TextPainter(
+                  text: TextSpan(text: text, style: bodyStyle),
+                  textDirection: textDirection,
+                  textScaler: textScaler,
+                )..layout(maxWidth: maxTextWidth);
+                expandedHeight = fullPainter.height;
+                fullPainter.dispose();
+              }
+            }
+
+            final canToggle = widget.expandable && overflowsTwoLines;
+
+            Widget buildTextWidget() {
+              if (!hasText) return const SizedBox.shrink();
+              if (!canToggle) {
+                return Text(text, style: bodyStyle);
+              }
+              return AnimatedBuilder(
+                animation: _expandCurve,
+                builder: (context, _) {
+                  final t = _expandCurve.value;
+                  if (t <= 0.001) {
+                    return Text(
+                      text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: bodyStyle,
+                    );
+                  }
+                  if (t >= 0.999) {
+                    return Text(text, style: bodyStyle);
+                  }
+                  final currentHeight =
+                      (collapsedHeight + (expandedHeight - collapsedHeight) * t)
+                          .clamp(0.0, double.infinity);
+                  return ClipRect(
+                    child: SizedBox(
+                      width: maxTextWidth,
+                      height: currentHeight,
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: maxTextWidth,
+                        maxWidth: maxTextWidth,
+                        minHeight: 0,
+                        maxHeight: double.infinity,
+                        child: Text(text, style: bodyStyle),
+                      ),
+                    ),
+                  );
+                },
+              );
+            }
+
+            final inner = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const AppSvgIcon(
+                      AppIcons.feedback,
+                      size: 14,
+                      color: AppColors.accentBlue,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Feedback Dosen',
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textOnInput,
+                        ),
+                      ),
+                    ),
+                    if (canToggle)
+                      RotationTransition(
+                        turns: Tween<double>(begin: 0.25, end: 0.75)
+                            .animate(_expandCurve),
+                        child: const AppSvgIcon(
+                          AppIcons.chevronRight,
+                          size: 13,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          if (text != null && text.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              text,
-              style: AppTextStyles.body.copyWith(
-                fontSize: 13,
-                height: 1.45,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ],
-          if (row.feedbackImageUrls.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            for (final url in row.feedbackImageUrls)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: _AuthenticatedFeedbackImage(site: site, url: url),
-              ),
-          ],
-        ],
+                if (hasText) ...[
+                  const SizedBox(height: 6),
+                  buildTextWidget(),
+                ],
+                if (hasImages) ...[
+                  const SizedBox(height: 8),
+                  for (final url in widget.row.feedbackImageUrls)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: _AuthenticatedFeedbackImage(
+                        site: widget.site,
+                        url: url,
+                        compactFrame: widget.expandable,
+                      ),
+                    ),
+                ],
+              ],
+            );
+
+            if (canToggle) {
+              return Semantics(
+                button: true,
+                expanded: _expanded,
+                label: 'Feedback Dosen',
+                child: GestureDetector(
+                  key: ValueKey<String>('grade_feedback_toggle_${widget.row.id}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _toggleExpand(reducedMotion),
+                  child: inner,
+                ),
+              );
+            }
+
+            if (hasImages && widget.expandable) {
+              final firstUrl = widget.row.feedbackImageUrls.first;
+              final firstBytes = ref
+                  .watch(
+                    spadaAuthImageBytesProvider(
+                      (site: widget.site, url: firstUrl),
+                    ),
+                  )
+                  .value;
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (firstBytes != null && firstBytes.isNotEmpty) {
+                    _AuthenticatedFeedbackImage._showFeedbackImageLightbox(
+                      context,
+                      Uint8List.fromList(firstBytes),
+                    );
+                  }
+                },
+                child: inner,
+              );
+            }
+
+            return inner;
+          },
+        ),
       ),
     );
   }
@@ -745,44 +951,406 @@ class _AuthenticatedFeedbackImage extends ConsumerWidget {
   const _AuthenticatedFeedbackImage({
     required this.site,
     required this.url,
+    this.compactFrame = true,
   });
 
   final SiteProfile site;
   final String url;
+  final bool compactFrame;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bytesAsync =
         ref.watch(spadaAuthImageBytesProvider((site: site, url: url)));
+    final loadingHeight = compactFrame ? 80.0 : 160.0;
     return bytesAsync.when(
-      loading: () => const SpadaShimmer(
-        child: SkeletonBox(width: double.infinity, height: 120, radius: 10),
+      loading: () => SpadaShimmer(
+        child: SkeletonBox(
+          width: double.infinity,
+          height: loadingHeight,
+          radius: 10,
+        ),
       ),
       error: (_, __) => Text(
-        'Lampiran gambar feedback tersedia di portal SPADA.',
-        style: AppTextStyles.caption.copyWith(color: AppColors.infoFg),
+        'Lampiran gambar feedback tidak dapat dimuat.',
+        style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
       ),
       data: (bytes) {
         if (bytes == null || bytes.isEmpty) {
           return Text(
-            'Lampiran gambar feedback tersedia di portal SPADA.',
-            style: AppTextStyles.caption.copyWith(color: AppColors.infoFg),
+            'Lampiran gambar feedback tidak dapat dimuat.',
+            style:
+                AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
           );
         }
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.memory(
-            Uint8List.fromList(bytes),
-            fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => Text(
-              'Lampiran gambar feedback tersedia di portal SPADA.',
-              style: AppTextStyles.caption.copyWith(color: AppColors.infoFg),
+        final rawBytes = Uint8List.fromList(bytes);
+        return Semantics(
+          button: true,
+          label: 'Perbesar gambar feedback dosen',
+          child: GestureDetector(
+            key: ValueKey<String>('grade_feedback_image_${url.hashCode}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _showFeedbackImageLightbox(context, rawBytes),
+            child: Container(
+              width: double.infinity,
+              constraints: BoxConstraints(
+                minHeight: compactFrame ? 72.0 : 110.0,
+                maxHeight: compactFrame ? 92.0 : 220.0,
+              ),
+              padding: EdgeInsets.all(compactFrame ? 6 : 8),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceCard,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.progressTrack.withValues(alpha: 0.8),
+                  width: 1,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Image.memory(
+                rawBytes,
+                width: double.infinity,
+                fit: BoxFit.contain,
+                alignment: Alignment.center,
+                errorBuilder: (_, __, ___) => Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Text(
+                    'Lampiran gambar feedback tidak dapat dimuat.',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         );
       },
     );
   }
+
+  static Future<void> _showFeedbackImageLightbox(
+    BuildContext context,
+    Uint8List bytes,
+  ) async {
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Tutup pratinjau gambar feedback',
+      barrierColor: Colors.black.withValues(alpha: 0.86),
+      transitionDuration: reducedMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 210),
+      transitionBuilder: (ctx, anim, _, child) {
+        if (reducedMotion) return child;
+        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+      pageBuilder: (dialogCtx, _, __) {
+        return SafeArea(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.of(dialogCtx).pop(),
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: GestureDetector(
+                        onTap: () {},
+                        child: InteractiveViewer(
+                          minScale: 1.0,
+                          maxScale: 5.0,
+                          child: Image.memory(
+                            bytes,
+                            key: const ValueKey<String>(
+                              'grade_feedback_lightbox_image',
+                            ),
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 12,
+                right: 16,
+                child: Material(
+                  color: Colors.black.withValues(alpha: 0.48),
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const ValueKey<String>(
+                      'grade_feedback_lightbox_close',
+                    ),
+                    onTap: () => Navigator.of(dialogCtx).pop(),
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: AppSvgIcon(
+                          AppIcons.close,
+                          size: 20,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Lembar detail nilai & feedback agar ketukan pada item nilai menampilkan
+/// rincian lengkap + feedback dosen (teks & gambar) sebelum membuka web SPADA.
+class _GradeDetailSheet extends StatelessWidget {
+  const _GradeDetailSheet({
+    required this.site,
+    required this.row,
+    this.onOpenWeb,
+  });
+
+  final SiteProfile site;
+  final CourseGradeRow row;
+  final VoidCallback? onOpenWeb;
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final gradeDisplay = (row.grade == null || row.grade!.trim().isEmpty)
+        ? '-'
+        : row.grade!.trim();
+    final pctDisplay =
+        (row.percentage == null || row.percentage!.trim().isEmpty)
+            ? '-'
+            : row.percentage!.trim();
+    final weightValue = () {
+      final w = row.calculatedWeight?.trim();
+      if (w == null || w.isEmpty) return '-';
+      return row.weightIsEmpty ? '$w (Kosong)' : w;
+    }();
+    final rangeValue = (row.range == null || row.range!.trim().isEmpty)
+        ? '-'
+        : row.range!.trim();
+    final contribValue = (row.contributionToCourseTotal == null ||
+            row.contributionToCourseTotal!.trim().isEmpty)
+        ? '-'
+        : row.contributionToCourseTotal!.trim();
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.surfaceCard,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, bottomInset + 20),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.progressTrack,
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      row.title,
+                      style: AppTextStyles.sectionHeading.copyWith(
+                        fontSize: 17,
+                        height: 1.28,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Material(
+                    color: AppColors.bgCanvas,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).pop(),
+                      child: const SizedBox(
+                        width: 38,
+                        height: 38,
+                        child: Center(
+                          child: AppSvgIcon(
+                            AppIcons.close,
+                            size: 16,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.bgCanvas,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: AppColors.portalBannerBorder,
+                    width: 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          gradeDisplay,
+                          style: AppTextStyles.displayTitle.copyWith(
+                            fontFamily: AppTextStyles.metaTagFamily,
+                            fontSize: 26,
+                            height: 1.05,
+                            color: row.hasScore
+                                ? AppColors.textPrimary
+                                : AppColors.textMuted,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        if (pctDisplay != '-')
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Text(
+                              pctDisplay,
+                              style: AppTextStyles.sectionMetaTag.copyWith(
+                                fontSize: 13,
+                                color: AppColors.accentBlue,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 18,
+                      runSpacing: 10,
+                      children: [
+                        _GradeMetricDatum(label: 'Bobot', value: weightValue),
+                        _GradeMetricDatum(label: 'Rentang', value: rangeValue),
+                        _GradeMetricDatum(
+                          label: 'Kontribusi',
+                          value: contribValue,
+                        ),
+                        if (row.letterGrade != null &&
+                            row.letterGrade!.isNotEmpty &&
+                            row.letterGrade != '-')
+                          _GradeMetricDatum(
+                            label: 'Huruf',
+                            value: row.letterGrade!,
+                          ),
+                        if (row.rank != null &&
+                            row.rank!.isNotEmpty &&
+                            row.rank != '-')
+                          _GradeMetricDatum(label: 'Peringkat', value: row.rank!),
+                        if (row.average != null &&
+                            row.average!.isNotEmpty &&
+                            row.average != '-')
+                          _GradeMetricDatum(
+                            label: 'Rata-rata',
+                            value: row.average!,
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (row.hasFeedback)
+                _FeedbackBannerBox(site: site, row: row, expandable: false)
+              else
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.bgCanvas,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.dividerSoft, width: 1),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: AppSvgIcon(
+                          AppIcons.feedback,
+                          size: 15,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Belum ada feedback dari dosen untuk item penilaian ini.',
+                          style: AppTextStyles.body.copyWith(
+                            fontSize: 13,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (onOpenWeb != null) ...[
+                const SizedBox(height: 16),
+                PrimaryGradientButton(
+                  label: 'Buka Aktivitas di SPADA',
+                  icon: AppIcons.external,
+                  onPressed: onOpenWeb,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _decodeCourseLabel(String raw) {
+  return raw
+      .replaceAll('&amp;', '&')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#039;', "'")
+      .replaceAll('&#39;', "'")
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
 }
 
 class _GradesEmptyCard extends StatelessWidget {

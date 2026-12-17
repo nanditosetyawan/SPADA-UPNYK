@@ -298,9 +298,9 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                       const SizedBox(height: 22),
                       SectionHeadingRow(
                         title: 'Tugas & Kuis',
-                        metaText: tasks.isEmpty
-                            ? null
-                            : '($pendingTasks belum selesai)',
+                        metaText: pendingTasks > 0
+                            ? '($pendingTasks belum selesai)'
+                            : null,
                       ),
                       const SizedBox(height: 8),
                       if (tasks.isEmpty)

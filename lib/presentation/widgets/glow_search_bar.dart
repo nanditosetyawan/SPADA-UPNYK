@@ -53,8 +53,8 @@ class _GlowSearchBarState extends State<GlowSearchBar>
   late final AnimationController _pulseCtrl;
   late final Animation<double> _pulseCurve;
   FocusNode? _ownedFocusNode;
-  final Object _tapRegionGroupId = Object();
   final GlobalKey _textFieldKey = GlobalKey();
+  bool _reduceMotion = false;
 
   FocusNode get _effectiveFocusNode =>
       widget.focusNode ?? (_ownedFocusNode ??= FocusNode());
@@ -117,10 +117,15 @@ class _GlowSearchBarState extends State<GlowSearchBar>
     }
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  }
+
   void _onGlowStatusChanged(AnimationStatus status) {
     if (!mounted) return;
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (status == AnimationStatus.completed && _isActive && !reduceMotion) {
+    if (status == AnimationStatus.completed && _isActive && !_reduceMotion) {
       // Begitu Focus-In mendarat di Peak 1, langsung bernapas turun -> naik terus.
       if (!_pulseCtrl.isAnimating) {
         _pulseCtrl.repeat(reverse: true);
@@ -162,9 +167,8 @@ class _GlowSearchBarState extends State<GlowSearchBar>
   }
 
   void _syncGlowAnimation() {
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final active = _isActive;
-    if (reduceMotion) {
+    if (_reduceMotion) {
       _pulseCtrl.stop();
       _pulseCtrl.value = 0.7;
       _glowCtrl.value = active ? 1.0 : 0.0;
@@ -264,7 +268,6 @@ class _GlowSearchBarState extends State<GlowSearchBar>
           Expanded(
             child: TextField(
               key: _textFieldKey,
-              groupId: _tapRegionGroupId,
               focusNode: _effectiveFocusNode,
               controller: widget.controller,
               onChanged: widget.onChanged,
@@ -399,8 +402,10 @@ class _GlowSearchBarState extends State<GlowSearchBar>
       ),
     );
 
-    return TapRegion(
-      groupId: _tapRegionGroupId,
+    // Gunakan TextFieldTapRegion (groupId bawaan EditableText) agar tombol
+    // Cut / Copy / Paste / Select All di overlay toolbar Android dianggap
+    // bagian dalam area input dan tidak memicu unfocus sebelum aksi dijalankan.
+    return TextFieldTapRegion(
       onTapOutside: (_) {
         if (_effectiveFocusNode.hasFocus) {
           _effectiveFocusNode.unfocus();

@@ -2013,6 +2013,8 @@ class SpadaSyncService {
         headers: <String, Object>{
           'User-Agent': UserAgentHelper.ensureValid(site.userAgent),
           'Accept': 'text/html,application/xhtml+xml,*/*',
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache',
           if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader,
         },
       ),
@@ -3220,6 +3222,14 @@ class SpadaSyncService {
   static final Map<String, Uint8List> _authImageCache = <String, Uint8List>{};
   static const int _maxAuthImageCacheEntries = 80;
 
+  /// Menghapus cache memori gambar terautentikasi milik satu situs (dipakai saat
+  /// pengguna menyegarkan halaman Nilai atau Partisipan agar gambar terbaru ikut
+  /// dimuat ulang dari server SPADA).
+  static void clearAuthImageCacheForSite(String siteId) {
+    final prefix = '$siteId|';
+    _authImageCache.removeWhere((key, _) => key.startsWith(prefix));
+  }
+
   /// Mengambil laporan nilai satu mata kuliah langsung dari halaman
   /// `/grade/report/user/index.php?id=<remoteCourseId>` (read-only).
   Future<CourseGradeFetchResult> fetchCourseGrades(
@@ -3377,6 +3387,8 @@ class SpadaSyncService {
           headers: <String, Object>{
             'User-Agent': UserAgentHelper.ensureValid(site.userAgent),
             'Accept': 'image/webp,image/png,image/jpeg,image/*,*/*;q=0.8',
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
             if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader,
           },
         ),

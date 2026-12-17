@@ -24,10 +24,12 @@ class BiometricGate {
     }
   }
 
-  /// Meminta autentikasi. `biometricOnly: false` mengizinkan fallback ke
-  /// kunci layar perangkat.
+  /// Meminta autentikasi biometrik (Sidik Jari / Face Unlock / Face ID)
+  /// dengan fallback kunci layar OS (`biometricOnly: false`).
+  /// `sensitiveTransaction: false` membuat Face Unlock langsung terbuka tanpa
+  /// langkah tombol "Konfirmasi" tambahan setelah wajah dikenali.
   Future<BiometricResult> authenticate({
-    String reason = 'Verifikasi identitas untuk membuka WebVault',
+    String reason = 'Verifikasi identitas untuk membuka SPADA UPNYK',
   }) async {
     try {
       if (!await _auth.isDeviceSupported()) {
@@ -36,6 +38,7 @@ class BiometricGate {
       final ok = await _auth.authenticate(
         localizedReason: reason,
         biometricOnly: false,
+        sensitiveTransaction: false,
         persistAcrossBackgrounding: true,
       );
       return ok ? BiometricResult.success : BiometricResult.failed;

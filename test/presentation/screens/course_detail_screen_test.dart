@@ -416,5 +416,70 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'CourseDetailScreen menyembunyikan penanda (0 belum selesai) saat semua tugas sudah selesai/ditutup',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final site = SpadaPreset.createProfile(id: 'spada-detail-done');
+      final course = SiteCourse(
+        id: 'spada-detail-done:202',
+        siteId: site.id,
+        remoteCourseId: 202,
+        shortname: '26121124124210633SI-A',
+        fullname: 'Integrasi Aplikasi Korporasi SI-A (20261)',
+        semesterCode: '20261',
+        viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=202',
+        baselineSyncedAt: now,
+      );
+
+      final detail = CourseDetailData(
+        course: course,
+        items: <CourseItem>[
+          CourseItem(
+            id: 'done-1',
+            siteId: site.id,
+            courseId: course.id,
+            remoteCmid: '501',
+            moduleType: 'assign',
+            category: CourseItemCategory.task,
+            title: 'ETS',
+            isSubmitted: true,
+            submissionStatus: 'closed',
+            firstSeenAt: now,
+            updatedAt: now,
+          ),
+        ],
+        sessions: const <AttendanceSession>[],
+        schedules: const <AttendanceSchedule>[],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            courseDetailProvider(course.id).overrideWith((ref) async => detail),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: CourseDetailScreen(site: site, courseId: course.id),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('Tugas & Kuis'), findsOneWidget);
+      expect(find.text('ETS'), findsOneWidget);
+      expect(find.textContaining('0 belum selesai'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 

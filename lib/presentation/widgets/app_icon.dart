@@ -74,6 +74,10 @@ abstract final class AppIcons {
   static const String plus = '$_dir/ic_plus.svg';
   static const String search = '$_dir/ic_search.svg';
   static const String settings = '$_dir/ic_settings.svg';
+  static const String sortAsc = '$_dir/ic_sort_asc.svg';
+  static const String sortAz = '$_dir/ic_sort_az.svg';
+  static const String sortDesc = '$_dir/ic_sort_desc.svg';
+  static const String sortZa = '$_dir/ic_sort_za.svg';
   static const String sync = '$_dir/ic_sync.svg';
   static const String trash = '$_dir/ic_trash.svg';
   static const String undo = '$_dir/ic_undo.svg';

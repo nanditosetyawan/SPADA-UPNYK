@@ -196,26 +196,27 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
           for (final sum in summaries) sum.course.id: sum,
         };
 
-        // Gabungkan jadwal pengingat & progres presensi per mata kuliah ke satu
-        // daftar terpadu: jadwal mingguan aktif di atas, disusul matkul lain
-        // (termasuk matkul tanpa jadwal mingguan / arsip saat mode Semua) agar
-        // progres sesi hadir tiap matkul tetap terlihat lengkap.
+        // Pisahkan daftar presensi semester aktif (`Jadwal Pengingat`) dan
+        // riwayat mata kuliah semester lampau (`Rekam Jejak`) saat mode Semua
+        // Semester aktif agar tampilan tetap rapi dan mudah dipindai.
         final scheduledCourseIds = <String>{
           for (final entry in schedules) entry.course.id,
         };
-        final unifiedEntries = <_UnifiedScheduleEntry>[
+        final activeEntries = <_UnifiedScheduleEntry>[
           for (final entry in schedules)
-            _UnifiedScheduleEntry(
-              course: entry.course,
-              schedule: entry.schedule,
-              sessions: sessionsByCourse[entry.course.id] ??
-                  const <AttendanceSession>[],
-              hasOpenSession: openCourseIds.contains(entry.course.id) ||
-                  summaryByCourse[entry.course.id]?.openAttendanceSession !=
-                      null,
-            ),
+            if (entry.course.isCurrentSemester)
+              _UnifiedScheduleEntry(
+                course: entry.course,
+                schedule: entry.schedule,
+                sessions: sessionsByCourse[entry.course.id] ??
+                    const <AttendanceSession>[],
+                hasOpenSession: openCourseIds.contains(entry.course.id) ||
+                    summaryByCourse[entry.course.id]?.openAttendanceSession !=
+                        null,
+              ),
           for (final sum in summaries)
-            if (!scheduledCourseIds.contains(sum.course.id))
+            if (sum.course.isCurrentSemester &&
+                !scheduledCourseIds.contains(sum.course.id))
               _UnifiedScheduleEntry(
                 course: sum.course,
                 schedule: null,
@@ -225,10 +226,40 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                     sum.openAttendanceSession != null,
               ),
         ];
+        final pastEntries = <_UnifiedScheduleEntry>[
+          if (showAllSemesters) ...[
+            for (final entry in schedules)
+              if (!entry.course.isCurrentSemester)
+                _UnifiedScheduleEntry(
+                  course: entry.course,
+                  schedule: entry.schedule,
+                  sessions: sessionsByCourse[entry.course.id] ??
+                      const <AttendanceSession>[],
+                  hasOpenSession: openCourseIds.contains(entry.course.id) ||
+                      summaryByCourse[entry.course.id]?.openAttendanceSession !=
+                          null,
+                ),
+            for (final sum in summaries)
+              if (!sum.course.isCurrentSemester &&
+                  !scheduledCourseIds.contains(sum.course.id))
+                _UnifiedScheduleEntry(
+                  course: sum.course,
+                  schedule: null,
+                  sessions: sessionsByCourse[sum.course.id] ??
+                      const <AttendanceSession>[],
+                  hasOpenSession: openCourseIds.contains(sum.course.id) ||
+                      sum.openAttendanceSession != null,
+                ),
+          ],
+        ];
 
-        final scheduleActionLabel = schedules.isNotEmpty
-            ? '${schedules.length} aktif'
-            : (summaries.isNotEmpty ? '${summaries.length} matkul' : null);
+        final activeSchedulesCount =
+            schedules.where((s) => s.course.isCurrentSemester).length;
+        final scheduleActionLabel = activeSchedulesCount > 0
+            ? '$activeSchedulesCount aktif'
+            : (activeEntries.isNotEmpty
+                ? '${activeEntries.length} matkul'
+                : null);
 
         return SoftBounceRefreshScrollView(
           handoffToHeaderSpinner: true,
@@ -435,25 +466,36 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                 final syncingNow = _syncing ||
                     SpadaSyncSessionManager.isRunning.value ||
                     SpadaSyncSessionManager.isQuietSyncing.value;
-                final readyEntries = syncingNow
-                    ? unifiedEntries
-                        .where(
-                          (e) =>
-                              e.course.baselineSyncedAt != null ||
-                              e.schedule != null ||
-                              e.sessions.isNotEmpty,
-                        )
-                        .toList(growable: false)
-                    : unifiedEntries;
-                final hasPendingEntries = syncingNow &&
-                    (unifiedEntries.isEmpty ||
-                        readyEntries.length < unifiedEntries.length);
+
+                bool isEntryReady(_UnifiedScheduleEntry e) =>
+                    e.course.baselineSyncedAt != null ||
+                    e.schedule != null ||
+                    e.sessions.isNotEmpty;
+
+                final readyActive = syncingNow
+                    ? activeEntries.where(isEntryReady).toList(growable: false)
+                    : activeEntries;
+                final hasPendingActive = syncingNow &&
+                    (activeEntries.isEmpty ||
+                        readyActive.length < activeEntries.length);
+
+                final readyPast = syncingNow
+                    ? pastEntries.where(isEntryReady).toList(growable: false)
+                    : pastEntries;
+                final hasPendingPast = showAllSemesters &&
+                    syncingNow &&
+                    pastEntries.isNotEmpty &&
+                    readyPast.length < pastEntries.length;
+
                 final showInitialSkeleton = !syncingNow &&
                     (schedulesAsync.isLoading || summariesAsync.isLoading) &&
-                    unifiedEntries.isEmpty;
+                    activeEntries.isEmpty &&
+                    pastEntries.isEmpty;
 
-                if (readyEntries.isEmpty &&
-                    !hasPendingEntries &&
+                if (readyActive.isEmpty &&
+                    readyPast.isEmpty &&
+                    !hasPendingActive &&
+                    !hasPendingPast &&
                     !showInitialSkeleton) {
                   return const SoftCard(
                     child: Column(
@@ -473,45 +515,84 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                   );
                 }
 
+                Widget buildEntryCard(_UnifiedScheduleEntry entry, int index) {
+                  return LiveRevealItem(
+                    key: ValueKey<String>(
+                      'attendance_sched_reveal_${entry.course.id}',
+                    ),
+                    animate: syncingNow,
+                    child: _UnifiedAttendanceCard(
+                      entry: entry,
+                      nowMs: nowMs,
+                      accentColor: entry.hasOpenSession
+                          ? AppColors.accentPink
+                          : AppColors.categoryAt(index),
+                      onTap: () => _openCourseDetail(
+                        site,
+                        entry.course.id,
+                        isLoggedIn: isLoggedIn,
+                      ),
+                      onOpenWeb: () => isLoggedIn
+                          ? _openUrl(
+                              site,
+                              entry.course.attendanceUrl ??
+                                  entry.course.viewUrl,
+                              courseId: entry.course.id,
+                            )
+                          : showSpadaLoginRequiredDialog(
+                              context: context,
+                              ref: ref,
+                              site: site,
+                            ),
+                    ),
+                  );
+                }
+
+                final showRekamJejak = showAllSemesters &&
+                    (readyPast.isNotEmpty || hasPendingPast);
+                final rekamJejakCount =
+                    syncingNow ? readyPast.length : pastEntries.length;
+
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (var i = 0; i < readyEntries.length; i++)
-                      LiveRevealItem(
-                        key: ValueKey<String>(
-                          'attendance_sched_reveal_${readyEntries[i].course.id}',
+                    if (readyActive.isEmpty &&
+                        !hasPendingActive &&
+                        !showInitialSkeleton)
+                      const SoftCard(
+                        child: Text(
+                          'Belum ada jadwal presensi pada semester aktif.',
+                          style: AppTextStyles.body,
                         ),
-                        animate: syncingNow,
-                        child: _UnifiedAttendanceCard(
-                          entry: readyEntries[i],
-                          nowMs: nowMs,
-                          accentColor: readyEntries[i].hasOpenSession
-                              ? AppColors.accentPink
-                              : AppColors.categoryAt(i),
-                          onTap: () => _openCourseDetail(
-                            site,
-                            readyEntries[i].course.id,
-                            isLoggedIn: isLoggedIn,
+                      )
+                    else ...[
+                      for (var i = 0; i < readyActive.length; i++)
+                        buildEntryCard(readyActive[i], i),
+                      if (hasPendingActive || showInitialSkeleton)
+                        const SpadaShimmer(
+                          key: ValueKey<String>('attendance-schedules-skeleton'),
+                          child: AttendanceScheduleCardSkeleton(),
+                        ),
+                    ],
+                    if (showRekamJejak) ...[
+                      const SizedBox(height: 26),
+                      SectionHeadingRow(
+                        title: 'Rekam Jejak',
+                        trailingText: rekamJejakCount > 0
+                            ? '$rekamJejakCount Total'
+                            : null,
+                      ),
+                      const SizedBox(height: 8),
+                      for (var i = 0; i < readyPast.length; i++)
+                        buildEntryCard(readyPast[i], i + readyActive.length),
+                      if (hasPendingPast)
+                        const SpadaShimmer(
+                          key: ValueKey<String>(
+                            'attendance-past-schedules-skeleton',
                           ),
-                          onOpenWeb: () => isLoggedIn
-                              ? _openUrl(
-                                  site,
-                                  readyEntries[i].course.attendanceUrl ??
-                                      readyEntries[i].course.viewUrl,
-                                  courseId: readyEntries[i].course.id,
-                                )
-                              : showSpadaLoginRequiredDialog(
-                                  context: context,
-                                  ref: ref,
-                                  site: site,
-                                ),
+                          child: AttendanceScheduleCardSkeleton(),
                         ),
-                      ),
-                    if (hasPendingEntries || showInitialSkeleton)
-                      const SpadaShimmer(
-                        key: ValueKey<String>('attendance-schedules-skeleton'),
-                        child: AttendanceScheduleCardSkeleton(),
-                      ),
+                    ],
                   ],
                 );
               },

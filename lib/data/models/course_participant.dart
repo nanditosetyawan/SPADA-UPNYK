@@ -35,6 +35,16 @@ String deduplicateSpadaDisplayName(String raw) {
   return firstHalf;
 }
 
+/// Kategori warna status akses terakhir partisipan pada mata kuliah:
+/// - [recent]: <= 24 jam (hijau)
+/// - [moderate]: > 24 jam s.d. 14 hari (merah)
+/// - [stale]: > 14 hari atau belum pernah akses (abu-abu)
+enum ParticipantActivityRecency {
+  recent,
+  moderate,
+  stale,
+}
+
 /// Satu peserta (dosen atau mahasiswa) pada halaman Partisipan SPADA
 /// (`/user/index.php?id=<courseId>`).
 class CourseParticipant {
@@ -62,6 +72,80 @@ class CourseParticipant {
   final String lastAccess;
 
   bool get hasCustomAvatar => avatarUrl != null && avatarUrl!.trim().isNotEmpty;
+
+  /// URL foto beresolusi penuh (`/f3`, 512px) untuk pratinjau lightbox agar
+  /// foto yang diperbesar tetap tajam saat diketuk.
+  String? get fullResAvatarUrl {
+    final url = avatarUrl?.trim();
+    if (url == null || url.isEmpty) return null;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return url;
+    final lower = uri.path.toLowerCase();
+    if (lower.contains('/user/icon/') &&
+        (lower.endsWith('/f1') || lower.endsWith('/f2'))) {
+      final upgradedPath =
+          '${uri.path.substring(0, uri.path.length - 1)}3';
+      return uri.replace(path: upgradedPath).toString();
+    }
+    return url;
+  }
+
+  /// Klasifikasi kebaruan akses terakhir untuk pewarnaan status riwayat aktif.
+  ParticipantActivityRecency get activityRecency =>
+      classifyLastAccessRecency(lastAccess);
+
+  static ParticipantActivityRecency classifyLastAccessRecency(String raw) {
+    final trimmed = raw.trim().toLowerCase();
+    if (trimmed.isEmpty ||
+        trimmed == 'never' ||
+        trimmed == 'tidak pernah' ||
+        trimmed == '-') {
+      return ParticipantActivityRecency.stale;
+    }
+    if (trimmed == 'now' || trimmed == 'sekarang' || trimmed == 'baru saja') {
+      return ParticipantActivityRecency.recent;
+    }
+
+    var totalHours = 0.0;
+    var matchedAny = false;
+    final matches = RegExp(
+      r'(\d+)\s*(years?|tahun|months?|bulan|weeks?|minggu|days?|hari|hours?|jam|mins?|minutes?|menit|secs?|seconds?|detik)\b',
+      caseSensitive: false,
+    ).allMatches(trimmed);
+
+    for (final m in matches) {
+      final value = int.tryParse(m.group(1) ?? '');
+      final unit = (m.group(2) ?? '').toLowerCase();
+      if (value == null) continue;
+      matchedAny = true;
+      if (unit.startsWith('year') || unit == 'tahun') {
+        totalHours += value * 365 * 24;
+      } else if (unit.startsWith('month') || unit == 'bulan') {
+        totalHours += value * 30 * 24;
+      } else if (unit.startsWith('week') || unit == 'minggu') {
+        totalHours += value * 7 * 24;
+      } else if (unit.startsWith('day') || unit == 'hari') {
+        totalHours += value * 24;
+      } else if (unit.startsWith('hour') || unit == 'jam') {
+        totalHours += value;
+      } else if (unit.startsWith('min') || unit == 'menit') {
+        totalHours += value / 60.0;
+      } else if (unit.startsWith('sec') || unit == 'detik') {
+        totalHours += value / 3600.0;
+      }
+    }
+
+    if (!matchedAny) {
+      return ParticipantActivityRecency.stale;
+    }
+    if (totalHours <= 24.0) {
+      return ParticipantActivityRecency.recent;
+    }
+    if (totalHours <= 14 * 24.0) {
+      return ParticipantActivityRecency.moderate;
+    }
+    return ParticipantActivityRecency.stale;
+  }
 
   bool get isTeacher {
     for (final role in roles) {

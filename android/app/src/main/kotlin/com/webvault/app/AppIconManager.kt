@@ -127,7 +127,9 @@ object AppIconManager {
     }
 
     /**
-     * Mengganti ikon aplikasi secara atomik & persisten.
+     * Mengganti ikon aplikasi secara atomik & persisten, lalu membersihkan
+     * direktori cache sementara aplikasi secara senyap di latar belakang
+     * (tanpa pop-up dan tanpa menyentuh database SQLite maupun kredensial/cookie).
      * Mengembalikan `true` bila berhasil atau sudah pada ikon yang sama.
      */
     fun setActiveIcon(context: Context, iconId: String): Boolean {
@@ -137,9 +139,57 @@ object AppIconManager {
         prefs.edit().putString(KEY_ACTIVE_ICON, target.id).commit()
         val ok = applyAliasStates(appCtx, target.id)
         if (ok) {
-            getNotificationIconPath(appCtx, target.id)
+            clearAppCacheSilently(appCtx)
         }
         return ok
+    }
+
+    /**
+     * Membersihkan cache sementara aplikasi (`cacheDir`, `externalCacheDir`,
+     * serta folder usang `filesDir/notif_icons`) secara senyap di thread latar.
+     *
+     * Aman 100% terhadap seluruh data SPADA:
+     * - TIDAK menyentuh `databases/` (SQLite matkul, tugas, materi, presensi).
+     * - TIDAK menyentuh `shared_prefs/` (`FlutterSecureStorage`, cookie, pengaturan).
+     * - TIDAK menyentuh `app_flutter/` atau berkas persisten lainnya.
+     */
+    fun clearAppCacheSilently(context: Context) {
+        val appCtx = context.applicationContext
+        Thread(
+            {
+                clearChildrenSafely(appCtx.cacheDir)
+                appCtx.externalCacheDir?.let { clearChildrenSafely(it) }
+                runCatching {
+                    appCtx.externalCacheDirs?.forEach { dir ->
+                        if (dir != null) clearChildrenSafely(dir)
+                    }
+                }
+                runCatching {
+                    val legacyNotifIcons = File(appCtx.filesDir, "notif_icons")
+                    if (legacyNotifIcons.exists()) {
+                        legacyNotifIcons.deleteRecursively()
+                    }
+                }
+            },
+            "spada-icon-cache-clean",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun clearChildrenSafely(dir: File?) {
+        if (dir == null || !dir.exists() || !dir.isDirectory) return
+        val children = runCatching { dir.listFiles() }.getOrNull() ?: return
+        for (child in children) {
+            runCatching {
+                if (child.isDirectory) {
+                    child.deleteRecursively()
+                } else {
+                    child.delete()
+                }
+            }
+        }
     }
 
     private fun mipmapResFor(iconId: String): Int = when (iconId) {

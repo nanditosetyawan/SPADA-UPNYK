@@ -703,7 +703,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
 
       expect(find.byType(TaskManualDoneButton), findsNothing);
-      expect(find.text('Tugas & Kuis (0 belum selesai)'), findsOneWidget);
+      expect(find.text('Tugas & Kuis'), findsOneWidget);
+      expect(find.textContaining('0 belum selesai'), findsNothing);
       expect(find.text('Ditandai selesai'), findsOneWidget);
 
       final detailCardFinder = find.byKey(

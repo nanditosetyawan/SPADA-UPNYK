@@ -18,6 +18,7 @@
         android:label="SPADA UPNYK"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security_config">
 
@@ -41,6 +42,7 @@
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
             android:label="SPADA UPNYK"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -54,6 +56,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_dark"
+            android:roundIcon="@mipmap/ic_launcher_dark"
             android:label="SPADA UPNYK"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -67,6 +70,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_lebaran"
+            android:roundIcon="@mipmap/ic_launcher_lebaran"
             android:label="SPADA UPNYK"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -80,6 +84,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_lebaran_dark"
+            android:roundIcon="@mipmap/ic_launcher_lebaran_dark"
             android:label="SPADA UPNYK"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -93,6 +98,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_christmas"
+            android:roundIcon="@mipmap/ic_launcher_christmas"
             android:label="SPADA UPNYK"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -106,6 +112,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_christmas_dark"
+            android:roundIcon="@mipmap/ic_launcher_christmas_dark"
             android:label="SPADA UPNYK"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -119,6 +126,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_imlek"
+            android:roundIcon="@mipmap/ic_launcher_imlek"
             android:label="SPADA UPNYK"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -132,6 +140,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_imlek_dark"
+            android:roundIcon="@mipmap/ic_launcher_imlek_dark"
             android:label="SPADA UPNYK"
             android:targetActivity=".MainActivity">
             <intent-filter>

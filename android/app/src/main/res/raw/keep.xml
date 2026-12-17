@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/notif_default,@raw/notif_urgent,@raw/notif_message,@raw/sectigo_dv_r36,@drawable/ic_stat_spada,@drawable/ic_bg_service_small" />
+    tools:keep="@raw/notif_default,@raw/notif_urgent,@raw/notif_message,@raw/sectigo_dv_r36,@drawable/ic_stat_spada,@drawable/ic_bg_service_small,@mipmap/ic_launcher,@mipmap/ic_launcher_*" />
 

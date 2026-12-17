@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webvault/core/theme/app_tokens.dart';
 import 'package:webvault/presentation/widgets/app_icon.dart';
@@ -331,6 +332,191 @@ void main() {
           ),
           isTrue,
         );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'mengetuk tombol overlay TextFieldTapRegion (Cut/Copy/Paste/Select all) tidak melepas fokus atau membatalkan seleksi',
+      (tester) async {
+        final ctrl = TextEditingController(text: 'dasar-dasar pemrograman');
+        final focusNode = FocusNode();
+        addTearDown(() {
+          ctrl.dispose();
+          focusNode.dispose();
+        });
+
+        var selectAllFired = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              backgroundColor: AppColors.bgCanvas,
+              body: Column(
+                children: [
+                  const SizedBox(height: 24),
+                  // Simulasi overlay toolbar Cut/Copy/Paste/Select all bawaan
+                  // Flutter yang dibungkus TextFieldTapRegion (groupId EditableText).
+                  TextFieldTapRegion(
+                    child: TextButton(
+                      key: const ValueKey<String>('mock-toolbar-select-all'),
+                      onPressed: () {
+                        selectAllFired = true;
+                        ctrl.selection = TextSelection(
+                          baseOffset: 0,
+                          extentOffset: ctrl.text.length,
+                        );
+                      },
+                      child: const Text('Select all'),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: GlowSearchBar(
+                      controller: ctrl,
+                      focusNode: focusNode,
+                      hintText: 'Cari...',
+                    ),
+                  ),
+                  const Expanded(child: SizedBox.expand()),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(TextField));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(focusNode.hasFocus, isTrue);
+
+        ctrl.selection = const TextSelection(baseOffset: 12, extentOffset: 23);
+        await tester.pump();
+
+        // Ketuk tombol toolbar di luar bounding box GlowSearchBar namun di dalam TextFieldTapRegion.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('mock-toolbar-select-all')),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(selectAllFired, isTrue);
+        expect(focusNode.hasFocus, isTrue);
+        expect(ctrl.selection.baseOffset, 0);
+        expect(ctrl.selection.extentOffset, ctrl.text.length);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'toolbar Android asli Flutter (Select all, Copy, Cut) bekerja tanpa melepas fokus atau menghapus pilihan',
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      (tester) async {
+        String? clipboardText;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              final args = call.arguments as Map<Object?, Object?>?;
+              clipboardText = args?['text'] as String?;
+              return null;
+            }
+            if (call.method == 'Clipboard.getData') {
+              return clipboardText == null
+                  ? null
+                  : <String, Object?>{'text': clipboardText};
+            }
+            if (call.method == 'Clipboard.hasStrings') {
+              return <String, Object?>{'value': clipboardText != null};
+            }
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          );
+        });
+
+        final ctrl = TextEditingController(text: 'dasar-dasar pemrograman');
+        final focusNode = FocusNode();
+        addTearDown(() {
+          ctrl.dispose();
+          focusNode.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              backgroundColor: AppColors.bgCanvas,
+              body: Column(
+                children: [
+                  const SizedBox(height: 120),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: GlowSearchBar(
+                      controller: ctrl,
+                      focusNode: focusNode,
+                      hintText: 'Cari...',
+                    ),
+                  ),
+                  const Expanded(child: SizedBox.expand()),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(TextField));
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(focusNode.hasFocus, isTrue);
+
+        // Blok sebagian teks lalu tampilkan AdaptiveTextSelectionToolbar Android asli.
+        ctrl.selection = const TextSelection(baseOffset: 12, extentOffset: 19);
+        await tester.pump();
+        final editableState =
+            tester.state<EditableTextState>(find.byType(EditableText));
+        editableState.showToolbar();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(find.text('Copy'), findsOneWidget);
+        expect(find.text('Cut'), findsOneWidget);
+        expect(find.text('Select all'), findsOneWidget);
+
+        // 1. Ketuk Select all pada toolbar asli -> fokus tetap hidup & seluruh teks terblok.
+        await tester.tap(find.text('Select all'));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(focusNode.hasFocus, isTrue);
+        expect(ctrl.selection.baseOffset, 0);
+        expect(ctrl.selection.extentOffset, ctrl.text.length);
+
+        // 2. Ketuk Copy -> isi clipboard terisi penuh & fokus tetap aktif.
+        editableState.showToolbar();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Copy'));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(clipboardText, 'dasar-dasar pemrograman');
+        expect(focusNode.hasFocus, isTrue);
+
+        // 3. Blok kembali & ketuk Cut -> teks terpotong ke clipboard & fokus tetap aktif.
+        ctrl.selection = const TextSelection(baseOffset: 0, extentOffset: 12);
+        await tester.pump();
+        editableState.showToolbar();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Cut'));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(clipboardText, 'dasar-dasar ');
+        expect(ctrl.text, 'pemrograman');
+        expect(focusNode.hasFocus, isTrue);
+
+        // 4. Ketuk area luar search bar tetap melepas fokus secara bersih.
+        await tester.tapAt(const Offset(160, 500));
+        await tester.pumpAndSettle();
+        expect(focusNode.hasFocus, isFalse);
         expect(tester.takeException(), isNull);
       },
     );

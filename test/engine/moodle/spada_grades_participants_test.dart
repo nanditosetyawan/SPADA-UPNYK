@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,13 +26,17 @@ import 'package:webvault/presentation/screens/courses_screen.dart';
 import 'package:webvault/presentation/screens/home_screen.dart';
 import 'package:webvault/presentation/widgets/course_banner_card.dart';
 import 'package:webvault/presentation/widgets/priority_deadline_card.dart';
+import 'package:webvault/presentation/widgets/soft_components.dart';
 import 'package:webvault/presentation/widgets/spada_skeleton.dart';
 import 'package:webvault/presentation/widgets/spada_sync_dialog.dart';
 
 class _MemVault extends SecureVaultService {
+  _MemVault({this.config = const AppSecurityConfig()});
+
+  final AppSecurityConfig config;
+
   @override
-  Future<AppSecurityConfig> readSecurityConfig() async =>
-      const AppSecurityConfig();
+  Future<AppSecurityConfig> readSecurityConfig() async => config;
 }
 
 class _StubAcademicRepo extends AcademicRepository {
@@ -100,6 +106,46 @@ void main() {
       expect(
         deduplicateSpadaDisplayName('Andi Joko Putra'),
         'Andi Joko Putra',
+      );
+    });
+
+    test('mengklasifikasikan warna akses terakhir <=24 jam hijau, hari merah, lama abu-abu',
+        () {
+      expect(
+        CourseParticipant.classifyLastAccessRecency('now'),
+        ParticipantActivityRecency.recent,
+      );
+      expect(
+        CourseParticipant.classifyLastAccessRecency('3 mins 14 secs'),
+        ParticipantActivityRecency.recent,
+      );
+      expect(
+        CourseParticipant.classifyLastAccessRecency('1 hour 4 mins'),
+        ParticipantActivityRecency.recent,
+      );
+      expect(
+        CourseParticipant.classifyLastAccessRecency('23 hours 59 mins'),
+        ParticipantActivityRecency.recent,
+      );
+      expect(
+        CourseParticipant.classifyLastAccessRecency('3 days 7 hours'),
+        ParticipantActivityRecency.moderate,
+      );
+      expect(
+        CourseParticipant.classifyLastAccessRecency('14 days'),
+        ParticipantActivityRecency.moderate,
+      );
+      expect(
+        CourseParticipant.classifyLastAccessRecency('15 days 18 hours'),
+        ParticipantActivityRecency.stale,
+      );
+      expect(
+        CourseParticipant.classifyLastAccessRecency('2 months 3 days'),
+        ParticipantActivityRecency.stale,
+      );
+      expect(
+        CourseParticipant.classifyLastAccessRecency('Never'),
+        ParticipantActivityRecency.stale,
       );
     });
   });
@@ -319,11 +365,19 @@ void main() {
 
   group('CourseGradesScreen & CourseParticipantsScreen (300x640 narrow-safe)',
       () {
-    testWidgets('CourseGradesScreen merender total, bobot, kontribusi & feedback',
+    testWidgets(
+        'CourseGradesScreen merender feedback netral anti-slop, expand halus teks panjang, bingkai gambar min/max + lightbox tanpa redirect web, & refresh nyata',
         (tester) async {
-      tester.view.physicalSize = const Size(300, 640);
+      tester.view.physicalSize = const Size(340, 740);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
+
+      // 1x1 PNG valid untuk menguji bingkai gambar feedback & lightbox tanpa jaringan.
+      final tinyPng = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      );
+      const feedbackImgUrl =
+          'https://spada.upnyk.ac.id/pluginfile.php/1188752/grade/feedback/7876094/image.png';
 
       final site = SpadaPreset.createProfile(id: 'spada-grade-ui');
       const course = SiteCourse(
@@ -331,9 +385,12 @@ void main() {
         siteId: 'spada-grade-ui',
         remoteCourseId: 51365,
         shortname: '261211',
-        fullname: 'Audit TI SI-A (20261)',
+        fullname: 'Praktikum Algoritma &amp; Struktur Data SI-A (20261)',
         viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=51365',
       );
+
+      const longFeedback =
+          'Tambahkan variabel total untuk menampung jumlah seluruh mahasiswa agar data lama tidak tertimpa ketika proses input ulang dijalankan berulang kali di fungsi utama.';
 
       final report = CourseGradeReport(
         courseId: 51365,
@@ -351,20 +408,48 @@ void main() {
         rows: const <CourseGradeRow>[
           CourseGradeRow(
             id: 'r1',
-            title: 'Tugas Audit ISO 25010',
+            title: 'Tugas Struct',
             kind: CourseGradeRowKind.item,
             level: 2,
             moduleType: 'assign',
+            itemUrl: 'https://spada.upnyk.ac.id/mod/assign/view.php?id=901',
             calculatedWeight: '30.00 %',
             grade: '92.00',
             range: '0 - 100',
             percentage: '92.00 %',
-            feedback: 'Analisis sangat rapi dan lengkap.',
+            feedback: longFeedback,
             contributionToCourseTotal: '27.60 %',
+          ),
+          CourseGradeRow(
+            id: 'r2',
+            title: 'Hasil Akhir',
+            kind: CourseGradeRowKind.item,
+            level: 2,
+            moduleType: 'assign',
+            itemUrl: 'https://spada.upnyk.ac.id/mod/assign/view.php?id=902',
+            calculatedWeight: '20.00 %',
+            grade: '-',
+            range: '0 - 100',
+            percentage: '-',
+            feedbackImageUrls: <String>[feedbackImgUrl],
+            contributionToCourseTotal: '-',
+          ),
+          CourseGradeRow(
+            id: 'r3',
+            title: 'Unggah Tugas 1',
+            kind: CourseGradeRowKind.item,
+            level: 2,
+            moduleType: 'assign',
+            calculatedWeight: '10.00 %',
+            grade: '-',
+            range: '0 - 100',
+            percentage: '-',
+            contributionToCourseTotal: '-',
           ),
         ],
       );
 
+      var gradeFetchCount = 0;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -373,8 +458,13 @@ void main() {
               remoteCourseId: course.remoteCourseId,
               courseName: course.fullname,
             )).overrideWith(
-              (ref) async => CourseGradeFetchResult(ok: true, report: report),
+              (ref) async {
+                gradeFetchCount++;
+                return CourseGradeFetchResult(ok: true, report: report);
+              },
             ),
+            spadaAuthImageBytesProvider((site: site, url: feedbackImgUrl))
+                .overrideWith((ref) async => tinyPng),
           ],
           child: MaterialApp(
             theme: AppTheme.light(),
@@ -384,22 +474,130 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // 1. Subjudul HTML terdekode bersih (tidak ada &amp; mentah).
       expect(find.text('Nilai Mata Kuliah'), findsOneWidget);
+      expect(
+        find.text('Praktikum Algoritma & Struktur Data SI-A (20261)'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('&amp;'), findsNothing);
       expect(find.text('91.00'), findsOneWidget);
-      expect(find.text('Tugas Audit ISO 25010'), findsOneWidget);
+      expect(find.text('Tugas Struct'), findsOneWidget);
       expect(find.text('30.00 %'), findsOneWidget);
       expect(find.text('27.60 %'), findsOneWidget);
-      expect(find.text('Feedback Dosen'), findsOneWidget);
-      expect(find.text('Analisis sangat rapi dan lengkap.'), findsOneWidget);
+
+      // 2. Kotak feedback memakai warna netral (bgCanvas), bukan biru mencolok (infoBg).
+      final feedbackContainer = tester.widget<Container>(
+        find.byKey(const ValueKey<String>('grade_feedback_box_r1')),
+      );
+      final feedbackDeco = feedbackContainer.decoration! as BoxDecoration;
+      expect(feedbackDeco.color, AppColors.bgCanvas);
+      expect(feedbackDeco.color, isNot(AppColors.infoBg));
+
+      // 3. Feedback panjang terpotong 2 baris lalu mengembang halus saat diketuk.
+      final toggleFinder =
+          find.byKey(const ValueKey<String>('grade_feedback_toggle_r1'));
+      expect(toggleFinder, findsOneWidget);
+      final collapsedHeight = tester
+          .getSize(find.byKey(const ValueKey<String>('grade_feedback_box_r1')))
+          .height;
+      await tester.tap(toggleFinder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      final midHeight = tester
+          .getSize(find.byKey(const ValueKey<String>('grade_feedback_box_r1')))
+          .height;
+      expect(midHeight, greaterThan(collapsedHeight));
+      await tester.pumpAndSettle();
+      final expandedHeight = tester
+          .getSize(find.byKey(const ValueKey<String>('grade_feedback_box_r1')))
+          .height;
+      expect(expandedHeight, greaterThan(midHeight));
+
+      // Ketuk ulang menutup kembali ke tinggi ringkas.
+      await tester.tap(toggleFinder);
+      await tester.pumpAndSettle();
+      final recollapsedHeight = tester
+          .getSize(find.byKey(const ValueKey<String>('grade_feedback_box_r1')))
+          .height;
+      expect((recollapsedHeight - collapsedHeight).abs(), lessThanOrEqualTo(1.0));
+
+      // 4. Gambar feedback memiliki tinggi terikat [72..92], fit contain, dan ketuk buka lightbox (bukan web).
+      final imgFinder = find.byKey(
+        ValueKey<String>('grade_feedback_image_${feedbackImgUrl.hashCode}'),
+      );
+      await tester.scrollUntilVisible(
+        imgFinder,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      final imgFrameSize = tester.getSize(imgFinder);
+      expect(imgFrameSize.height, greaterThanOrEqualTo(72.0));
+      expect(imgFrameSize.height, lessThanOrEqualTo(92.0));
+      final previewImage = tester.widget<Image>(
+        find.descendant(of: imgFinder, matching: find.byType(Image)),
+      );
+      expect(previewImage.fit, BoxFit.contain);
+
+      await tester.tap(imgFinder);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('grade_feedback_lightbox_image')),
+        findsOneWidget,
+      );
+      expect(find.text('Buka Aktivitas di SPADA'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('grade_feedback_lightbox_close')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('grade_feedback_lightbox_image')),
+        findsNothing,
+      );
+
+      // 5. Kartu tanpa feedback tampil bersih tanpa teks berulang di kartu daftar.
+      await tester.scrollUntilVisible(
+        find.text('Unggah Tugas 1'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Feedback: Belum ada catatan dosen'), findsNothing);
+
+      // Ketuk item nilai membuka sheet detail (bukan langsung WebView).
+      await tester.tap(find.text('Unggah Tugas 1'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Belum ada feedback dari dosen untuk item penilaian ini.'),
+        findsOneWidget,
+      );
+      Navigator.of(tester.element(find.text('Unggah Tugas 1').first)).pop();
+      await tester.pumpAndSettle();
+
+      // 6. Tombol refresh kanan atas memuat ulang provider nilai secara nyata.
+      expect(gradeFetchCount, 1);
+      await tester.tap(find.byTooltip('Muat ulang nilai dari SPADA'));
+      await tester.pumpAndSettle();
+      expect(gradeFetchCount, 2);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets(
-        'CourseParticipantsScreen menampilkan filter peran & pencarian bersih di 300x640',
+        'CourseParticipantsScreen memakai PillSearchBar, segmen anti-slop angka terpilih saja, warna akses, dan lightbox foto kotak',
         (tester) async {
       tester.view.physicalSize = const Size(300, 640);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
+
+      // 1x1 PNG valid untuk menguji lightbox foto profil tanpa jaringan.
+      final tinyPng = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      );
+      const dosenAvatarF1 =
+          'https://spada.upnyk.ac.id/pluginfile.php/3679/user/icon/trema/f1?rev=4693';
+      const dosenAvatarF3 =
+          'https://spada.upnyk.ac.id/pluginfile.php/3679/user/icon/trema/f3?rev=4693';
 
       final site = SpadaPreset.createProfile(id: 'spada-part-ui');
       const course = SiteCourse(
@@ -414,13 +612,14 @@ void main() {
       final report = CourseParticipantsReport(
         courseId: 51365,
         courseName: course.fullname,
-        totalFound: 2,
+        totalFound: 3,
         fetchedAt: 1700000000000,
         participants: const <CourseParticipant>[
           CourseParticipant(
             userId: 332,
             rawName: 'Juwairiah Juwairiah',
             displayName: 'Juwairiah',
+            avatarUrl: dosenAvatarF1,
             roles: <String>['Teacher'],
             lastAccess: '1 hour 4 mins',
           ),
@@ -432,9 +631,17 @@ void main() {
             groups: <String>['Kelompok 2'],
             lastAccess: '3 days 7 hours',
           ),
+          CourseParticipant(
+            userId: 32610,
+            rawName: 'Luri Ayudia Anjani',
+            displayName: 'Luri Ayudia Anjani',
+            roles: <String>['Student'],
+            lastAccess: '25 days 2 hours',
+          ),
         ],
       );
 
+      var partFetchCount = 0;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -443,29 +650,73 @@ void main() {
               remoteCourseId: course.remoteCourseId,
               courseName: course.fullname,
             )).overrideWith(
-              (ref) async =>
-                  CourseParticipantsFetchResult(ok: true, report: report),
+              (ref) async {
+                partFetchCount++;
+                return CourseParticipantsFetchResult(ok: true, report: report);
+              },
             ),
+            spadaAuthImageBytesProvider((site: site, url: dosenAvatarF1))
+                .overrideWith((ref) async => tinyPng),
+            spadaAuthImageBytesProvider((site: site, url: dosenAvatarF3))
+                .overrideWith((ref) async => tinyPng),
           ],
           child: MaterialApp(
             theme: AppTheme.light(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
             home: CourseParticipantsScreen(site: site, course: course),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
+      // Partisipan menyembunyikan kode semester `(20261)` di subjudul & refresh memuat ulang data.
+      expect(find.text('Audit TI SI-A'), findsOneWidget);
+      expect(find.textContaining('(20261)'), findsNothing);
+
+      // Search bar identik dengan Home (`PillSearchBar`).
+      expect(find.byType(PillSearchBar), findsOneWidget);
       expect(find.text('Partisipan'), findsOneWidget);
       expect(find.text('Juwairiah'), findsOneWidget);
       expect(find.text('Alif Shatrya Timurlangit'), findsOneWidget);
-      expect(find.text('Dosen (1)'), findsOneWidget);
-      expect(find.text('Mahasiswa (1)'), findsOneWidget);
-      expect(find.text('Kelompok 2'), findsOneWidget);
 
-      await tester.tap(find.text('Dosen (1)'));
+      // Angka filter hanya tampil di segmen terpilih (`Semua` = 3), bukan di `Dosen` / `Mahasiswa`.
+      expect(find.byKey(const ValueKey<String>('seg_count_Semua_3')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('seg_count_Dosen_1')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('seg_count_Mahasiswa_2')), findsNothing);
+
+      // Warna status akses terakhir: <=24j hijau, hari merah, lama abu-abu.
+      final recentTxt = tester.widget<Text>(find.text('1 jam 4 menit lalu'));
+      expect(recentTxt.style?.color, AppColors.deadlineSuccessText);
+      final moderateTxt = tester.widget<Text>(find.text('3 hari 7 jam lalu'));
+      expect(moderateTxt.style?.color, AppColors.dangerFg);
+
+      // Ketuk foto profil -> membuka lightbox kotak tanpa frame + tombol silang.
+      await tester.tap(find.byKey(const ValueKey<String>('participant_avatar_332')));
       await tester.pumpAndSettle();
+      final imgRect = tester.getRect(
+        find.byKey(const ValueKey<String>('avatar_lightbox_image')),
+      );
+      expect((imgRect.width - imgRect.height).abs(), lessThanOrEqualTo(1.0));
+      await tester.tap(find.byKey(const ValueKey<String>('avatar_lightbox_close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('avatar_lightbox_image')), findsNothing);
+
+      // Pindah ke segmen `Dosen`: angka muncul di `Dosen` dan hilang dari `Semua`.
+      await tester.tap(find.byKey(const ValueKey<String>('role_seg_teacher')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('seg_count_Dosen_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('seg_count_Semua_3')), findsNothing);
       expect(find.text('Juwairiah'), findsOneWidget);
       expect(find.text('Alif Shatrya Timurlangit'), findsNothing);
+
+      // Tombol refresh di kanan atas benar-benar memanggil ulang provider partisipan.
+      expect(partFetchCount, 1);
+      await tester.tap(find.byTooltip('Muat ulang partisipan dari SPADA'));
+      await tester.pumpAndSettle();
+      expect(partFetchCount, 2);
       expect(tester.takeException(), isNull);
     });
   });
@@ -813,6 +1064,244 @@ void main() {
       expect(find.text('Audit TI SI-A (20261)'), findsOneWidget);
       expect(find.text('Etika Profesi TI SI-A (20261)'), findsNothing);
       expect(find.byType(AttendanceScheduleCardSkeleton), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'AttendanceHubScreen memisahkan Jadwal Pengingat aktif dan Rekam Jejak (<N> Total) saat Semua Semester aktif',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final site = SpadaPreset.createProfile(id: 'spada-rekam-jejak')
+          .copyWith(authStatus: AuthStatus.active);
+      final activeCourse = SiteCourse(
+        id: 'spada-rekam-jejak:1',
+        siteId: site.id,
+        remoteCourseId: 1,
+        shortname: 'MK1',
+        fullname: 'Audit TI SI-A (20261)',
+        semesterCode: '20261',
+        isCurrentSemester: true,
+        viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=1',
+        baselineSyncedAt: now,
+      );
+      final pastCourse1 = SiteCourse(
+        id: 'spada-rekam-jejak:2',
+        siteId: site.id,
+        remoteCourseId: 2,
+        shortname: 'MK2',
+        fullname: 'Arsitektur SI/TI Perusahaan SI-B (20252)',
+        semesterCode: '20252',
+        isCurrentSemester: false,
+        viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=2',
+        baselineSyncedAt: now,
+      );
+      final pastCourse2 = SiteCourse(
+        id: 'spada-rekam-jejak:3',
+        siteId: site.id,
+        remoteCourseId: 3,
+        shortname: 'MK3',
+        fullname: 'Manajemen Proses Bisnis SI-B (20252)',
+        semesterCode: '20252',
+        isCurrentSemester: false,
+        viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=3',
+        baselineSyncedAt: now,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            secureVaultProvider.overrideWithValue(
+              _MemVault(
+                config: const AppSecurityConfig(showAllSemesters: true),
+              ),
+            ),
+            spadaAccountProvider.overrideWith(
+              (ref) async => SpadaAccountSnapshot(
+                site: site,
+                isLoggedIn: true,
+                username: '124240083',
+                displayName: 'Dito',
+              ),
+            ),
+            courseSummariesProvider((siteId: site.id, currentOnly: false))
+                .overrideWith(
+              (ref) async => <CourseSummary>[
+                CourseSummary(
+                  course: activeCourse,
+                  totalTasks: 0,
+                  pendingTasks: 0,
+                  materialCount: 2,
+                  scheduleCount: 1,
+                ),
+                CourseSummary(
+                  course: pastCourse1,
+                  totalTasks: 0,
+                  pendingTasks: 0,
+                  materialCount: 5,
+                  scheduleCount: 0,
+                ),
+                CourseSummary(
+                  course: pastCourse2,
+                  totalTasks: 0,
+                  pendingTasks: 0,
+                  materialCount: 4,
+                  scheduleCount: 0,
+                ),
+              ],
+            ),
+            siteAttendanceSessionsProvider(site.id).overrideWith(
+              (ref) async => const <AttendanceSessionWithCourse>[],
+            ),
+            siteSchedulesProvider(site.id).overrideWith(
+              (ref) async => <AttendanceScheduleWithCourse>[
+                AttendanceScheduleWithCourse(
+                  course: activeCourse,
+                  schedule: AttendanceSchedule(
+                    id: 'sch-active',
+                    siteId: site.id,
+                    courseId: activeCourse.id,
+                    weekday: 1,
+                    startMinute: 450,
+                    endMinute: 570,
+                    leadMinutes: 5,
+                    isEnabled: true,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+            home: const Scaffold(body: AttendanceHubScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Rekam Jejak'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Jadwal Pengingat'), findsOneWidget);
+      expect(find.text('1 aktif'), findsOneWidget);
+      expect(find.text('Rekam Jejak'), findsOneWidget);
+      expect(find.text('2 Total'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'CoursesScreen mengganti tombol kanan atas jadi sortir dengan pop-up 4 opsi dan mengurutkan kartu',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final site = SpadaPreset.createProfile(id: 'spada-sort-dl')
+          .copyWith(authStatus: AuthStatus.active);
+      final course = SiteCourse(
+        id: 'spada-sort-dl:1',
+        siteId: site.id,
+        remoteCourseId: 1,
+        shortname: 'MK1',
+        fullname: 'Audit TI SI-A (20261)',
+        semesterCode: '20261',
+        viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=1',
+        baselineSyncedAt: now,
+      );
+
+      final taskAlpha = CourseTaskWithCourse(
+        course: course,
+        pendingCountInCourse: 2,
+        item: CourseItem(
+          id: 't-a',
+          siteId: site.id,
+          courseId: course.id,
+          remoteCmid: '101',
+          moduleType: 'assign',
+          category: CourseItemCategory.task,
+          title: 'Analisis Awal',
+          dueAt: now + const Duration(hours: 6).inMilliseconds,
+          firstSeenAt: now,
+          updatedAt: now,
+        ),
+      );
+      final taskZeta = CourseTaskWithCourse(
+        course: course,
+        pendingCountInCourse: 2,
+        item: CourseItem(
+          id: 't-z',
+          siteId: site.id,
+          courseId: course.id,
+          remoteCmid: '102',
+          moduleType: 'assign',
+          category: CourseItemCategory.task,
+          title: 'Zeta Laporan Akhir',
+          dueAt: now + const Duration(hours: 48).inMilliseconds,
+          firstSeenAt: now,
+          updatedAt: now,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            academicRepositoryProvider
+                .overrideWithValue(_StubAcademicRepo(<SiteCourse>[course])),
+            secureVaultProvider.overrideWithValue(_MemVault()),
+            siteTasksProvider((siteId: site.id, currentOnly: true)).overrideWith(
+              (ref) async => <CourseTaskWithCourse>[taskAlpha, taskZeta],
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+            home: CoursesScreen(site: site),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tombol kanan atas adalah tombol sortir, bukan tombol sync.
+      expect(find.byKey(const ValueKey<String>('deadline_sort_button')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('deadline_sort_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('A ke Z'), findsOneWidget);
+      expect(find.text('Z ke A'), findsOneWidget);
+      expect(find.text('Terbaru ke Terlama'), findsOneWidget);
+      expect(find.text('Terlama ke Terbaru'), findsOneWidget);
+
+      // Pilih Z ke A -> `Zeta Laporan Akhir` naik di atas `Analisis Awal`.
+      await tester.tap(find.text('Z ke A'));
+      await tester.pumpAndSettle();
+      final zetaTop = tester.getTopLeft(find.text('Zeta Laporan Akhir')).dy;
+      final alphaTop = tester.getTopLeft(find.text('Analisis Awal')).dy;
+      expect(zetaTop, lessThan(alphaTop));
+
+      // Pilih Terlama ke Terbaru -> `Analisis Awal` (+6j) naik di atas `Zeta Laporan Akhir` (+48j).
+      await tester.tap(find.byKey(const ValueKey<String>('deadline_sort_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terlama ke Terbaru'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.text('Analisis Awal')).dy,
+        lessThan(tester.getTopLeft(find.text('Zeta Laporan Akhir')).dy),
+      );
       expect(tester.takeException(), isNull);
     });
   });

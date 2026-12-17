@@ -44,9 +44,6 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AppIconManager.reconcileIfNeeded(applicationContext)
-        Thread {
-            AppIconManager.getNotificationIconPath(applicationContext)
-        }.start()
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
         MethodChannel(messenger, CHANNEL)
