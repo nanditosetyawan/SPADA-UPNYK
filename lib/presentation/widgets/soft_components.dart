@@ -758,26 +758,48 @@ class _SoftCircleIconButtonState extends State<SoftCircleIconButton>
   }
 }
 
-/// Header bagian standar dengan aksi opsional di kanan.
+/// Header bagian standar dengan aksi tombol opsional (`actionLabel` +
+/// `onAction`) atau label penghitung non-interaktif (`trailingText`) di kanan.
 class SectionHeadingRow extends StatelessWidget {
   const SectionHeadingRow({
     super.key,
     required this.title,
     this.actionLabel,
     this.onAction,
+    this.trailingText,
+    this.trailingAccent = false,
   });
 
   final String title;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final String? trailingText;
+  final bool trailingAccent;
 
   @override
   Widget build(BuildContext context) {
+    final hasAction = actionLabel != null && onAction != null;
+    final hasTrailing = !hasAction &&
+        trailingText != null &&
+        trailingText!.trim().isNotEmpty;
+    final trailingStyle = trailingAccent
+        ? const TextStyle(
+            fontFamily: AppTextStyles.fontFamily,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: AppColors.accentBlue,
+          )
+        : AppTextStyles.caption.copyWith(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textOnInput,
+          );
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 235 ||
             MediaQuery.textScalerOf(context).scale(1) > 1.45;
-        if (compact && actionLabel != null && onAction != null) {
+        if (compact && hasAction) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -799,6 +821,16 @@ class SectionHeadingRow extends StatelessWidget {
             ],
           );
         }
+        if (compact && hasTrailing) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: AppTextStyles.sectionHeading),
+              const SizedBox(height: 2),
+              Text(trailingText!, style: trailingStyle),
+            ],
+          );
+        }
         return Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -810,7 +842,7 @@ class SectionHeadingRow extends StatelessWidget {
                 style: AppTextStyles.sectionHeading,
               ),
             ),
-            if (actionLabel != null && onAction != null) ...[
+            if (hasAction) ...[
               const SizedBox(width: 8),
               Flexible(
                 flex: 0,
@@ -828,6 +860,18 @@ class SectionHeadingRow extends StatelessWidget {
                     textAlign: TextAlign.right,
                     overflow: TextOverflow.ellipsis,
                   ),
+                ),
+              ),
+            ] else if (hasTrailing) ...[
+              const SizedBox(width: 8),
+              Flexible(
+                flex: 0,
+                child: Text(
+                  trailingText!,
+                  maxLines: 1,
+                  textAlign: TextAlign.right,
+                  overflow: TextOverflow.ellipsis,
+                  style: trailingStyle,
                 ),
               ),
             ],

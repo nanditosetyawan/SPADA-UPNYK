@@ -625,7 +625,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 
-      // Tab Deadline memakai PriorityDeadlineCard tanpa tombol fisik.
+      // Halaman khusus Deadline Prioritas memakai PriorityDeadlineCard tanpa tab & tanpa tombol fisik.
+      expect(find.text('Deadline Prioritas'), findsOneWidget);
+      expect(find.byType(TabBar), findsNothing);
       expect(find.byType(TaskManualDoneButton), findsNothing);
       expect(find.byType(PriorityDeadlineCard), findsNWidgets(2));
       expect(find.text('Ditandai selesai'), findsOneWidget);
@@ -672,7 +674,8 @@ void main() {
       expect(toggles, [true, false]);
       expect(backdropFinder, findsNothing);
 
-      // Pastikan CourseDetailScreen tetap berfungsi tanpa regresi.
+      // Pastikan CourseDetailScreen juga memakai kartu tugas tanpa tombol fisik
+      // dengan tekan lama sorotan blur untuk Batal tandai selesai.
       repo.items[0] = task.copyWith(manualCompleted: true);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
@@ -696,9 +699,34 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
 
-      expect(find.textContaining('Status: Ditandai selesai'), findsOneWidget);
+      expect(find.byType(TaskManualDoneButton), findsNothing);
+      expect(find.text('Tugas & Kuis (0 belum selesai)'), findsOneWidget);
+      expect(find.text('Ditandai selesai'), findsOneWidget);
+
+      final detailCardFinder = find.byKey(
+        ValueKey<String>('detail_task_card_${task.id}'),
+      );
+      await tester.scrollUntilVisible(
+        detailCardFinder,
+        140,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      await tester.longPress(detailCardFinder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(backdropFinder, findsOneWidget);
+      expect(find.text('Batal tandai selesai'), findsOneWidget);
+
+      await tester.tap(flyActionFinder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(toggles, [true, false, false]);
+      expect(backdropFinder, findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

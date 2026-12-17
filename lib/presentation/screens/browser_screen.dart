@@ -909,8 +909,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
           actions: [
             if (SpadaParser.isMoodleSite(_site))
               IconButton(
-                tooltip: 'Matkul & Deadline',
-                icon: const AppSvgIcon(AppIcons.book, size: 20),
+                tooltip: 'Deadline Prioritas',
+                icon: const AppSvgIcon(AppIcons.assignment, size: 20),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => CoursesScreen(site: _site),

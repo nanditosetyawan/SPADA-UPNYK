@@ -8,18 +8,27 @@ import '../../data/models/attendance_session.dart';
 import '../../data/models/course_item.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
+import '../../data/repositories/academic_repository.dart';
 import '../providers/academic_provider.dart';
 import '../providers/app_providers.dart';
 import '../widgets/app_icon.dart';
+import '../widgets/course_banner_card.dart';
+import '../widgets/priority_deadline_card.dart';
+import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_sync_dialog.dart';
 import '../widgets/task_manual_done_button.dart';
 import 'browser_screen.dart';
 import 'courses_screen.dart';
 
-/// Detail satu mata kuliah: tautan halaman SPADA, riwayat sesi presensi
-/// terdeteksi, daftar tugas & deadline, serta daftar materi kuliah.
-/// Pengaturan notifikasi dan suara terpusat di halaman Setting Profil.
+/// Detail satu mata kuliah bergaya Soft-UI Editorial (anti-slop):
+/// - Header sub-halaman konsisten (`SoftSubPageHeader`) dengan tarik-segarkan
+///   memantul (`SoftBounceRefreshScrollView`).
+/// - Hero kartu mata kuliah dengan kanopi cover lembut + dok aksi datar terukur.
+/// - Akordeon sesi presensi kustom (`AnimatedSize` + `AnimatedRotation`).
+/// - Tugas & Kuis sebagai kartu individual tanpa tombol fisik (tekan lama
+///   membuka sorotan blur untuk `Tandai selesai` / `Batal tandai selesai`).
+/// - Indeks Materi Kuliah berpemisah hairline dengan label tipe alami.
 class CourseDetailScreen extends ConsumerStatefulWidget {
   const CourseDetailScreen({
     super.key,
@@ -39,49 +48,74 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
   bool _autoSynced = false;
   final Set<String> _togglingTaskIds = <String>{};
 
-  Future<void> _toggleManualDone(CourseItem item) async {
-    if (_togglingTaskIds.contains(item.id)) return;
-    final nextCompleted = !item.manualCompleted;
+  Future<DeadlineToggleActionResult> _executeManualDoneToggle(
+    CourseItem item, {
+    required bool completed,
+  }) async {
+    if (_togglingTaskIds.contains(item.id)) {
+      return (
+        ok: false,
+        authExpired: false,
+        errorMessage: 'Sedang memproses perubahan status...',
+      );
+    }
     setState(() => _togglingTaskIds.add(item.id));
-    final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       final res = await ref
           .read(spadaSyncServiceProvider)
           .toggleTaskManualCompletion(
             widget.site,
             item,
-            completed: nextCompleted,
+            completed: completed,
           );
-      if (!mounted) return;
+      if (!mounted) return res;
       if (res.ok) {
         ref.invalidate(courseDetailProvider(widget.courseId));
         invalidateSpadaAcademicProviders(ref, widget.site.id);
-        messenger?.hideCurrentSnackBar();
-        messenger?.showSnackBar(
-          SnackBar(
-            content: Text(
-              nextCompleted
-                  ? '"${item.title}" ditandai selesai di SPADA.'
-                  : 'Tanda selesai "${item.title}" dibatalkan.',
-            ),
-          ),
-        );
-      } else {
-        messenger?.hideCurrentSnackBar();
-        messenger?.showSnackBar(
-          SnackBar(
-            content: Text(
-              res.authExpired
-                  ? 'Sesi SPADA habis. Silakan buka SPADA untuk masuk.'
-                  : (res.errorMessage ??
-                      'Gagal mengubah status selesai di SPADA.'),
-            ),
-          ),
-        );
       }
+      return res;
     } finally {
       if (mounted) setState(() => _togglingTaskIds.remove(item.id));
     }
+  }
+
+  Future<void> _openTaskFocusOverlay(
+    SiteCourse course,
+    CourseItem item, {
+    required int pendingCount,
+    required int nowMs,
+    required Rect cardRect,
+  }) async {
+    if (_togglingTaskIds.contains(item.id)) return;
+    final nextCompleted = !item.manualCompleted;
+    final confirmed = await showDeadlineFocusActionOverlay(
+      context: context,
+      entry: CourseTaskWithCourse(
+        course: course,
+        item: item,
+        pendingCountInCourse: pendingCount,
+      ),
+      nowMs: nowMs,
+      cardRect: cardRect,
+      showCourseName: false,
+      compact: true,
+      onConfirmToggle: () => _executeManualDoneToggle(
+        item,
+        completed: nextCompleted,
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          nextCompleted
+              ? '"${item.title}" ditandai selesai di SPADA.'
+              : 'Tanda selesai "${item.title}" dibatalkan.',
+        ),
+      ),
+    );
   }
 
   Future<void> _syncCourse({bool silentOnAuthError = false}) async {
@@ -133,67 +167,56 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.bgCanvas,
-      appBar: AppBar(
-        backgroundColor: AppColors.bgCanvas,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const AppSvgIcon(AppIcons.back, size: 22),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: const Text('Detail Mata Kuliah'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat materi & tugas matkul ini',
-            onPressed: _syncing ? null : () => _syncCourse(),
-            icon: _syncing
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const AppSvgIcon(AppIcons.sync, size: 20),
-          ),
-        ],
-      ),
       body: Column(
         children: [
-          if (_syncing)
-            const LinearProgressIndicator(
-              minHeight: 2,
-              color: AppColors.accentBlue,
-              backgroundColor: AppColors.trackEmpty,
+          SoftSubPageHeader(
+            title: 'Detail Mata Kuliah',
+            trailing: SoftCircleIconButton(
+              icon: AppIcons.sync,
+              tooltip: 'Muat materi & tugas matkul ini',
+              busy: _syncing,
+              spinWhenBusy: true,
+              onPressed: _syncing ? null : () => _syncCourse(),
             ),
+          ),
           Expanded(
             child: detailAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Gagal memuat: $e', textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: () async {
-                          await ref.read(appDatabaseProvider).reopen();
-                          ref.invalidate(courseDetailProvider(widget.courseId));
-                        },
-                        icon: const AppSvgIcon(
-                          AppIcons.sync,
-                          size: 18,
-                          color: Colors.white,
+                  child: _EditorialSurfaceCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Gagal memuat: $e',
+                          textAlign: TextAlign.center,
+                          style: AppTextStyles.body,
                         ),
-                        label: const Text('Coba lagi'),
-                      ),
-                    ],
+                        const SizedBox(height: 14),
+                        _CourseActionButton(
+                          label: 'Coba lagi',
+                          icon: AppIcons.sync,
+                          primary: true,
+                          onTap: () async {
+                            await ref.read(appDatabaseProvider).reopen();
+                            ref.invalidate(courseDetailProvider(widget.courseId));
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
               data: (data) {
                 if (data == null) {
                   return const Center(
-                    child: Text('Mata kuliah tidak ditemukan.'),
+                    child: Text(
+                      'Mata kuliah tidak ditemukan.',
+                      style: AppTextStyles.body,
+                    ),
                   );
                 }
                 final c = data.course;
@@ -205,53 +228,85 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                 }
                 final tasks = data.items
                     .where((i) => i.category == CourseItemCategory.task)
-                    .toList();
+                    .toList(growable: false);
+                final pendingTasks =
+                    tasks.where((t) => !t.isCompleted).length;
                 final materials = data.items
                     .where((i) => i.category == CourseItemCategory.material)
-                    .toList();
+                    .toList(growable: false);
 
-                return RefreshIndicator(
+                return SoftBounceRefreshScrollView(
+                  handoffToHeaderSpinner: true,
                   onRefresh: () => _syncCourse(),
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(
-                      14,
-                      14,
-                      14,
-                      AppSpacing.subPageBottomPadding(context),
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.xs,
+                    AppSpacing.lg,
+                    AppSpacing.subPageBottomPadding(context),
+                  ),
+                  children: [
+                    _CourseHeroCard(
+                      course: c,
+                      onOpenCourse: () => _openBrowser(context, c.viewUrl),
+                      onOpenAttendance: c.attendanceUrl == null
+                          ? null
+                          : () => _openBrowser(context, c.attendanceUrl!),
                     ),
-                    children: [
-                      _CourseHeaderCard(
-                        course: c,
-                        onOpenCourse: () => _openBrowser(context, c.viewUrl),
-                        onOpenAttendance: c.attendanceUrl == null
-                            ? null
-                            : () => _openBrowser(context, c.attendanceUrl!),
-                      ),
-                      if (data.sessions.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        _DetectedSessionsCard(
-                          sessions: data.sessions,
-                          onOpenSessionUrl: (url) => _openBrowser(context, url),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      _TasksCard(
-                        tasks: tasks,
-                        nowMs: nowMs,
-                        togglingTaskIds: _togglingTaskIds,
-                        onOpenTask: (it) =>
-                            _openBrowser(context, it.itemUrl ?? c.viewUrl),
-                        onToggleManualDone: _toggleManualDone,
-                      ),
-                      const SizedBox(height: 12),
-                      _MaterialsCard(
-                        materials: materials,
-                        onOpenMaterial: (it) =>
-                            _openBrowser(context, it.itemUrl ?? c.viewUrl),
+                    if (data.sessions.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      _DetectedSessionsCard(
+                        sessions: data.sessions,
+                        onOpenSessionUrl: (url) => _openBrowser(context, url),
                       ),
                     ],
-                  ),
+                    const SizedBox(height: 22),
+                    SectionHeadingRow(
+                      title: tasks.isEmpty
+                          ? 'Tugas & Kuis'
+                          : 'Tugas & Kuis ($pendingTasks belum selesai)',
+                    ),
+                    const SizedBox(height: 8),
+                    if (tasks.isEmpty)
+                      const _EditorialSurfaceCard(
+                        padding: EdgeInsets.all(18),
+                        child: Text(
+                          'Belum ada tugas atau kuis pada mata kuliah ini.',
+                          style: AppTextStyles.body,
+                        ),
+                      )
+                    else
+                      for (final t in tasks)
+                        PriorityDeadlineCard(
+                          key: ValueKey<String>('detail_task_card_${t.id}'),
+                          entry: CourseTaskWithCourse(
+                            course: c,
+                            item: t,
+                            pendingCountInCourse: pendingTasks,
+                          ),
+                          nowMs: nowMs,
+                          showCourseName: false,
+                          compact: true,
+                          onTap: () =>
+                              _openBrowser(context, t.itemUrl ?? c.viewUrl),
+                          onLongPress: canShowManualDoneToggle(t)
+                              ? (cardRect) => unawaited(
+                                    _openTaskFocusOverlay(
+                                      c,
+                                      t,
+                                      pendingCount: pendingTasks,
+                                      nowMs: nowMs,
+                                      cardRect: cardRect,
+                                    ),
+                                  )
+                              : null,
+                        ),
+                    const SizedBox(height: 16),
+                    _MaterialsCard(
+                      materials: materials,
+                      onOpenMaterial: (it) =>
+                          _openBrowser(context, it.itemUrl ?? c.viewUrl),
+                    ),
+                  ],
                 );
               },
             ),
@@ -262,8 +317,42 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
   }
 }
 
-class _CourseHeaderCard extends StatelessWidget {
-  const _CourseHeaderCard({
+/// Permukaan kartu putih bersih ber-hairline border konsisten tanpa bayangan
+/// berlebih agar konten menjadi pusat perhatian.
+class _EditorialSurfaceCard extends StatelessWidget {
+  const _EditorialSurfaceCard({
+    required this.child,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppRadii.cardRound);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceCard,
+        borderRadius: radius,
+        border: Border.all(
+          color: AppColors.portalBannerBorder,
+          width: 1,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Padding(
+          padding: padding,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _CourseHeroCard extends StatelessWidget {
+  const _CourseHeroCard({
     required this.course,
     required this.onOpenCourse,
     this.onOpenAttendance,
@@ -279,54 +368,99 @@ class _CourseHeaderCard extends StatelessWidget {
         course.semesterCode != null && course.semesterCode!.trim().isNotEmpty
             ? SiteCourse.formatSemesterYearLabel(course.semesterCode!)
             : null;
+    final shortname = course.shortname.trim();
+    final accentColor = AppColors.categoryAt(course.remoteCourseId);
 
-    return SoftCard(
-      padding: const EdgeInsets.all(16),
+    return _EditorialSurfaceCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            course.fullname,
-            style: AppTextStyles.sectionHeading,
+          SizedBox(
+            height: 78,
+            child: CourseCoverCanopy(
+              course: course,
+              accentColor: accentColor,
+            ),
           ),
-          if (course.shortname.trim().isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              course.shortname.trim(),
-              style: AppTextStyles.caption,
-            ),
-          ],
-          if (semesterYear != null) ...[
-            const SizedBox(height: 2),
-            Text(
-              semesterYear,
-              style: AppTextStyles.caption.copyWith(
-                fontWeight: FontWeight.w600,
-                color: AppColors.textOnInput,
-              ),
-            ),
-          ],
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: onOpenCourse,
-                icon: const AppSvgIcon(AppIcons.external, size: 17),
-                label: const Text('Halaman Matkul'),
-              ),
-              if (onOpenAttendance != null)
-                FilledButton.icon(
-                  onPressed: onOpenAttendance,
-                  icon: const AppSvgIcon(
-                    AppIcons.attendance,
-                    size: 17,
-                    color: Colors.white,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  course.fullname,
+                  style: AppTextStyles.sectionHeading.copyWith(
+                    fontSize: 19,
+                    height: 1.24,
+                    letterSpacing: -0.35,
                   ),
-                  label: const Text('Buka Presensi'),
                 ),
-            ],
+                if (shortname.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    shortname,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+                if (semesterYear != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    semesterYear,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textOnInput,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final hasAttendance = onOpenAttendance != null;
+                    final courseBtn = _CourseActionButton(
+                      label: 'Halaman Matkul',
+                      icon: AppIcons.bookOpen,
+                      primary: !hasAttendance,
+                      onTap: onOpenCourse,
+                    );
+                    if (!hasAttendance) return courseBtn;
+                    final attendanceBtn = _CourseActionButton(
+                      label: 'Buka Presensi',
+                      icon: AppIcons.attendance,
+                      primary: true,
+                      onTap: onOpenAttendance!,
+                    );
+                    final stackButtons = constraints.maxWidth < 252 ||
+                        MediaQuery.textScalerOf(context).scale(1) > 1.3;
+                    if (stackButtons) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          attendanceBtn,
+                          const SizedBox(height: 8),
+                          courseBtn,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: courseBtn),
+                        const SizedBox(width: 10),
+                        Expanded(child: attendanceBtn),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -334,7 +468,77 @@ class _CourseHeaderCard extends StatelessWidget {
   }
 }
 
-class _DetectedSessionsCard extends StatelessWidget {
+/// Tombol aksi terukur ber-radius tersarang (`14px` di dalam kartu `24px`),
+/// target sentuh minimal `44px`, tanpa bayangan glow atau gaya bawaan Material.
+class _CourseActionButton extends StatelessWidget {
+  const _CourseActionButton({
+    required this.label,
+    required this.icon,
+    required this.primary,
+    required this.onTap,
+  });
+
+  final String label;
+  final String icon;
+  final bool primary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(14);
+    final bgColor = primary ? AppColors.accentBlue : AppColors.infoBg;
+    final fgColor = primary ? Colors.white : AppColors.infoFg;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: radius,
+        border: primary
+            ? null
+            : Border.all(
+                color: AppColors.portalIconRing,
+                width: 1,
+              ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          splashColor: fgColor.withValues(alpha: 0.08),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 46),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AppSvgIcon(icon, size: 17, color: fgColor),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.caption.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: fgColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetectedSessionsCard extends StatefulWidget {
   const _DetectedSessionsCard({
     required this.sessions,
     required this.onOpenSessionUrl,
@@ -344,125 +548,316 @@ class _DetectedSessionsCard extends StatelessWidget {
   final ValueChanged<String> onOpenSessionUrl;
 
   @override
+  State<_DetectedSessionsCard> createState() => _DetectedSessionsCardState();
+}
+
+class _DetectedSessionsCardState extends State<_DetectedSessionsCard> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
-    return SoftCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        shape: const Border(),
-        collapsedShape: const Border(),
-        title: Text(
-          'Sesi Presensi SPADA (${sessions.length})',
-          style: AppTextStyles.sectionHeading.copyWith(fontSize: 16),
-        ),
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final animDuration =
+        reducedMotion ? Duration.zero : const Duration(milliseconds: 220);
+
+    final sessions = widget.sessions;
+    final presentCount = sessions.where(_isSessionPresent).length;
+    final openCount =
+        sessions.where((s) => s.canSubmitNow && !s.isRecordedPresent).length;
+    final visible = sessions.take(12).toList(growable: false);
+
+    return _EditorialSurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final s in sessions.take(12))
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: Text(formatEpochReadable(s.startAt)),
-              subtitle: Text(
-                '${s.description} · Status: ${s.statusText ?? '-'}',
-                style: AppTextStyles.caption,
+          Semantics(
+            button: true,
+            expanded: _expanded,
+            label: 'Sesi Presensi SPADA',
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => setState(() => _expanded = !_expanded),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Sesi Presensi SPADA',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.cardTitle.copyWith(
+                                fontSize: 15,
+                                height: 1.25,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              openCount > 0
+                                  ? '$presentCount/${sessions.length} hadir · $openCount dibuka sekarang'
+                                  : '$presentCount/${sessions.length} sesi tercatat hadir',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.caption.copyWith(
+                                fontSize: 12,
+                                color: openCount > 0
+                                    ? AppColors.dangerFg
+                                    : AppColors.textSecondary,
+                                fontWeight: openCount > 0
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: AppColors.bgCanvas,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: AppColors.dividerSoft,
+                            width: 1,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: AnimatedRotation(
+                          turns: _expanded ? 0.25 : 0.0,
+                          duration: animDuration,
+                          curve: Curves.easeOutCubic,
+                          child: const AppSvgIcon(
+                            AppIcons.chevronRight,
+                            size: 16,
+                            color: AppColors.textOnInput,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              trailing: s.canSubmitNow && s.submitUrl != null
-                  ? TextButton(
-                      onPressed: () => onOpenSessionUrl(s.submitUrl!),
-                      child: const Text('Isi Sekarang'),
-                    )
-                  : null,
             ),
+          ),
+          AnimatedSize(
+            duration: animDuration,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            clipBehavior: Clip.hardEdge,
+            child: _expanded
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: AppColors.dividerSoft,
+                      ),
+                      for (var i = 0; i < visible.length; i++) ...[
+                        if (i > 0)
+                          const Divider(
+                            height: 1,
+                            thickness: 1,
+                            indent: 18,
+                            endIndent: 18,
+                            color: AppColors.dividerSoft,
+                          ),
+                        _SessionLedgerRow(
+                          session: visible[i],
+                          onOpenSessionUrl: widget.onOpenSessionUrl,
+                        ),
+                      ],
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
         ],
       ),
     );
   }
 }
 
-class _TasksCard extends StatelessWidget {
-  const _TasksCard({
-    required this.tasks,
-    required this.nowMs,
-    required this.togglingTaskIds,
-    required this.onOpenTask,
-    required this.onToggleManualDone,
+bool _isSessionPresent(AttendanceSession s) {
+  if (s.isRecordedPresent) return true;
+  final raw = (s.statusText ?? '').trim().toLowerCase();
+  if (raw.isEmpty || raw == '?' || raw == '-') return false;
+  if (raw.contains('tidak') ||
+      raw.contains('absen') ||
+      raw.contains('alpha') ||
+      raw.contains('alpa')) {
+    return false;
+  }
+  return raw == 'p' ||
+      raw == 'h' ||
+      raw.contains('present') ||
+      raw.contains('hadir');
+}
+
+class _SessionLedgerRow extends StatelessWidget {
+  const _SessionLedgerRow({
+    required this.session,
+    required this.onOpenSessionUrl,
   });
 
-  final List<CourseItem> tasks;
-  final int nowMs;
-  final Set<String> togglingTaskIds;
-  final ValueChanged<CourseItem> onOpenTask;
-  final ValueChanged<CourseItem> onToggleManualDone;
+  final AttendanceSession session;
+  final ValueChanged<String> onOpenSessionUrl;
 
   @override
   Widget build(BuildContext context) {
-    final pending = tasks.where((t) => !t.isCompleted).length;
-    return SoftCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final present = _isSessionPresent(session);
+    final rawStatus = (session.statusText ?? '').trim();
+    final lower = rawStatus.toLowerCase();
+    final isOpen = session.canSubmitNow && session.submitUrl != null;
+    final isAbsent = !present &&
+        (lower.contains('absent') ||
+            lower.contains('absen') ||
+            lower.contains('alpha') ||
+            lower.contains('alpa'));
+    final isWarning = !present &&
+        !isAbsent &&
+        (lower.contains('late') ||
+            lower.contains('terlambat') ||
+            lower.contains('excused') ||
+            lower.contains('izin') ||
+            lower.contains('ijin') ||
+            lower.contains('sakit'));
+
+    final String statusIcon;
+    final Color iconColor;
+    final Color tagBg;
+    final Color tagFg;
+    final String statusLabel;
+    if (present) {
+      statusIcon = AppIcons.wavyCheck;
+      iconColor = AppColors.deadlineSuccessIcon;
+      tagBg = AppColors.successBg;
+      tagFg = AppColors.deadlineSuccessText;
+      statusLabel = rawStatus.isEmpty ? 'Hadir' : rawStatus;
+    } else if (isOpen) {
+      statusIcon = AppIcons.attendance;
+      iconColor = AppColors.accentBlue;
+      tagBg = AppColors.infoBg;
+      tagFg = AppColors.infoFg;
+      statusLabel = 'Dibuka';
+    } else if (isAbsent) {
+      statusIcon = AppIcons.circleClose;
+      iconColor = AppColors.dangerFg;
+      tagBg = AppColors.dangerBg;
+      tagFg = AppColors.dangerFg;
+      statusLabel = rawStatus;
+    } else if (isWarning) {
+      statusIcon = AppIcons.clock;
+      iconColor = AppColors.warningFg;
+      tagBg = AppColors.warningBg;
+      tagFg = AppColors.warningFg;
+      statusLabel = rawStatus;
+    } else {
+      statusIcon = AppIcons.clock;
+      iconColor = AppColors.textSecondary;
+      tagBg = AppColors.bgCanvas;
+      tagFg = AppColors.textOnInput;
+      statusLabel =
+          (rawStatus.isEmpty || rawStatus == '?' || rawStatus == '-')
+              ? 'Belum'
+              : rawStatus;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(
-            'Tugas & Kuis (${tasks.length} total · $pending belum selesai)',
-            style: AppTextStyles.sectionHeading,
+          AppSvgIcon(
+            statusIcon,
+            size: 18,
+            color: iconColor,
           ),
-          const SizedBox(height: 10),
-          if (tasks.isEmpty)
-            const Text(
-              'Belum ada tugas atau kuis pada mata kuliah ini.',
-              style: AppTextStyles.body,
-            )
-          else
-            for (final t in tasks)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      onTap: () => onOpenTask(t),
-                      leading: CategoryBadge(
-                        icon: t.isCompleted
-                            ? AppIcons.assignmentDone
-                            : AppIcons.assignment,
-                        color: t.isCompleted
-                            ? AppColors.accentBlue
-                            : AppColors.accentOrange,
-                        size: 36,
-                        iconSize: 17,
-                      ),
-                      title: Text(t.title, style: AppTextStyles.cardTitle),
-                      subtitle: Text(
-                        [
-                          if (t.dueAt != null)
-                            'Deadline: ${formatEpochReadable(t.dueAt!)} (${formatCountdown(t.dueAt!, nowMs, isSubmitted: t.isSubmitted, isManualDone: t.isMarkedDoneOnly)})',
-                          if (t.isMarkedDoneOnly)
-                            'Status: Ditandai selesai'
-                          else if (t.submissionStatus != null)
-                            'Status: ${t.submissionStatus}',
-                          if (t.reminded5hAt != null) 'Pengingat H-5j terkirim',
-                          if (t.remindedClosedAt != null && !t.isCompleted)
-                            (t.dueAt != null && t.remindedClosedAt! > t.dueAt!)
-                                ? 'Notif tutup terkirim'
-                                : 'Lewat sebelum dipantau',
-                        ].join('\n'),
-                        style: AppTextStyles.caption,
-                      ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  formatEpochReadable(session.startAt),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.cardTitle.copyWith(
+                    fontSize: 13,
+                    height: 1.25,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+                if (session.description.trim().isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    session.description.trim(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
                     ),
-                    if (canShowManualDoneToggle(t))
-                      Padding(
-                        padding: const EdgeInsets.only(left: 48),
-                        child: TaskManualDoneButton(
-                          key: ValueKey<String>('detail_mark_done_${t.id}'),
-                          completed: t.manualCompleted,
-                          busy: togglingTaskIds.contains(t.id),
-                          completedLabel: 'Ditandai selesai · Batal',
-                          onPressed: () => onToggleManualDone(t),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          if (isOpen)
+            Material(
+              color: AppColors.accentBlue,
+              borderRadius: BorderRadius.circular(10),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => onOpenSessionUrl(session.submitUrl!),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 36),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Center(
+                      child: Text(
+                        'Isi Sekarang',
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
                         ),
                       ),
-                  ],
+                    ),
+                  ),
                 ),
               ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: tagBg,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                statusLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.caption.copyWith(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: tagFg,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -496,32 +891,69 @@ class _MaterialsCard extends StatelessWidget {
               style: AppTextStyles.body,
             )
           else
-            for (final m in materials)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                onTap: () => onOpenMaterial(m),
-                leading: const CategoryBadge(
+            for (var i = 0; i < materials.length; i++) ...[
+              if (i > 0)
+                const Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 46,
+                  color: AppColors.dividerSoft,
+                ),
+              _buildMaterialRow(materials[i]),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMaterialRow(CourseItem m) {
+    final section = m.sectionName?.trim();
+    final hasSection = section != null && section.isNotEmpty;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => onOpenMaterial(m),
+        borderRadius: BorderRadius.circular(AppRadii.thumb),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 50),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                const CategoryBadge(
                   icon: AppIcons.document,
                   color: AppColors.accentPurple,
                   size: 34,
                   iconSize: 16,
                 ),
-                title: Text(
-                  m.title,
-                  style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
-                ),
-                subtitle: m.sectionName == null
-                    ? Text(
-                        m.moduleType.toUpperCase(),
-                        style: AppTextStyles.caption,
-                      )
-                    : Text(
-                        '${m.sectionName} · ${m.moduleType.toUpperCase()}',
-                        style: AppTextStyles.caption,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        m.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
                       ),
-              ),
-        ],
+                      if (hasSection) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          section,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

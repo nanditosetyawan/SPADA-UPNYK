@@ -180,6 +180,7 @@ class AcademicRepository {
             id: SiteCourse.makeId(siteId, c.remoteCourseId),
             siteId: siteId,
             isCurrentSemester: true,
+            monitorEnabled: true,
           );
           await txn.insert(
             AppDatabase.tableSiteCourses,
@@ -193,7 +194,9 @@ class AcademicRepository {
           final keepImgPath = nextImgUrl == prev.courseImageUrl
               ? prev.courseImagePath
               : null;
-          final restoredFromArchive = !prev.isCurrentSemester;
+          // Semua mata kuliah semester aktif selalu wajib dipantau otomatis;
+          // saat ganti semester, matkul lama diarsipkan (`monitor_enabled = 0`)
+          // dan matkul semester baru langsung aktif dipantau (`monitor_enabled = 1`).
           final merged = prev.copyWith(
             shortname: c.shortname,
             fullname: c.fullname,
@@ -202,8 +205,7 @@ class AcademicRepository {
             startDate: c.startDate ?? prev.startDate,
             endDate: c.endDate ?? prev.endDate,
             isCurrentSemester: true,
-            monitorEnabled:
-                restoredFromArchive ? c.monitorEnabled : prev.monitorEnabled,
+            monitorEnabled: true,
             attendanceCmid: c.attendanceCmid ?? prev.attendanceCmid,
             attendanceUrl: c.attendanceUrl ?? prev.attendanceUrl,
             courseImageUrl: nextImgUrl,

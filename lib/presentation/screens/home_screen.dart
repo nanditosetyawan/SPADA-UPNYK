@@ -761,17 +761,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 : (showAllSemesters
                     ? 'Semua Mata Kuliah'
                     : 'Mata Kuliah Aktif'),
-            actionLabel: isSearching ? 'Reset' : 'Lihat',
+            actionLabel: isSearching ? 'Reset' : null,
             onAction: isSearching
                 ? () => setState(() {
                       _searchCtrl.clear();
                       _query = '';
                     })
-                : () => _openCourses(
-                      site,
-                      isLoggedIn: account.isLoggedIn,
-                      initialTab: 0,
-                    ),
+                : null,
+            trailingText: (!isSearching && courses.isNotEmpty)
+                ? '${courses.length} Tersedia'
+                : null,
+            trailingAccent: true,
           ),
           const SizedBox(height: 6),
 

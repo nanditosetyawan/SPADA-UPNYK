@@ -403,14 +403,7 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
             const SizedBox(height: 22),
             SectionHeadingRow(
               title: 'Jadwal Pengingat',
-              actionLabel: scheduleActionLabel,
-              onAction: summaries.isEmpty
-                  ? null
-                  : () => _openCourseDetail(
-                        site,
-                        summaries.first.course.id,
-                        isLoggedIn: isLoggedIn,
-                      ),
+              trailingText: scheduleActionLabel,
             ),
             const SizedBox(height: 8),
             if ((schedulesAsync.isLoading || summariesAsync.isLoading) &&
@@ -520,32 +513,44 @@ class _UnifiedAttendanceCard extends StatelessWidget {
             ? SiteCourse.formatSemesterYearLabel(course.semesterCode!)
             : 'Jadwal mingguan belum terdeteksi';
 
+    final dayShort = s != null ? s.weekdayName.substring(0, 3).toUpperCase() : null;
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: SoftCard(
-        padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+        padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Zona 1: Kotak hari ringkas (`SEN`, `JUM`, dll.) di kiri tanpa jam
+            // duplikat, sejajar dengan judul matkul, rentang jam, pengingat,
+            // dan tombol portal SPADA.
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Container(
-                  width: 42,
-                  height: 42,
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(AppRadii.thumb),
+                    color: accentColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: accentColor.withValues(alpha: 0.20),
+                      width: 1,
+                    ),
                   ),
                   alignment: Alignment.center,
-                  child: s != null
+                  child: dayShort != null
                       ? Text(
-                          s.weekdayName.substring(0, 3).toUpperCase(),
+                          dayShort,
+                          maxLines: 1,
                           style: const TextStyle(
                             fontFamily: AppTextStyles.fontFamily,
-                            fontSize: 11.5,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w800,
+                            letterSpacing: 0.3,
+                            height: 1.1,
                             color: AppColors.textPrimary,
                           ),
                         )
@@ -562,31 +567,37 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                     children: [
                       Text(
                         course.fullname,
-                        maxLines: 3,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.cardTitle.copyWith(
                           fontSize: 14.5,
-                          height: 1.3,
+                          height: 1.25,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 3),
                       if (s != null) ...[
                         Text(
-                          '${s.weekdayName}, ${s.timeRangeLabel}',
+                          s.timeRangeLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textSecondary,
+                            fontSize: 12.5,
+                            color: AppColors.textOnInput,
                             fontWeight: FontWeight.w600,
+                            fontFeatures: const <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 1),
                         Text(
                           'Ingat ${s.leadMinutes} menit sebelumnya',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textMuted,
+                            fontSize: 11.5,
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ] else
@@ -595,7 +606,9 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textMuted,
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                     ],
@@ -616,9 +629,10 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            // Zona 2: Ringkasan sesi hadir + batang progres berwarna
             Padding(
-              padding: const EdgeInsets.only(right: 4),
+              padding: const EdgeInsets.only(right: 6),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -630,6 +644,7 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.caption.copyWith(
+                            fontSize: 12,
                             color: AppColors.textSecondary,
                             fontWeight: FontWeight.w600,
                           ),
@@ -640,14 +655,15 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                         Text(
                           '$pct%',
                           style: AppTextStyles.caption.copyWith(
-                            color: accentColor,
+                            fontSize: 12,
+                            color: AppColors.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 5),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(AppRadii.pill),
                     child: LinearProgressIndicator(

@@ -540,22 +540,32 @@ class SpadaParser {
     }
 
     if (hasActiveSubmitControl) {
-      return (isSubmitted: false, isClosed: false, statusLabel: null);
+      return (isSubmitted: false, isClosed: false, statusLabel: 'Belum dikumpulkan');
     }
 
     if (_isFutureOpenAvailability(mainText)) {
       return (isSubmitted: false, isClosed: false, statusLabel: 'Belum dibuka');
     }
 
-    final isRecognizedAssignPage = statusTables.isNotEmpty ||
+    // Jika halaman tugas masih bisa dibuka dan menampilkan tabel status
+    // pengumpulan (mis. "No attempt" / "Belum ada pengajuan") tanpa jawaban
+    // dan tanpa nilai, JANGAN menandainya selesai meski tombol "Add submission"
+    // sudah hilang karena lewat cut-off. Tugas kosong hanya dianggap selesai
+    // bila pengguna benar-benar mengumpulkan/mendapat nilai atau mengklik
+    // "Mark as done".
+    final hasSubmissionTable = statusTables.isNotEmpty ||
         mainText.contains('submission status') ||
         mainText.contains('status pengajuan') ||
-        mainText.contains('status pengiriman') ||
-        mainText.contains('grading status') ||
-        mainText.contains('status penilaian') ||
-        _containsClosedOrRestrictedPhrase(mainText);
+        mainText.contains('status pengiriman');
+    if (hasSubmissionTable) {
+      return (
+        isSubmitted: false,
+        isClosed: false,
+        statusLabel: 'Belum dikumpulkan',
+      );
+    }
 
-    if (isRecognizedAssignPage) {
+    if (_containsClosedOrRestrictedPhrase(mainText)) {
       return (isSubmitted: true, isClosed: true, statusLabel: 'Ditutup');
     }
     return (isSubmitted: false, isClosed: false, statusLabel: null);
@@ -1243,27 +1253,12 @@ class SpadaParser {
 
     final locked = lastAttempt['locked'] == true;
     final submissionsEnabled = lastAttempt['submissionsenabled'];
-    final canEdit = lastAttempt['canedit'];
-    final canEditOwner = lastAttempt['caneditowner'];
-    final canSubmit = lastAttempt['cansubmit'];
-    final extSec = (lastAttempt['extensionduedate'] as num?)?.toInt();
-    final extensionDueMs =
-        (extSec != null && extSec > 0) ? extSec * 1000 : null;
 
+    // Hanya anggap ditutup/selesai jika aktivitas benar-benar dikunci dosen
+    // atau pengumpulan dinonaktifkan. Bila sekadar melewati cut-off tanpa
+    // jawaban (`status == 'new'`), tetap dianggap belum selesai sampai user
+    // mengumpulkan, mendapat nilai, atau menandai "Mark as done".
     if (locked || submissionsEnabled == false) {
-      return (isSubmitted: true, statusLabel: 'Ditutup');
-    }
-    if (canEdit == false && canSubmit == false && canEditOwner != true) {
-      return (isSubmitted: true, statusLabel: 'Ditutup');
-    }
-    if (cutoffAt != null &&
-        cutoffAt > 0 &&
-        nowMs != null &&
-        nowMs >= cutoffAt &&
-        (extensionDueMs == null || nowMs >= extensionDueMs) &&
-        canEdit != true &&
-        canSubmit != true &&
-        canEditOwner != true) {
       return (isSubmitted: true, statusLabel: 'Ditutup');
     }
 
@@ -1272,7 +1267,9 @@ class SpadaParser {
     }
     return (
       isSubmitted: false,
-      statusLabel: status.isEmpty ? null : status,
+      statusLabel: status.isEmpty || status == 'new'
+          ? 'Belum dikumpulkan'
+          : status,
     );
   }
 

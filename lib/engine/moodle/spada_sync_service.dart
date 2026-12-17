@@ -1238,10 +1238,17 @@ class SpadaSyncService {
       if (it.moduleType != 'quiz' && it.moduleType != 'assign') continue;
 
       final cached = prevByCmid[entry.key];
-      final mayHaveReopened = cached != null &&
+      final recheckLegacyClosedAssign = cached != null &&
+          it.moduleType == 'assign' &&
           cached.submissionStatus == 'Ditutup' &&
-          it.dueAt != null &&
-          it.dueAt! > nowMs;
+          it.itemUrl != null &&
+          it.itemUrl!.isNotEmpty &&
+          (forceRecheckTasks || (nowMs - cached.updatedAt) >= staleRecheckMs);
+      final mayHaveReopened = (cached != null &&
+              cached.submissionStatus == 'Ditutup' &&
+              it.dueAt != null &&
+              it.dueAt! > nowMs) ||
+          recheckLegacyClosedAssign;
       if (!it.isSubmitted && cached != null && cached.isSubmitted && !mayHaveReopened) {
         mergedByCmid[entry.key] = it.copyWith(
           isSubmitted: true,
@@ -1409,9 +1416,15 @@ class SpadaSyncService {
     final toSave = <CourseItem>[];
     for (final it in prevItems) {
       if (it.moduleType != 'quiz' && it.moduleType != 'assign') continue;
-      final mayHaveReopened = it.submissionStatus == 'Ditutup' &&
-          it.dueAt != null &&
-          it.dueAt! > nowMs;
+      final recheckLegacyClosedAssign = it.moduleType == 'assign' &&
+          it.submissionStatus == 'Ditutup' &&
+          it.itemUrl != null &&
+          it.itemUrl!.isNotEmpty &&
+          (forceRecheck || (nowMs - it.updatedAt) >= staleRecheckMs);
+      final mayHaveReopened = (it.submissionStatus == 'Ditutup' &&
+              it.dueAt != null &&
+              it.dueAt! > nowMs) ||
+          recheckLegacyClosedAssign;
       if (it.isSubmitted && !mayHaveReopened) continue;
       if (it.itemUrl == null || it.itemUrl!.isEmpty) {
         if (!it.isSubmitted) {
@@ -2837,10 +2850,17 @@ class SpadaSyncService {
       if (parsedCourse.closedTaskCmids.contains(entry.key)) continue;
 
       final cached = prevByCmid[entry.key];
-      final mayHaveReopened = cached != null &&
+      final recheckLegacyClosedAssign = cached != null &&
+          it.moduleType == 'assign' &&
           cached.submissionStatus == 'Ditutup' &&
-          it.dueAt != null &&
-          it.dueAt! > nowMs;
+          it.itemUrl != null &&
+          it.itemUrl!.isNotEmpty &&
+          (forceRecheckTasks || (nowMs - cached.updatedAt) >= staleRecheckMs);
+      final mayHaveReopened = (cached != null &&
+              cached.submissionStatus == 'Ditutup' &&
+              it.dueAt != null &&
+              it.dueAt! > nowMs) ||
+          recheckLegacyClosedAssign;
       if (cached != null && cached.isSubmitted && !mayHaveReopened) {
         mergedByCmid[entry.key] = it.copyWith(
           isSubmitted: true,

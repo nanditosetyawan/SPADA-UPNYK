@@ -85,37 +85,9 @@ class CourseBannerCard extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        _CourseCoverHeader(
+                        CourseCoverCanopy(
                           course: c,
                           accentColor: accentColor,
-                        ),
-                        // Scrim putih multi-stop agar transisi gambar ke dasar
-                        // kartu meluruh mulus tanpa garis potong keras.
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              stops: const <double>[
-                                0.0,
-                                0.34,
-                                0.54,
-                                0.72,
-                                0.86,
-                                0.95,
-                                1.0,
-                              ],
-                              colors: <Color>[
-                                AppColors.surfaceCard.withValues(alpha: 0.0),
-                                AppColors.surfaceCard.withValues(alpha: 0.0),
-                                AppColors.surfaceCard.withValues(alpha: 0.14),
-                                AppColors.surfaceCard.withValues(alpha: 0.48),
-                                AppColors.surfaceCard.withValues(alpha: 0.84),
-                                AppColors.surfaceCard.withValues(alpha: 0.97),
-                                AppColors.surfaceCard,
-                              ],
-                            ),
-                          ),
                         ),
                         if (semesterTag != null || hasOpenAttendance)
                           Positioned(
@@ -397,6 +369,59 @@ class _MetaMetric extends StatelessWidget {
           style: AppTextStyles.caption.copyWith(
             fontSize: 12,
             fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Kanopi cover mata kuliah yang dapat dipakai ulang pada `CourseBannerCard`
+/// maupun hero `CourseDetailScreen`: menampilkan gambar asli dari SPADA bila
+/// ada atau ilustrasi geometris Soft-UI yang meluruh mulus ke dasar putih.
+class CourseCoverCanopy extends StatelessWidget {
+  const CourseCoverCanopy({
+    super.key,
+    required this.course,
+    required this.accentColor,
+  });
+
+  final SiteCourse course;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _CourseCoverHeader(
+          course: course,
+          accentColor: accentColor,
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: const <double>[
+                0.0,
+                0.34,
+                0.54,
+                0.72,
+                0.86,
+                0.95,
+                1.0,
+              ],
+              colors: <Color>[
+                AppColors.surfaceCard.withValues(alpha: 0.0),
+                AppColors.surfaceCard.withValues(alpha: 0.0),
+                AppColors.surfaceCard.withValues(alpha: 0.14),
+                AppColors.surfaceCard.withValues(alpha: 0.48),
+                AppColors.surfaceCard.withValues(alpha: 0.84),
+                AppColors.surfaceCard.withValues(alpha: 0.97),
+                AppColors.surfaceCard,
+              ],
+            ),
           ),
         ),
       ],

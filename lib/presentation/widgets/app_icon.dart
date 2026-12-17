@@ -29,7 +29,9 @@ abstract final class AppIcons {
   static const String bellRing = '$_dir/ic_bell_ring.svg';
   static const String bolt = '$_dir/ic_bolt.svg';
   static const String book = '$_dir/ic_book.svg';
+  static const String bookOpen = '$_dir/ic_book_open.svg';
   static const String checkCircle = '$_dir/ic_check_circle.svg';
+  static const String circleClose = '$_dir/ic_circle_close.svg';
   static const String clock = '$_dir/ic_clock.svg';
   static const String cpu = '$_dir/ic_cpu.svg';
   static const String document = '$_dir/ic_document.svg';

@@ -10,6 +10,9 @@ import 'package:webvault/data/models/site_course.dart';
 import 'package:webvault/presentation/providers/academic_provider.dart';
 import 'package:webvault/presentation/screens/course_detail_screen.dart';
 import 'package:webvault/presentation/screens/home_screen.dart';
+import 'package:webvault/presentation/widgets/app_icon.dart';
+import 'package:webvault/presentation/widgets/priority_deadline_card.dart';
+import 'package:webvault/presentation/widgets/task_manual_done_button.dart';
 import 'package:webvault/presentation/providers/spada_session_provider.dart';
 import 'package:webvault/presentation/providers/app_providers.dart';
 import 'package:webvault/core/security/secure_vault_service.dart';
@@ -102,11 +105,16 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
 
-      // Tidak ada lagi tombol pantau notifikasi maupun kartu pengaturan notif per matkul.
+      // Tidak ada lagi tombol pantau notifikasi, pengaturan notif per matkul,
+      // tombol fisik TaskManualDoneButton, ExpansionTile, atau ListTile bawaan.
       expect(find.text('Pantau notifikasi matkul ini'), findsNothing);
       expect(find.byType(Switch), findsNothing);
+      expect(find.byType(ExpansionTile), findsNothing);
+      expect(find.byType(ListTile), findsNothing);
+      expect(find.byType(TaskManualDoneButton), findsNothing);
       expect(find.text('Presensi & Nada Notifikasi Matkul'), findsNothing);
       expect(find.text('Tambah Jadwal Mingguan'), findsNothing);
       expect(find.text('Deteksi dari SPADA'), findsNothing);
@@ -119,17 +127,60 @@ void main() {
       expect(yearRect.top, greaterThanOrEqualTo(codeRect.bottom));
       expect((yearRect.left - codeRect.left).abs(), lessThanOrEqualTo(1.0));
 
-      // Konten utama tetap hadir: tautan portal, presensi, tugas, dan materi.
+      // Konten utama hadir: Halaman Matkul pakai bookOpen, Sesi Presensi SPADA
+      // tanpa angka dalam kurung, dan heading Tugas & Kuis hanya belum selesai.
       expect(find.text('Halaman Matkul'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is AppSvgIcon && w.asset == AppIcons.bookOpen,
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Buka Presensi'), findsOneWidget);
-      expect(find.text('Sesi Presensi SPADA (1)'), findsOneWidget);
+      expect(find.text('Sesi Presensi SPADA'), findsOneWidget);
+      expect(find.text('Sesi Presensi SPADA (1)'), findsNothing);
+
+      // Ketuk akordeon sesi presensi kustom untuk membuka daftar sesi berikon.
+      await tester.tap(find.text('Sesi Presensi SPADA'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Pertemuan 1'), findsOneWidget);
+      expect(find.text('Hadir'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is AppSvgIcon &&
+              w.asset == AppIcons.wavyCheck &&
+              w.color == AppColors.deadlineSuccessIcon,
+        ),
+        findsAtLeastNWidgets(1),
+      );
+
+      final scrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('Tugas & Kuis (1 belum selesai)'),
+        140,
+        scrollable: scrollable,
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Tugas & Kuis (1 belum selesai)'), findsOneWidget);
+      expect(find.textContaining('total'), findsNothing);
+      expect(find.byType(PriorityDeadlineCard), findsOneWidget);
       expect(find.text('Worksheet 1 Audit Sistem Informasi'), findsOneWidget);
+
       await tester.scrollUntilVisible(
         find.text('Slide Pertemuan 1'),
-        200,
-        scrollable: find.byType(Scrollable).first,
+        180,
+        scrollable: scrollable,
       );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Materi Kuliah (1)'), findsOneWidget);
       expect(find.text('Slide Pertemuan 1'), findsOneWidget);
+      expect(find.text('Pertemuan 1'), findsWidgets);
+      expect(find.textContaining('Tautan'), findsNothing);
+      expect(find.textContaining('URL'), findsNothing);
+      expect(find.textContaining('Berkas'), findsNothing);
+      expect(find.textContaining('RESOURCE'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

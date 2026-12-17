@@ -285,16 +285,23 @@ void main() {
       // 1. Seksi Presensi Dibuka Sekarang tampil TANPA badge "Dibuka".
       final scrollable = find.byType(Scrollable).first;
       await tester.scrollUntilVisible(
-        find.text('Isi Presensi Sekarang'),
-        180,
+        find.text('Presensi Dibuka Sekarang'),
+        120,
         scrollable: scrollable,
       );
       await tester.pumpAndSettle();
       expect(find.text('Presensi Dibuka Sekarang'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Isi Presensi Sekarang'),
+        120,
+        scrollable: scrollable,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Isi Presensi Sekarang'), findsOneWidget);
       expect(find.text('Dibuka'), findsNothing);
 
-      // 2. Seksi "Presensi Per Mata Kuliah" sudah digabung ke "Jadwal Pengingat".
+      // 2. Seksi "Presensi Per Mata Kuliah" sudah digabung ke "Jadwal Pengingat"
+      //    dan penghitung "1 aktif" BUKAN tombol (mengetuknya tidak membuka detail).
       await tester.scrollUntilVisible(
         find.text('Jadwal Pengingat'),
         220,
@@ -302,21 +309,40 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Presensi Per Mata Kuliah'), findsNothing);
+      final counterFinder = find.text('1 aktif');
+      expect(counterFinder, findsOneWidget);
+      expect(
+        find.ancestor(of: counterFinder, matching: find.byType(TextButton)),
+        findsNothing,
+      );
+      await tester.tap(counterFinder);
+      await tester.pumpAndSettle();
+      // Tetap berada di AttendanceHubScreen (tidak masuk ke Detail Mata Kuliah).
+      expect(find.text('Jadwal Pengingat'), findsOneWidget);
 
-      // 3. Teks hari+jam dan "Ingat 5 menit sebelumnya" terpisah baris (breakline),
-      //    lalu diikuti jumlah sesi hadir dan garis progres berwarna di bawahnya.
+      // 3. Singkatan hari "JUM" tampil di kotak kiri tanpa jam duplikat, lalu
+      //    rentang jam "10:00 - 12:00" (tanpa pengulangan "Jumat,"),
+      //    "Ingat 5 menit sebelumnya", dan progres di bawahnya.
       await tester.scrollUntilVisible(
         find.text('1/2 sesi hadir'),
         220,
         scrollable: scrollable,
       );
       await tester.pumpAndSettle();
-      final timeFinder = find.text('Jumat, 10:00 - 12:00');
+      final dayShortFinder = find.text('JUM');
+      final timeFinder = find.text('10:00 - 12:00');
       final reminderFinder = find.text('Ingat 5 menit sebelumnya');
       final progressMetaFinder = find.text('1/2 sesi hadir');
+      expect(dayShortFinder, findsOneWidget);
+      expect(find.text('10:00'), findsNothing);
+      expect(find.text('Jumat, 10:00 - 12:00'), findsNothing);
       expect(timeFinder, findsOneWidget);
       expect(reminderFinder, findsOneWidget);
       expect(progressMetaFinder, findsOneWidget);
+      expect(
+        tester.getTopLeft(dayShortFinder).dx,
+        lessThan(tester.getTopLeft(timeFinder).dx),
+      );
       expect(
         tester.getTopLeft(reminderFinder).dy,
         greaterThan(tester.getTopLeft(timeFinder).dy + 8),

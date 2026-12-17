@@ -239,18 +239,27 @@ void main() {
     );
     expect(taskTitleWidget.maxLines, isNull);
     expect(taskTitleWidget.overflow, isNot(TextOverflow.ellipsis));
-    // Gulir ke bawah untuk melihat seksi Mata Kuliah Aktif dalam kartu banner besar, tanpa badge blm/jadwal, & tombol Lihat rata kanan.
+    // Gulir ke bawah untuk melihat seksi Mata Kuliah Aktif dalam kartu banner besar, tanpa badge blm/jadwal, & penghitung "1 Tersedia" warna biru non-tombol rata kanan.
     await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -380));
     await tester.pumpAndSettle();
     expect(find.text('Interaksi Manusia dan Komputer'), findsWidgets);
     expect(find.byType(CourseBannerCard), findsAtLeastNWidgets(1));
     expect(find.textContaining('blm'), findsNothing);
     expect(find.text('Semua Semester'), findsNothing);
-    expect(find.text('Lihat'), findsWidgets);
-    final lihatRect = tester.getRect(find.text('Lihat').last);
+    final countFinder = find.text('1 Tersedia');
+    expect(countFinder, findsOneWidget);
+    expect(
+      find.ancestor(of: countFinder, matching: find.byType(TextButton)),
+      findsNothing,
+    );
+    expect(
+      tester.widget<Text>(countFinder).style?.color,
+      AppColors.accentBlue,
+    );
+    final countRect = tester.getRect(countFinder);
     final headingRect = tester.getRect(find.text('Mata Kuliah Aktif'));
-    expect(lihatRect.left, greaterThan(headingRect.right));
-    expect((lihatRect.center.dy - headingRect.center.dy).abs(), lessThan(8));
+    expect(countRect.left, greaterThan(headingRect.right));
+    expect((countRect.center.dy - headingRect.center.dy).abs(), lessThan(8));
     // Tab kanan bawah bertuliskan Login saat belum autentikasi.
     expect(find.text('Login'), findsOneWidget);
 
@@ -365,20 +374,19 @@ void main() {
     await tester.pumpAndSettle();
     await expectUnifiedGateAndClose();
 
-    // 3. Klik Lihat pada Deadline Prioritas.
+    // 3. Klik Lihat pada Deadline Prioritas (satu-satunya tombol Lihat di Home).
+    expect(find.text('Lihat'), findsOneWidget);
     await tester.tap(find.text('Lihat').first);
     await tester.pumpAndSettle();
     await expectUnifiedGateAndClose();
 
-    // 4. Klik Lihat pada Mata Kuliah Aktif (tanpa tembus ke CoursesScreen).
+    // 4. Seksi Mata Kuliah Aktif tampil langsung di Home tanpa tombol Lihat redundan.
     await tester.scrollUntilVisible(
       find.text('Mata Kuliah Aktif'),
       250,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Lihat').last);
-    await tester.pumpAndSettle();
-    await expectUnifiedGateAndClose();
+    expect(find.text('Mata Kuliah Aktif'), findsOneWidget);
 
     // 5. Pindah ke tab Presensi dan klik reload kanan atas -> pop-up sama.
     await tester.tap(find.text('Presensi').last);

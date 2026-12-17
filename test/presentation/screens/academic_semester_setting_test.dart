@@ -210,20 +210,6 @@ void main() {
     viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=102',
     baselineSyncedAt: now,
   );
-  final currentSummary = CourseSummary(
-    course: currentCourse,
-    totalTasks: 1,
-    pendingTasks: 1,
-    materialCount: 2,
-    scheduleCount: 0,
-  );
-  final pastSummary = CourseSummary(
-    course: pastCourse,
-    totalTasks: 0,
-    pendingTasks: 0,
-    materialCount: 4,
-    scheduleCount: 0,
-  );
 
   group('AppSecurityConfig showAllSemesters', () {
     test('default false (Semester Ini) dan round-trip toMap/fromMap', () {
@@ -347,7 +333,7 @@ void main() {
     );
   });
 
-  group('CoursesScreen mengikuti Setting Akademik tanpa tombol kanan atas', () {
+  group('CoursesScreen khusus Deadline Prioritas tanpa tab & tanpa toggle per matkul', () {
     Future<void> pumpCourses(
       WidgetTester tester, {
       required bool showAllSemesters,
@@ -371,14 +357,6 @@ void main() {
                 username: '124240083',
                 displayName: 'Dito',
               ),
-            ),
-            courseSummariesProvider(
-              (siteId: site.id, currentOnly: true),
-            ).overrideWith((ref) async => <CourseSummary>[currentSummary]),
-            courseSummariesProvider(
-              (siteId: site.id, currentOnly: false),
-            ).overrideWith(
-              (ref) async => <CourseSummary>[currentSummary, pastSummary],
             ),
             siteTasksProvider(
               (siteId: site.id, currentOnly: true),
@@ -424,9 +402,6 @@ void main() {
                 ),
               ],
             ),
-            siteSchedulesProvider(site.id).overrideWith(
-              (ref) async => const <AttendanceScheduleWithCourse>[],
-            ),
           ],
           child: MaterialApp(
             theme: AppTheme.light(),
@@ -434,44 +409,34 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
     }
 
     testWidgets(
-      'mode default Semester Ini tidak menampilkan ChoiceChip AppBar dan hanya memuat semester aktif',
+      'menampilkan judul Deadline Prioritas tanpa TabBar, tanpa Switch, dan hanya memuat deadline semester aktif',
       (tester) async {
         await pumpCourses(tester, showAllSemesters: false);
 
-        final appBarChips = find.descendant(
-          of: find.byType(AppBar),
-          matching: find.byType(ChoiceChip),
-        );
-        expect(appBarChips, findsNothing);
-        expect(find.text('Semester Ini'), findsNothing);
-        expect(find.text('Interaksi Manusia dan Komputer'), findsOneWidget);
-        expect(find.text('Algoritma dan Struktur Data'), findsNothing);
+        expect(find.text('Deadline Prioritas'), findsOneWidget);
+        expect(find.text('Matkul & Tugas'), findsNothing);
+        expect(find.byType(TabBar), findsNothing);
+        expect(find.byType(Switch), findsNothing);
+        expect(find.byType(ChoiceChip), findsNothing);
+        expect(find.text('Tugas Aktif Semester Ini'), findsOneWidget);
+        expect(find.text('Tugas Lampau Sudah Lewat'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      'mode Semua menampilkan seluruh semester tanpa tombol ChoiceChip di AppBar',
+      'saat Setting Akademik = Semua, halaman Deadline Prioritas tetap khusus tugas semester aktif tanpa bocor tugas lampau',
       (tester) async {
         await pumpCourses(tester, showAllSemesters: true);
 
-        final appBarChips = find.descendant(
-          of: find.byType(AppBar),
-          matching: find.byType(ChoiceChip),
-        );
-        expect(appBarChips, findsNothing);
-        expect(find.text('Interaksi Manusia dan Komputer'), findsOneWidget);
-        expect(find.text('Algoritma dan Struktur Data'), findsOneWidget);
-        expect(find.text('2 semester · 2 matkul'), findsOneWidget);
-
-        // Buka tab Deadline: hanya tugas semester aktif, tugas lampau TIDAK bocor!
-        await tester.tap(find.text('Deadline'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('Deadline Prioritas'), findsOneWidget);
+        expect(find.byType(TabBar), findsNothing);
+        expect(find.byType(Switch), findsNothing);
         expect(find.text('Tugas Aktif Semester Ini'), findsOneWidget);
         expect(find.text('Tugas Lampau Sudah Lewat'), findsNothing);
         expect(tester.takeException(), isNull);

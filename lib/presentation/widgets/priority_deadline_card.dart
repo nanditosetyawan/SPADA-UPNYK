@@ -32,6 +32,8 @@ class PriorityDeadlineCard extends StatefulWidget {
     required this.onTap,
     this.onLongPress,
     this.highlightedPreview = false,
+    this.showCourseName = true,
+    this.compact = false,
   });
 
   final CourseTaskWithCourse entry;
@@ -39,6 +41,8 @@ class PriorityDeadlineCard extends StatefulWidget {
   final VoidCallback onTap;
   final ValueChanged<Rect>? onLongPress;
   final bool highlightedPreview;
+  final bool showCourseName;
+  final bool compact;
 
   @override
   State<PriorityDeadlineCard> createState() => _PriorityDeadlineCardState();
@@ -147,7 +151,9 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
 
     final topStatusLabel = due == null
         ? (item.isSubmitted
-            ? 'Sudah dikumpulkan'
+            ? (item.submissionStatus == 'Ditutup'
+                ? 'Ditutup'
+                : 'Sudah dikumpulkan')
             : item.isMarkedDoneOnly
                 ? 'Ditandai selesai'
                 : (item.submissionStatus ?? 'Tanpa tenggat'))
@@ -156,6 +162,7 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
             widget.nowMs,
             isSubmitted: item.isSubmitted,
             isManualDone: item.isMarkedDoneOnly,
+            submissionStatus: item.submissionStatus,
           );
     final bottomDeadlineDate =
         due == null ? 'Belum ada batas waktu' : formatEpochReadable(due);
@@ -253,14 +260,19 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                   ),
 
                   // Konten utama penuh-lebar: status di atas, lalu judul +
-                  // matkul dirapatkan turun mendekati tanggal di sisi bawah.
+                  // (opsional) nama matkul dirapatkan mendekati tanggal bawah.
                   ConstrainedBox(
-                    constraints: const BoxConstraints(
+                    constraints: BoxConstraints(
                       minWidth: double.infinity,
-                      minHeight: 158,
+                      minHeight: widget.compact ? 114 : 158,
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+                      padding: EdgeInsets.fromLTRB(
+                        widget.compact ? 18 : 20,
+                        widget.compact ? 16 : 18,
+                        widget.compact ? 18 : 20,
+                        widget.compact ? 16 : 18,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -303,9 +315,9 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                             ),
                           ),
 
-                          const SizedBox(height: 26),
+                          SizedBox(height: widget.compact ? 14 : 26),
 
-                          // Blok bawah: judul tugas + nama matkul turun
+                          // Blok bawah: judul tugas + (opsional) nama matkul
                           // mendekati tanggal tenggat di paling bawah.
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,26 +329,28 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                                   item.title,
                                   softWrap: true,
                                   style: AppTextStyles.cardTitle.copyWith(
-                                    fontSize: 16,
-                                    height: 1.24,
+                                    fontSize: widget.compact ? 15 : 16,
+                                    height: 1.25,
                                     letterSpacing: -0.2,
                                     color: AppColors.textPrimary,
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                widget.entry.course.fullname,
-                                softWrap: true,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.bodyMedium.copyWith(
-                                  fontSize: 12.5,
-                                  height: 1.3,
-                                  color: AppColors.textSecondary,
+                              if (widget.showCourseName) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  widget.entry.course.fullname,
+                                  softWrap: true,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.bodyMedium.copyWith(
+                                    fontSize: 12.5,
+                                    height: 1.3,
+                                    color: AppColors.textSecondary,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 6),
+                              ],
+                              SizedBox(height: widget.showCourseName ? 6 : 5),
                               Text(
                                 bottomDeadlineDate,
                                 maxLines: 1,
@@ -383,6 +397,8 @@ Future<bool?> showDeadlineFocusActionOverlay({
   required int nowMs,
   required Rect cardRect,
   required Future<DeadlineToggleActionResult> Function() onConfirmToggle,
+  bool showCourseName = true,
+  bool compact = false,
 }) {
   final reduceMotion = MediaQuery.disableAnimationsOf(context);
   return Navigator.of(context).push<bool>(
@@ -399,6 +415,8 @@ Future<bool?> showDeadlineFocusActionOverlay({
         cardRect: cardRect,
         animation: animation,
         onConfirmToggle: onConfirmToggle,
+        showCourseName: showCourseName,
+        compact: compact,
       ),
     ),
   );
@@ -411,6 +429,8 @@ class _DeadlineFocusBlurOverlay extends StatefulWidget {
     required this.cardRect,
     required this.animation,
     required this.onConfirmToggle,
+    required this.showCourseName,
+    required this.compact,
   });
 
   final CourseTaskWithCourse entry;
@@ -418,6 +438,8 @@ class _DeadlineFocusBlurOverlay extends StatefulWidget {
   final Rect cardRect;
   final Animation<double> animation;
   final Future<DeadlineToggleActionResult> Function() onConfirmToggle;
+  final bool showCourseName;
+  final bool compact;
 
   @override
   State<_DeadlineFocusBlurOverlay> createState() =>
@@ -512,6 +534,8 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
         nowMs: widget.nowMs,
         onTap: () {},
         highlightedPreview: true,
+        showCourseName: widget.showCourseName,
+        compact: widget.compact,
       ),
     );
 

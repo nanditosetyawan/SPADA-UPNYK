@@ -265,7 +265,9 @@ void main() {
       expect(locked.isSubmitted, isTrue);
       expect(locked.statusLabel, 'Ditutup');
 
-      final closedCutoff = SpadaParser.parseAssignSubmissionStatusWs(
+      // Lewat cut-off namun status masih "new" (belum ada pengajuan) dan tidak
+      // dikunci dosen -> tetap belum selesai sampai dikumpulkan/dinilai/Mark as done.
+      final pastCutoffNoAttempt = SpadaParser.parseAssignSubmissionStatusWs(
         jsonEncode({
           'lastattempt': {
             'submission': {'status': 'new'},
@@ -279,8 +281,8 @@ void main() {
         nowMs: nowMs,
         cutoffAt: pastCutoffMs,
       );
-      expect(closedCutoff.isSubmitted, isTrue);
-      expect(closedCutoff.statusLabel, 'Ditutup');
+      expect(pastCutoffNoAttempt.isSubmitted, isFalse);
+      expect(pastCutoffNoAttempt.statusLabel, 'Belum dikumpulkan');
 
       final stillOpen = SpadaParser.parseAssignSubmissionStatusWs(
         jsonEncode({
@@ -373,7 +375,10 @@ void main() {
       expect(parsedIndex[0].submissionStatus, contains('92.00'));
       expect(parsedIndex[1].isSubmitted, isFalse);
 
-      const closedAssignHtml = '''
+      // Halaman tugas masih terbuka (status No attempt & belum dinilai,
+      // misalnya tugas kelompok yang dikumpulkan perwakilan dan lewat cut-off):
+      // TIDAK boleh otomatis dianggap selesai sebelum user klik Mark as done.
+      const unsubmittedPastCutoffHtml = '''
       <div id="region-main">
         <div class="submissionstatustable">
           <table class="generaltable">
@@ -383,9 +388,24 @@ void main() {
         </div>
       </div>
       ''';
-      final closedRes = SpadaParser.parseAssignViewHtml(closedAssignHtml);
-      expect(closedRes.isClosed, isTrue);
-      expect(closedRes.isSubmitted, isTrue);
+      final unsubmittedRes =
+          SpadaParser.parseAssignViewHtml(unsubmittedPastCutoffHtml);
+      expect(unsubmittedRes.isClosed, isFalse);
+      expect(unsubmittedRes.isSubmitted, isFalse);
+
+      // Halaman yang benar-benar diblokir aksesnya tetap dianggap Ditutup.
+      const restrictedAssignHtml = '''
+      <div id="region-main">
+        <div id="notice" class="box errorbox">
+          This activity is not available.
+        </div>
+      </div>
+      ''';
+      final restrictedRes =
+          SpadaParser.parseAssignViewHtml(restrictedAssignHtml);
+      expect(restrictedRes.isClosed, isTrue);
+      expect(restrictedRes.isSubmitted, isTrue);
+      expect(restrictedRes.statusLabel, 'Ditutup');
 
       const openAssignHtml = '''
       <div id="region-main">
