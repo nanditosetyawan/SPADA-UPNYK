@@ -65,7 +65,7 @@ class NotificationInboxItem {
             ? expiresAt
             : computeOneMonthExpiryMs(receivedAt);
 
-  static const int _maxStoredBodyChars = 320;
+  static const int _maxStoredBodyChars = 2400;
 
   /// Menghitung waktu kedaluwarsa tepat 1 bulan kalender setelah [fromMs]
   /// (mis. masuk tgl 1 Des -> terhapus tgl 1 Jan di jam yang sama; tanggal

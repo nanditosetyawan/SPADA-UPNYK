@@ -9,7 +9,7 @@ Aplikasi Android pendamping untuk memantau aktivitas perkuliahan di portal SPADA
 > [!WARNING]
 > **Pernyataan Penafian (Disclaimer)**
 >
-> Repositori dan aplikasi ini **bukan merupakan produk resmi** dari UPN "Veteran" Yogyakarta maupun pengelola SPADA, melainkan proyek pengembangan pribadi (*unofficial*). Seluruh risiko dan akibat yang timbul dari penggunaan aplikasi ini sepenuhnya menjadi tanggung jawab pengguna. Dengan mengunduh, memasang, atau menggunakan aplikasi ini, Anda menyatakan setuju terhadap ketentuan ini dan membebaskan pengembang dari segala bentuk tuntutan atau pertanggungjawaban apa pun.
+> Repositori dan aplikasi ini **bukan merupakan produk resmi** dari UPN "Veteran" Yogyakarta maupun pengelola SPADA, melainkan proyek pengembangan pribadi (*unofficial*). Seluruh risiko dan akibat yang timbul dari penggunaan aplikasi ini sepenuhnya menjadi tanggung jawab pengguna. Dengan mengunduh, memasang, atau menggunakan aplikasi ini, Anda menyatakan setuju terhadap ketentuan ini dan membebaskan pengembang dari segala bentuk tuntutan atau pertanggung jawaban apa pun.
 
 ---
 
@@ -60,6 +60,6 @@ Aplikasi Android pendamping untuk memantau aktivitas perkuliahan di portal SPADA
 - **Check Perangkat**: Menampilkan identitas chipset SoC, arsitektur CPU, total RAM, model perangkat, serta status eksekusi tugas latar terakhir.
 
 ### 7. Pilihan Ikon Aplikasi
-- **8 Varian Ikon**: Menyediakan pilihan ikon **Default**, **Gelap**, **Lebaran**, **Lebaran Gelap**, **Natal**, **Natal Gelap**, **Imlek**, dan **Imlek Gelap**.
-- **Tersimpan Permanen**: Penggantian ikon melalui `Setting -> Icon Aplikasi` langsung mengubah ikon peluncur Android dan tetap bertahan meski aplikasi ditutup, ganti akun, atau diperbarui.
+- **8 Varian Ikon**: Menyediakan pilihan ikon unik.
+- **Tersimpan Permanen**: Penggantian ikon melalui `Setting -> Icon Aplikasi` langsung mengubah ikon peluncur Android dan tetap bertahan meski aplikasi ditutup, ganti akun, atau diperbarui dan untuk lebih nyaman silahkan restart android untuk memulai ulang.
 

@@ -261,7 +261,14 @@ class WatchdogService {
     final notifInboxRepo = NotificationInboxRepository(db);
     final sessionLogRepo = SessionLogRepository(db);
     final telemetryRepo = PowerTelemetryRepository(db);
-    final notifService = LocalNotificationService();
+    final notifService = LocalNotificationService()
+      ..configureUrgentSettingsReader(() async {
+        final s = await vault.readSecurityConfig();
+        return (
+          forceMaxVolume: s.urgentForceMaxVolume,
+          cachedDndGranted: s.urgentDndPolicyGrantedCached,
+        );
+      });
     try {
       await notifService.initialize();
       final cfg = await vault.readSecurityConfig();

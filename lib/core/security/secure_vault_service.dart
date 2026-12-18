@@ -129,6 +129,8 @@ class AppSecurityConfig {
     this.deadlineSoonNotifSound,
     this.deadlineClosedNotifSound,
     this.attendanceNotifSound,
+    this.urgentForceMaxVolume = true,
+    this.urgentDndPolicyGrantedCached = false,
   });
 
   final bool biometricEnabled;
@@ -154,6 +156,15 @@ class AppSecurityConfig {
   final String? deadlineSoonNotifSound;
   final String? deadlineClosedNotifSound;
   final String? attendanceNotifSound;
+
+  /// Jika aktif, notifikasi berkategori Mendesak (`notif_urgent`) berupaya
+  /// menaikkan volume ke 100% sementara (mode Normal langsung aktif, mode Senyap/DND
+  /// mengikuti izin resmi `ACCESS_NOTIFICATION_POLICY`).
+  final bool urgentForceMaxVolume;
+
+  /// Cache lokal status izin DND OS (`ACCESS_NOTIFICATION_POLICY`) untuk isolate
+  /// latar tanpa MethodChannel (`WatchdogService`).
+  final bool urgentDndPolicyGrantedCached;
 
   static String? _validSoundOrNull(Object? raw) {
     final s = raw?.toString().trim();
@@ -220,6 +231,9 @@ class AppSecurityConfig {
       deadlineClosedNotifSound:
           _validSoundOrNull(map['deadlineClosedNotifSound']),
       attendanceNotifSound: _validSoundOrNull(map['attendanceNotifSound']),
+      urgentForceMaxVolume: map['urgentForceMaxVolume'] as bool? ?? true,
+      urgentDndPolicyGrantedCached:
+          map['urgentDndPolicyGrantedCached'] as bool? ?? false,
     );
   }
 
@@ -242,6 +256,9 @@ class AppSecurityConfig {
           'deadlineClosedNotifSound': deadlineClosedNotifSound,
         if (attendanceNotifSound != null)
           'attendanceNotifSound': attendanceNotifSound,
+        'urgentForceMaxVolume': urgentForceMaxVolume,
+        if (urgentDndPolicyGrantedCached)
+          'urgentDndPolicyGrantedCached': true,
       };
 
   AppSecurityConfig copyWith({
@@ -260,6 +277,8 @@ class AppSecurityConfig {
     Object? deadlineSoonNotifSound = _unset,
     Object? deadlineClosedNotifSound = _unset,
     Object? attendanceNotifSound = _unset,
+    bool? urgentForceMaxVolume,
+    bool? urgentDndPolicyGrantedCached,
   }) {
     return AppSecurityConfig(
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
@@ -291,6 +310,9 @@ class AppSecurityConfig {
       attendanceNotifSound: identical(attendanceNotifSound, _unset)
           ? this.attendanceNotifSound
           : attendanceNotifSound as String?,
+      urgentForceMaxVolume: urgentForceMaxVolume ?? this.urgentForceMaxVolume,
+      urgentDndPolicyGrantedCached:
+          urgentDndPolicyGrantedCached ?? this.urgentDndPolicyGrantedCached,
     );
   }
 

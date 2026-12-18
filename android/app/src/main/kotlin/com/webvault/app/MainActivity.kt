@@ -132,6 +132,21 @@ class MainActivity : FlutterFragmentActivity() {
                         stopActivePreview()
                         result.success(null)
                     }
+                    "canOverrideUrgentVolume" -> {
+                        result.success(UrgentVolumeManager.hasPolicyAccess(applicationContext))
+                    }
+                    "openUrgentVolumeSettings" -> {
+                        result.success(UrgentVolumeManager.openPolicyAccessSettings(this))
+                    }
+                    "boostUrgentVolume" -> {
+                        val allowDnd = call.argument<Boolean>("allowDndBypass") ?: true
+                        result.success(
+                            UrgentVolumeManager.boostForUrgentPlayback(
+                                applicationContext,
+                                allowDndBypass = allowDnd,
+                            ),
+                        )
+                    }
                     else -> result.notImplemented()
                 }
             }

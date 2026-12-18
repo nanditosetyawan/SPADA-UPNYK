@@ -82,13 +82,17 @@ class _NotificationInboxScreenState
     } catch (_) {}
   }
 
+  Future<void> _markItemRead(NotificationInboxItem item) async {
+    if (item.isRead) return;
+    await ref.read(notificationInboxRepositoryProvider).markRead(item.id);
+    if (!mounted) return;
+    ref.invalidate(notificationInboxProvider(widget.site.id));
+    ref.invalidate(unreadInboxCountProvider(widget.site.id));
+  }
+
   Future<void> _openItem(NotificationInboxItem item) async {
-    if (!item.isRead) {
-      await ref.read(notificationInboxRepositoryProvider).markRead(item.id);
-      if (!mounted) return;
-      ref.invalidate(notificationInboxProvider(widget.site.id));
-      ref.invalidate(unreadInboxCountProvider(widget.site.id));
-    }
+    await _markItemRead(item);
+    if (!mounted) return;
 
     final url = item.targetUrl?.trim() ?? '';
     final cid = item.courseId?.trim();
@@ -288,8 +292,10 @@ class _NotificationInboxScreenState
                     else
                       for (final item in visible)
                         _InboxItemCard(
+                          key: ValueKey<String>('inbox_card_${item.id}'),
                           item: item,
-                          onTap: () => _openItem(item),
+                          onOpenDestination: () => _openItem(item),
+                          onMarkRead: () => _markItemRead(item),
                         ),
                   ],
                 );
@@ -400,17 +406,123 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
   }
 }
 
-class _InboxItemCard extends StatelessWidget {
+class _InboxItemCard extends StatefulWidget {
   const _InboxItemCard({
+    super.key,
     required this.item,
-    required this.onTap,
+    required this.onOpenDestination,
+    required this.onMarkRead,
   });
 
   final NotificationInboxItem item;
-  final VoidCallback onTap;
+  final VoidCallback onOpenDestination;
+  final VoidCallback onMarkRead;
+
+  @override
+  State<_InboxItemCard> createState() => _InboxItemCardState();
+}
+
+class _InboxItemCardState extends State<_InboxItemCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _expandCtrl;
+  late final Animation<double> _expandCurve;
+  bool _expanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _expandCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+      reverseDuration: const Duration(milliseconds: 240),
+    );
+    _expandCurve = CurvedAnimation(
+      parent: _expandCtrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInOutCubic,
+    );
+  }
+
+  @override
+  void dispose() {
+    _expandCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toggleExpand(bool reducedMotion) {
+    final next = !_expanded;
+    setState(() => _expanded = next);
+    if (next && !widget.item.isRead) {
+      widget.onMarkRead();
+    }
+    if (reducedMotion) {
+      _expandCtrl.value = next ? 1.0 : 0.0;
+    } else if (next) {
+      _expandCtrl.forward();
+    } else {
+      _expandCtrl.reverse();
+    }
+  }
+
+  static ({bool overflows, double collapsedH, double expandedH}) _measureLines(
+    String text,
+    TextStyle style,
+    double maxWidth,
+    TextDirection textDirection,
+    TextScaler textScaler,
+  ) {
+    if (text.isEmpty || maxWidth <= 0) {
+      return (overflows: false, collapsedH: 0.0, expandedH: 0.0);
+    }
+    final collapsed = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 2,
+      ellipsis: '...',
+      textDirection: textDirection,
+      textScaler: textScaler,
+    )..layout(maxWidth: maxWidth);
+    final overflows = collapsed.didExceedMaxLines;
+    final collapsedH = collapsed.height;
+    collapsed.dispose();
+    if (!overflows) {
+      return (overflows: false, collapsedH: collapsedH, expandedH: collapsedH);
+    }
+    final expanded = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: textDirection,
+      textScaler: textScaler,
+    )..layout(maxWidth: maxWidth);
+    final expandedH =
+        expanded.height < collapsedH ? collapsedH : expanded.height;
+    expanded.dispose();
+    return (overflows: true, collapsedH: collapsedH, expandedH: expandedH);
+  }
+
+  static String _destinationLabelForItem(NotificationInboxItem item) {
+    final url = item.targetUrl?.trim() ?? '';
+    if (url.contains('/mod/forum/') || item.category == NotificationCategory.forum) {
+      return 'Buka Forum';
+    }
+    if (url.contains('/grade/') || item.category == NotificationCategory.grade) {
+      return 'Buka Nilai';
+    }
+    if (url.contains('/mod/attendance/') ||
+        item.category == NotificationCategory.attendance) {
+      return 'Buka Presensi';
+    }
+    if (url.contains('/mod/assign/') || url.contains('/mod/quiz/')) {
+      return 'Buka Aktivitas';
+    }
+    final cid = item.courseId?.trim() ?? '';
+    if (cid.isNotEmpty && url.isEmpty) {
+      return 'Buka Mata Kuliah';
+    }
+    return 'Buka di SPADA';
+  }
 
   @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     final visual = _visualFor(item.category);
     final displayTitle = item.origin.isOfficial
         ? item.title
@@ -421,6 +533,25 @@ class _InboxItemCard extends StatelessWidget {
     final showCourse = item.courseName != null &&
         item.courseName!.trim().isNotEmpty &&
         !displayTitle.toLowerCase().contains(item.courseName!.toLowerCase());
+    final hasDestination = (item.targetUrl?.trim().isNotEmpty ?? false) ||
+        (item.courseId?.trim().isNotEmpty ?? false) ||
+        item.origin.isOfficial;
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    final titleStyle = AppTextStyles.cardTitle.copyWith(
+      fontSize: 13.5,
+      fontWeight: item.isRead ? FontWeight.w600 : FontWeight.w700,
+    );
+    final timestampText = _formatShortTimestamp(item.createdAt);
+    final timestampStyle = AppTextStyles.sectionMetaTag.copyWith(
+      fontSize: 10.5,
+    );
+    final bodyStyle = AppTextStyles.body.copyWith(
+      fontSize: 12.5,
+      color: AppColors.textSecondary,
+      height: 1.42,
+    );
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -429,127 +560,300 @@ class _InboxItemCard extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.cardRound),
           side: BorderSide(
-            color: item.isRead
-                ? AppColors.portalBannerBorder
-                : AppColors.portalIconRing,
-            width: item.isRead ? 1 : 1.25,
+            color: (!item.isRead || _expanded)
+                ? AppColors.portalIconRing
+                : AppColors.portalBannerBorder,
+            width: (!item.isRead || _expanded) ? 1.25 : 1,
           ),
         ),
-        child: InkWell(
-          key: ValueKey<String>('inbox_item_${item.externalId}'),
-          borderRadius: BorderRadius.circular(AppRadii.cardRound),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: item.isRead
-                        ? AppColors.bgCanvas
-                        : visual.color.withValues(alpha: 0.10),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: item.isRead
-                          ? AppColors.portalBannerBorder
-                          : visual.color.withValues(alpha: 0.28),
-                      width: 1,
-                    ),
-                  ),
-                  child: Center(
-                    child: AppSvgIcon(
-                      visual.icon,
-                      size: 17,
-                      color: visual.color,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
+        child: LayoutBuilder(
+          builder: (context, cardConstraints) {
+            final cardWidth = cardConstraints.hasBoundedWidth
+                ? cardConstraints.maxWidth
+                : 320.0;
+            // Padding horizontal (14 + 14) + ikon (36) + spasi ikon (12).
+            final colWidth = (cardWidth - 76.0).clamp(120.0, double.infinity);
+            final textDirection = Directionality.of(context);
+            final textScaler = MediaQuery.textScalerOf(context);
+
+            final tsPainter = TextPainter(
+              text: TextSpan(text: timestampText, style: timestampStyle),
+              maxLines: 1,
+              textDirection: textDirection,
+              textScaler: textScaler,
+            )..layout();
+            final tsWidth = tsPainter.width;
+            tsPainter.dispose();
+
+            final baseMetaW = tsWidth + 8.0 + (!item.isRead ? 11.0 : 0.0);
+            final bodyM = _measureLines(
+              displayBody.trim(),
+              bodyStyle,
+              colWidth,
+              textDirection,
+              textScaler,
+            );
+            var titleM = _measureLines(
+              displayTitle,
+              titleStyle,
+              (colWidth - baseMetaW).clamp(80.0, colWidth),
+              textDirection,
+              textScaler,
+            );
+            final canExpand = bodyM.overflows || titleM.overflows;
+            if (canExpand) {
+              titleM = _measureLines(
+                displayTitle,
+                titleStyle,
+                (colWidth - baseMetaW - 20.0).clamp(80.0, colWidth),
+                textDirection,
+                textScaler,
+              );
+            }
+
+            return Semantics(
+              button: true,
+              expanded: canExpand ? _expanded : null,
+              child: InkWell(
+                key: ValueKey<String>('inbox_item_${item.externalId}'),
+                borderRadius: BorderRadius.circular(AppRadii.cardRound),
+                onTap: canExpand
+                    ? () => _toggleExpand(reducedMotion)
+                    : widget.onOpenDestination,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              displayTitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.cardTitle.copyWith(
-                                fontSize: 13.5,
-                                fontWeight: item.isRead
-                                    ? FontWeight.w600
-                                    : FontWeight.w700,
-                              ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: item.isRead
+                                ? AppColors.bgCanvas
+                                : visual.color.withValues(alpha: 0.10),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: item.isRead
+                                  ? AppColors.portalBannerBorder
+                                  : visual.color.withValues(alpha: 0.28),
+                              width: 1,
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
+                          child: Center(
+                            child: AppSvgIcon(
+                              visual.icon,
+                              size: 17,
+                              color: visual.color,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  _formatShortTimestamp(item.createdAt),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyles.sectionMetaTag.copyWith(
-                                    fontSize: 10.5,
+                                Expanded(
+                                  child: _ExpandableInboxText(
+                                    text: displayTitle,
+                                    style: titleStyle,
+                                    expandCurve: _expandCurve,
+                                    overflows: titleM.overflows,
+                                    collapsedHeight: titleM.collapsedH,
+                                    expandedHeight: titleM.expandedH,
+                                    maxWidth: (colWidth -
+                                            baseMetaW -
+                                            (canExpand ? 20.0 : 0.0))
+                                        .clamp(80.0, colWidth),
                                   ),
                                 ),
-                                if (!item.isRead) ...[
-                                  const SizedBox(width: 5),
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: const BoxDecoration(
-                                      color: AppColors.accentBlue,
-                                      shape: BoxShape.circle,
-                                    ),
+                                const SizedBox(width: 8),
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        timestampText,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: timestampStyle,
+                                      ),
+                                      if (!item.isRead) ...[
+                                        const SizedBox(width: 5),
+                                        Container(
+                                          width: 6,
+                                          height: 6,
+                                          decoration: const BoxDecoration(
+                                            color: AppColors.accentBlue,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                      ],
+                                      if (canExpand) ...[
+                                        const SizedBox(width: 6),
+                                        RotationTransition(
+                                          turns: Tween<double>(
+                                            begin: 0.25,
+                                            end: 0.75,
+                                          ).animate(_expandCurve),
+                                          child: const AppSvgIcon(
+                                            AppIcons.chevronRight,
+                                            size: 13,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
-                                ],
+                                ),
                               ],
                             ),
-                          ),
-                        ],
+                            if (showCourse) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                item.courseName!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.caption.copyWith(
+                                  fontSize: 11.5,
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                            if (displayBody.trim().isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              _ExpandableInboxText(
+                                text: displayBody.trim(),
+                                style: bodyStyle,
+                                expandCurve: _expandCurve,
+                                overflows: bodyM.overflows,
+                                collapsedHeight: bodyM.collapsedH,
+                                expandedHeight: bodyM.expandedH,
+                                maxWidth: colWidth,
+                              ),
+                            ],
+                            if (canExpand && hasDestination)
+                              AnimatedBuilder(
+                                animation: _expandCurve,
+                                builder: (context, child) {
+                                  final t = _expandCurve.value;
+                                  if (t <= 0.001) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return IgnorePointer(
+                                    ignoring: !_expanded,
+                                    child: ClipRect(
+                                      child: Align(
+                                        alignment: Alignment.topLeft,
+                                        heightFactor: t.clamp(0.0, 1.0),
+                                        child: Opacity(
+                                          opacity: t.clamp(0.0, 1.0),
+                                          child: child,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: DecoratedBox(
+                                    decoration: const BoxDecoration(
+                                      border: Border(
+                                        top: BorderSide(
+                                          color: AppColors.dividerSoft,
+                                          width: 1,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(top: 6),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          InkWell(
+                                            key: ValueKey<String>(
+                                              'inbox_open_${item.externalId}',
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            onTap: widget.onOpenDestination,
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 2,
+                                                vertical: 6,
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    _destinationLabelForItem(
+                                                      item,
+                                                    ),
+                                                    style: AppTextStyles.caption
+                                                        .copyWith(
+                                                      fontSize: 12,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: AppColors.accentBlue,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  const AppSvgIcon(
+                                                    AppIcons.chevronRight,
+                                                    size: 12,
+                                                    color: AppColors.accentBlue,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          InkWell(
+                                            key: ValueKey<String>(
+                                              'inbox_collapse_${item.externalId}',
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            onTap: () =>
+                                                _toggleExpand(reducedMotion),
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 4,
+                                                vertical: 6,
+                                              ),
+                                              child: Text(
+                                                'Tutup',
+                                                style: AppTextStyles.caption
+                                                    .copyWith(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: AppColors.textMuted,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                      if (showCourse) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          item.courseName!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.caption.copyWith(
-                            fontSize: 11.5,
-                            color: AppColors.textSecondary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                      if (displayBody.trim().isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          displayBody,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.body.copyWith(
-                            fontSize: 12.5,
-                            color: AppColors.textSecondary,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -697,6 +1001,67 @@ class _InboxLoadingSkeleton extends StatelessWidget {
           child: SkeletonBox(height: 88, radius: AppRadii.cardRound),
         ),
       ),
+    );
+  }
+}
+
+class _ExpandableInboxText extends StatelessWidget {
+  const _ExpandableInboxText({
+    required this.text,
+    required this.style,
+    required this.expandCurve,
+    required this.overflows,
+    required this.collapsedHeight,
+    required this.expandedHeight,
+    required this.maxWidth,
+  });
+
+  final String text;
+  final TextStyle style;
+  final Animation<double> expandCurve;
+  final bool overflows;
+  final double collapsedHeight;
+  final double expandedHeight;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!overflows) {
+      return Text(text, style: style);
+    }
+    return AnimatedBuilder(
+      animation: expandCurve,
+      builder: (context, _) {
+        final t = expandCurve.value;
+        if (t <= 0.001) {
+          return Text(
+            text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          );
+        }
+        if (t >= 0.999) {
+          return Text(text, style: style);
+        }
+        final currentHeight =
+            (collapsedHeight + (expandedHeight - collapsedHeight) * t)
+                .clamp(0.0, double.infinity);
+        return ClipRect(
+          child: SizedBox(
+            width: maxWidth,
+            height: currentHeight,
+            child: OverflowBox(
+              alignment: Alignment.topLeft,
+              minWidth: maxWidth,
+              maxWidth: maxWidth,
+              minHeight: 0,
+              maxHeight: double.infinity,
+              child: Text(text, style: style),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -20,7 +20,8 @@ abstract final class NotificationChannels {
   static const int syncProgressNotificationId = 889;
 
   /// Kanal untuk peringatan aksi manual (login ulang dibutuhkan).
-  static const String alertChannelId = 'wv_alert';
+  static const String alertChannelId = 'wv_alert_v2';
+  static const String alertBoostedChannelId = 'wv_alert_v2_max';
   static const String alertChannelName = 'Peringatan Sesi';
   static const String alertChannelDescription =
       'Pemberitahuan ketika login manual dibutuhkan.';
@@ -40,6 +41,22 @@ abstract final class NotificationChannels {
   static const String baseDefault = 'wv_default';
   static const String baseUrgent = 'wv_urgent';
   static const String baseMessage = 'wv_message';
+  static const int defaultChannelVersion = 2;
+
+  /// Kanal v1 lawas agar Android menghapus cache suara lama pasca-pembaruan APK.
+  static const List<String> legacyChannelIds = <String>[
+    'wv_default_v1',
+    'wv_alert',
+    'wv_acad_material_notif_default',
+    'wv_acad_material_notif_urgent',
+    'wv_acad_material_notif_message',
+    'wv_acad_deadline_notif_default',
+    'wv_acad_deadline_notif_urgent',
+    'wv_acad_deadline_notif_message',
+    'wv_acad_attendance_notif_default',
+    'wv_acad_attendance_notif_urgent',
+    'wv_acad_attendance_notif_message',
+  ];
 
   /// ID kanal aktif: channel_base_id + '_v' + versi.
   static String versionedChannelId(String baseId, int version) =>
@@ -62,15 +79,21 @@ abstract final class NotificationChannels {
   /// ID kanal akademik berdasarkan kategori (`task`/`deadline`/`attendance`) dan suara.
   /// Suara URI kustom mendapat hash 12-karakter unik agar Android tidak memakai cache
   /// suara kanal lama ketika pengguna mengganti file audio.
-  static String academicChannelId(String kind, String soundValue) {
+  static String academicChannelId(
+    String kind,
+    String soundValue, {
+    bool urgentMaxBoost = false,
+  }) {
     if (isBuiltInSound(soundValue)) {
-      return 'wv_acad_${kind}_$soundValue';
+      final boostSuffix =
+          (urgentMaxBoost && soundValue == soundUrgent) ? '_max' : '';
+      return 'wv_acad_v2_${kind}_$soundValue$boostSuffix';
     }
     if (isCustomUri(soundValue)) {
       final hash = HashUtils.sha256Hex(soundValue).substring(0, 12);
-      return 'wv_acad_${kind}_u_$hash';
+      return 'wv_acad_v2_${kind}_u_$hash';
     }
-    return 'wv_acad_${kind}_$soundDefault';
+    return 'wv_acad_v2_${kind}_$soundDefault';
   }
 
   static String displaySoundLabel(

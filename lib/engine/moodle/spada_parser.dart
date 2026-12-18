@@ -2142,12 +2142,18 @@ class SpadaParser {
             m['shortenedsubject']?.toString() ??
             '',
       );
-      var body = cleanHtmlToText(m['smallmessage']?.toString() ?? '');
-      if (body.isEmpty) {
-        body = cleanHtmlToText(
-          (m['fullmessage'] ?? m['text'] ?? m['fullmessagehtml'])?.toString() ??
-              '',
-        );
+      final smallClean = cleanHtmlToText(m['smallmessage']?.toString() ?? '');
+      final fullClean = cleanHtmlToText(
+        (m['fullmessage'] ?? m['fullmessagehtml'] ?? m['text'])?.toString() ??
+            '',
+      );
+      var body = smallClean;
+      if (smallClean.isEmpty ||
+          (fullClean.length > smallClean.length &&
+              (smallClean.endsWith('...') || smallClean.endsWith('…')))) {
+        if (fullClean.isNotEmpty) {
+          body = fullClean;
+        }
       }
       if (subject.isEmpty && body.isEmpty) continue;
       if (subject.isEmpty) subject = contextUrlName.isNotEmpty ? contextUrlName : 'Notifikasi SPADA';

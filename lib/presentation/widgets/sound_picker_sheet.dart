@@ -111,9 +111,9 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
   }
 
   String _builtInDescription(String sound) => switch (sound) {
-        NotificationChannels.soundDefault => 'Marimba hangat dua ketuk',
-        NotificationChannels.soundUrgent => 'Alarm tiga ketuk tegas',
-        NotificationChannels.soundMessage => 'Tetes lembut singkat',
+        NotificationChannels.soundDefault => 'Lonceng notifikasi standar',
+        NotificationChannels.soundUrgent => 'Nada tegas berulang 3 kali',
+        NotificationChannels.soundMessage => 'Nada ringan singkat',
         _ => sound,
       };
 

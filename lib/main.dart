@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'core/notifications/custom_sound_channel.dart';
 import 'core/security/log_sanitizer.dart';
 import 'core/security/secure_vault_service.dart';
 import 'engine/background/background_sync_runner.dart';
@@ -65,8 +66,21 @@ Future<void> main() async {
   };
 
   try {
+    final vault = SecureVaultService();
+    LocalNotificationService.instance.configureUrgentSettingsReader(() async {
+      final s = await vault.readSecurityConfig();
+      return (
+        forceMaxVolume: s.urgentForceMaxVolume,
+        cachedDndGranted: s.urgentDndPolicyGrantedCached,
+      );
+    });
     await LocalNotificationService.instance.ensureBaseChannels();
-    final cfg = await SecureVaultService().readSecurityConfig();
+    var cfg = await vault.readSecurityConfig();
+    final dndProbed = await CustomSoundChannel().probeUrgentVolumePolicyAccess();
+    if (dndProbed != null && dndProbed != cfg.urgentDndPolicyGrantedCached) {
+      cfg = cfg.copyWith(urgentDndPolicyGrantedCached: dndProbed);
+      await vault.writeSecurityConfig(cfg);
+    }
     if (cfg.engineMode == WatchdogEngineMode.foreground) {
       await WatchdogService.configure();
     }

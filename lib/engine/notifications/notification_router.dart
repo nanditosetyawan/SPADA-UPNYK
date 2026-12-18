@@ -202,7 +202,7 @@ class NotificationRouter {
           externalId: extId,
           cmid: cmid,
           title: payload.title,
-          body: payload.body,
+          body: NotificationInboxItem.capBodyText(payload.body),
           targetUrl: payload.targetUrl,
           isRead: false,
           createdAt: payload.receivedAt > 0 ? payload.receivedAt : nowMs,

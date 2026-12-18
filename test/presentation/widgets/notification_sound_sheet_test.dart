@@ -49,9 +49,23 @@ class _FakeCustomSoundChannel extends CustomSoundChannel {
   final StreamController<String> _done = StreamController<String>.broadcast();
   final List<String> played = <String>[];
   int stopCount = 0;
+  bool policyGranted = false;
+  int openedPolicySettingsCount = 0;
 
   @override
   Stream<String> get onPreviewCompleted => _done.stream;
+
+  @override
+  Future<bool?> probeUrgentVolumePolicyAccess() async => policyGranted;
+
+  @override
+  Future<bool> canOverrideUrgentVolume() async => policyGranted;
+
+  @override
+  Future<bool> openUrgentVolumeSettings() async {
+    openedPolicySettingsCount++;
+    return true;
+  }
 
   @override
   Future<bool> previewSound(String sound) async {
@@ -280,9 +294,9 @@ void main() {
 
       expect(find.text('Pilih Audio'), findsOneWidget);
       expect(find.text('Bawaan (Default)'), findsOneWidget);
-      expect(find.text('Marimba hangat dua ketuk'), findsOneWidget);
-      expect(find.text('Alarm tiga ketuk tegas'), findsOneWidget);
-      expect(find.text('Tetes lembut singkat'), findsOneWidget);
+      expect(find.text('Lonceng notifikasi standar'), findsOneWidget);
+      expect(find.text('Nada tegas berulang 3 kali'), findsOneWidget);
+      expect(find.text('Nada ringan singkat'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -340,6 +354,68 @@ void main() {
       final titleWidget = tester.widget<Text>(find.text(longTitle));
       expect(titleWidget.maxLines, 1);
       expect(titleWidget.overflow, TextOverflow.ellipsis);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'saklar Volume 100% saat Mendesak & pintasan izin Jangan Ganggu tersimpan konsisten',
+    (tester) async {
+      final vault = _MemVault();
+      final repo = _MemAcademicRepo();
+      final audio = _FakeCustomSoundChannel()..policyGranted = false;
+      final site = SpadaPreset.createProfile(id: 'spada-vol-test');
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            secureVaultProvider.overrideWithValue(vault),
+            academicRepositoryProvider.overrideWithValue(repo),
+            customSoundChannelProvider.overrideWithValue(audio),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: Consumer(
+                builder: (ctx, ref, _) => Center(
+                  child: ElevatedButton(
+                    onPressed: () =>
+                        showNotificationSoundSettingsSheet(ctx, ref, site),
+                    child: const Text('Buka'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Buka'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Volume 100% saat Mendesak'), findsOneWidget);
+      expect(
+        find.text('Mode normal 100% · ketuk untuk izin DND'),
+        findsOneWidget,
+      );
+
+      // Ketuk baris saat izin DND belum diberikan -> buka pengaturan DND sistem.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('notif_urgent_max_vol_row')),
+      );
+      await tester.pumpAndSettle();
+      expect(audio.openedPolicySettingsCount, 1);
+
+      // Matikan saklar -> urgentForceMaxVolume tersimpan false.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('notif_urgent_max_vol_switch')),
+      );
+      await tester.pumpAndSettle();
+      expect(vault.config.urgentForceMaxVolume, isFalse);
+      expect(
+        find.text('Nonaktif · mengikuti volume HP saat ini'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

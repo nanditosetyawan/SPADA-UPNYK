@@ -100,6 +100,56 @@ class CustomSoundChannel {
     } catch (_) {}
   }
 
+  /// Mengecek apakah Android telah memberi izin Akses Jangan Ganggu (`DND`)
+  /// sehingga notifikasi Mendesak bisa menaikkan volume dan menembus mode DND.
+  /// Mengembalikan `null` bila kanal native tidak terpasang (mis. isolate latar).
+  Future<bool?> probeUrgentVolumePolicyAccess() async {
+    try {
+      return await _channel.invokeMethod<bool>('canOverrideUrgentVolume');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> canOverrideUrgentVolume() async =>
+      (await probeUrgentVolumePolicyAccess()) ?? false;
+
+  /// Membuka halaman pengaturan Android `Akses Jangan Ganggu` agar pengguna
+  /// dapat mengizinkan penguatan volume 100% untuk nada Mendesak.
+  Future<bool> openUrgentVolumeSettings() async {
+    try {
+      return await _channel.invokeMethod<bool>('openUrgentVolumeSettings') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Menaikkan sementara volume notifikasi/alarm ke 100% sebelum memicu
+  /// notifikasi Mendesak, lalu otomatis memulihkannya ~5,5 detik kemudian.
+  Future<({bool boosted, bool policyGranted})> boostUrgentVolume({
+    bool allowDndBypass = true,
+  }) async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'boostUrgentVolume',
+        <String, Object>{'allowDndBypass': allowDndBypass},
+      );
+      return (
+        boosted: raw?['boosted'] == true,
+        policyGranted: raw?['policyGranted'] == true,
+      );
+    } on MissingPluginException {
+      return (boosted: false, policyGranted: false);
+    } on PlatformException {
+      return (boosted: false, policyGranted: false);
+    }
+  }
+
   static CustomSoundPickResult? _parseResult(Map<String, dynamic>? raw) {
     if (raw == null) return null;
     final uri = raw['uri']?.toString().trim() ?? '';

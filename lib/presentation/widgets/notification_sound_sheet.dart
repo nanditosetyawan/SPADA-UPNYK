@@ -69,16 +69,19 @@ class _NotificationSoundSettingsSheet extends ConsumerStatefulWidget {
 }
 
 class _NotificationSoundSettingsSheetState
-    extends ConsumerState<_NotificationSoundSettingsSheet> {
+    extends ConsumerState<_NotificationSoundSettingsSheet>
+    with WidgetsBindingObserver {
   late final CustomSoundChannel _soundChannel;
   late AppSecurityConfig _config;
   late Map<String, String> _customLabels;
   String? _playingKey;
+  bool _canOverrideUrgentVolume = false;
   StreamSubscription<String>? _doneSub;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _soundChannel = ref.read(customSoundChannelProvider);
     _config = widget.initialConfig;
     _customLabels = Map<String, String>.of(widget.initialCustomLabels);
@@ -87,13 +90,50 @@ class _NotificationSoundSettingsSheetState
         setState(() => _playingKey = null);
       }
     });
+    unawaited(_refreshUrgentVolumePermission());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _doneSub?.cancel();
     _soundChannel.stopPreview();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshUrgentVolumePermission());
+    }
+  }
+
+  Future<void> _refreshUrgentVolumePermission() async {
+    final probed = await _soundChannel.probeUrgentVolumePolicyAccess();
+    final granted = probed ?? _config.urgentDndPolicyGrantedCached;
+    if (!mounted) return;
+    if (probed != null && probed != _config.urgentDndPolicyGrantedCached) {
+      await _saveConfig(
+        _config.copyWith(urgentDndPolicyGrantedCached: probed),
+      );
+      if (!mounted) return;
+    }
+    if (granted != _canOverrideUrgentVolume) {
+      setState(() => _canOverrideUrgentVolume = granted);
+    }
+  }
+
+  Future<void> _onTapUrgentVolumeRow() async {
+    if (!_canOverrideUrgentVolume) {
+      if (!_config.urgentForceMaxVolume) {
+        await _saveConfig(_config.copyWith(urgentForceMaxVolume: true));
+      }
+      await _soundChannel.openUrgentVolumeSettings();
+      return;
+    }
+    await _saveConfig(
+      _config.copyWith(urgentForceMaxVolume: !_config.urgentForceMaxVolume),
+    );
   }
 
   Future<void> _saveConfig(AppSecurityConfig next) async {
@@ -235,12 +275,20 @@ class _NotificationSoundSettingsSheetState
 
   void _triggerDelayedTest() {
     final messenger = ScaffoldMessenger.of(context);
+    final vault = ref.read(secureVaultProvider);
     final siteId = widget.site.id;
     final targetUrl = widget.site.keepAliveUrl;
     final testSound = _config.resolveDeadlineSoonSound();
     final nid = LocalNotificationService.academicNotificationId(
       'test_alarm:${DateTime.now().millisecondsSinceEpoch}',
     );
+    LocalNotificationService.instance.configureUrgentSettingsReader(() async {
+      final s = await vault.readSecurityConfig();
+      return (
+        forceMaxVolume: s.urgentForceMaxVolume,
+        cachedDndGranted: s.urgentDndPolicyGrantedCached,
+      );
+    });
     Navigator.pop(context);
     messenger.showSnackBar(
       const SnackBar(
@@ -378,6 +426,45 @@ class _NotificationSoundSettingsSheetState
             onTap: () => _pickCategorySound(_NotifCategoryKind.attendance),
             onTogglePlay: () =>
                 _toggleCategoryPreview(_NotifCategoryKind.attendance),
+          ),
+          ListTile(
+            key: const ValueKey<String>('notif_urgent_max_vol_row'),
+            contentPadding: EdgeInsets.zero,
+            leading: const CategoryBadge(
+              icon: AppIcons.sound,
+              color: AppColors.accentOrange,
+              size: 36,
+              iconSize: 17,
+            ),
+            title: const Text(
+              'Volume 100% saat Mendesak',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.cardTitle,
+            ),
+            subtitle: Text(
+              !_config.urgentForceMaxVolume
+                  ? 'Nonaktif · mengikuti volume HP saat ini'
+                  : (_canOverrideUrgentVolume
+                      ? 'Aktif · volume 100% & tembus Jangan Ganggu'
+                      : 'Mode normal 100% · ketuk untuk izin DND'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                color: (_config.urgentForceMaxVolume && _canOverrideUrgentVolume)
+                    ? AppColors.accentBlue
+                    : AppColors.textSecondary,
+              ),
+            ),
+            trailing: Switch.adaptive(
+              key: const ValueKey<String>('notif_urgent_max_vol_switch'),
+              value: _config.urgentForceMaxVolume,
+              activeTrackColor: AppColors.accentBlue,
+              onChanged: (next) => _saveConfig(
+                _config.copyWith(urgentForceMaxVolume: next),
+              ),
+            ),
+            onTap: _onTapUrgentVolumeRow,
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,

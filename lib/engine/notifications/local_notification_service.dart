@@ -8,6 +8,7 @@ import 'package:timezone/data/latest_10y.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/constants/notification_channels.dart';
+import '../../core/notifications/custom_sound_channel.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/app_icon_channel.dart';
 import '../../data/models/notification_rule.dart';
@@ -44,16 +45,72 @@ class LocalNotificationService implements NotificationDispatcher {
   LocalNotificationService({
     FlutterLocalNotificationsPlugin? plugin,
     AppIconChannel? appIconChannel,
+    CustomSoundChannel? soundChannel,
+    Future<bool> Function()? readUrgentMaxVolume,
+    Future<({bool forceMaxVolume, bool cachedDndGranted})> Function()?
+        readUrgentSettings,
     int Function()? clock,
   })  : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
+        _soundChannel = soundChannel ?? CustomSoundChannel(),
+        _urgentMaxVolumeReader = readUrgentMaxVolume,
+        _urgentSettingsReader = readUrgentSettings,
         _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final CustomSoundChannel _soundChannel;
+  Future<bool> Function()? _urgentMaxVolumeReader;
+  Future<({bool forceMaxVolume, bool cachedDndGranted})> Function()?
+      _urgentSettingsReader;
   final int Function() _clock;
   bool _initialized = false;
   bool _tzInitialized = false;
+  bool _legacyChannelsCleaned = false;
   final Set<String> _ensuredAcademicChannels = <String>{};
   bool? _canExactAlarms;
+
+  /// Menghubungkan pembaca preferensi `urgentForceMaxVolume` dari SecureVault
+  /// pada setiap isolate (Main App, Watchdog foreground, & JobService).
+  void configureUrgentMaxVolumeReader(Future<bool> Function() reader) {
+    _urgentMaxVolumeReader = reader;
+  }
+
+  /// Menghubungkan pembaca preferensi boost & cache izin DND lintas isolate.
+  void configureUrgentSettingsReader(
+    Future<({bool forceMaxVolume, bool cachedDndGranted})> Function() reader,
+  ) {
+    _urgentSettingsReader = reader;
+  }
+
+  Future<({bool boostChannel, bool boostLive})> _resolveUrgentState(
+    String sound,
+  ) async {
+    if (sound != NotificationChannels.soundUrgent) {
+      return (boostChannel: false, boostLive: false);
+    }
+    var allowBoost = true;
+    var cachedDndGranted = false;
+    final fullReader = _urgentSettingsReader;
+    if (fullReader != null) {
+      try {
+        final s = await fullReader();
+        allowBoost = s.forceMaxVolume;
+        cachedDndGranted = s.cachedDndGranted;
+      } catch (_) {}
+    } else {
+      final reader = _urgentMaxVolumeReader;
+      if (reader != null) {
+        try {
+          allowBoost = await reader();
+        } catch (_) {}
+      }
+    }
+    if (!allowBoost) {
+      return (boostChannel: false, boostLive: false);
+    }
+    final probed = await _soundChannel.probeUrgentVolumePolicyAccess();
+    final policyGranted = probed ?? cachedDndGranted;
+    return (boostChannel: policyGranted, boostLive: true);
+  }
 
   /// Hook kompatibilitas saat ikon aplikasi berubah. Ikon utama di posisi kiri
   /// panel notifikasi Android mengikuti ikon launcher aplikasi (`@mipmap/ic_launcher*`)
@@ -125,6 +182,15 @@ class LocalNotificationService implements NotificationDispatcher {
     final android = _android;
     if (android == null) return;
 
+    if (!_legacyChannelsCleaned) {
+      _legacyChannelsCleaned = true;
+      for (final oldId in NotificationChannels.legacyChannelIds) {
+        try {
+          await android.deleteNotificationChannel(channelId: oldId);
+        } catch (_) {}
+      }
+    }
+
     await _createChannelSafe(
       android,
       const AndroidNotificationChannel(
@@ -157,7 +223,22 @@ class LocalNotificationService implements NotificationDispatcher {
         NotificationChannels.alertChannelId,
         NotificationChannels.alertChannelName,
         description: NotificationChannels.alertChannelDescription,
-        importance: Importance.high,
+        importance: Importance.max,
+        sound: RawResourceAndroidNotificationSound(
+          NotificationChannels.soundUrgent,
+        ),
+      ),
+    );
+
+    await _createChannelSafe(
+      android,
+      const AndroidNotificationChannel(
+        NotificationChannels.alertBoostedChannelId,
+        '${NotificationChannels.alertChannelName} (Maks)',
+        description: NotificationChannels.alertChannelDescription,
+        importance: Importance.max,
+        bypassDnd: true,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
         sound: RawResourceAndroidNotificationSound(
           NotificationChannels.soundUrgent,
         ),
@@ -169,7 +250,7 @@ class LocalNotificationService implements NotificationDispatcher {
       AndroidNotificationChannel(
         NotificationChannels.versionedChannelId(
           NotificationChannels.baseDefault,
-          1,
+          NotificationChannels.defaultChannelVersion,
         ),
         'Notifikasi Situs',
         description: 'Notifikasi bawaan dari situs yang dipantau.',
@@ -189,10 +270,17 @@ class LocalNotificationService implements NotificationDispatcher {
   }
 
   /// Mendaftarkan kanal Android berversi untuk suatu aturan notifikasi.
-  Future<void> registerChannelForRule(NotificationRule rule) async {
+  Future<void> registerChannelForRule(
+    NotificationRule rule, {
+    bool? urgentMaxBoost,
+  }) async {
     final android = _android;
     if (android == null) return;
     final vib = rule.vibrationPattern;
+    final useMaxChannel = rule.soundResourceName ==
+            NotificationChannels.soundUrgent &&
+        (urgentMaxBoost ??
+            (await _resolveUrgentState(rule.soundResourceName)).boostChannel);
     await _createChannelSafe(
       android,
       AndroidNotificationChannel(
@@ -200,6 +288,10 @@ class LocalNotificationService implements NotificationDispatcher {
         rule.ruleName,
         description: 'Notifikasi aturan "${rule.ruleName}".',
         importance: Importance.max,
+        bypassDnd: useMaxChannel,
+        audioAttributesUsage: useMaxChannel
+            ? AudioAttributesUsage.alarm
+            : AudioAttributesUsage.notification,
         sound: NotificationChannels.androidSoundFromString(
           rule.soundResourceName,
         ),
@@ -225,18 +317,33 @@ class LocalNotificationService implements NotificationDispatcher {
   }) async {
     if (!_initialized) await initialize();
 
-    final channelId = rule?.channelId ??
-        NotificationChannels.versionedChannelId(
-          NotificationChannels.baseDefault,
-          1,
-        );
-    final channelName = rule?.ruleName ?? 'Notifikasi Situs';
     final soundName =
         rule?.soundResourceName ?? NotificationChannels.soundDefault;
-    final vib = rule?.vibrationPattern;
+    final urgentState = await _resolveUrgentState(soundName);
+    if (urgentState.boostLive) {
+      await _soundChannel.boostUrgentVolume(
+        allowDndBypass: urgentState.boostChannel,
+      );
+    }
 
-    if (rule != null) {
-      await registerChannelForRule(rule);
+    final effectiveRule = (urgentState.boostChannel &&
+            rule != null &&
+            rule.id.startsWith('course_'))
+        ? rule.copyWith(channelBaseId: '${rule.channelBaseId}_max')
+        : rule;
+    final channelId = effectiveRule?.channelId ??
+        NotificationChannels.versionedChannelId(
+          NotificationChannels.baseDefault,
+          NotificationChannels.defaultChannelVersion,
+        );
+    final channelName = effectiveRule?.ruleName ?? 'Notifikasi Situs';
+    final vib = effectiveRule?.vibrationPattern;
+
+    if (effectiveRule != null) {
+      await registerChannelForRule(
+        effectiveRule,
+        urgentMaxBoost: urgentState.boostChannel,
+      );
     }
 
     final details = NotificationDetails(
@@ -247,6 +354,10 @@ class LocalNotificationService implements NotificationDispatcher {
         color: AppColors.accentBlue,
         importance: Importance.max,
         priority: Priority.high,
+        channelBypassDnd: urgentState.boostChannel,
+        audioAttributesUsage: urgentState.boostChannel
+            ? AudioAttributesUsage.alarm
+            : AudioAttributesUsage.notification,
         sound: NotificationChannels.androidSoundFromString(soundName),
         enableVibration: true,
         vibrationPattern:
@@ -299,23 +410,40 @@ class LocalNotificationService implements NotificationDispatcher {
   /// Menampilkan notifikasi uji bunyi untuk satu aturan.
   Future<void> showTestNotification(NotificationRule rule) async {
     if (!_initialized) await initialize();
-    await registerChannelForRule(rule);
-    final vib = rule.vibrationPattern;
+    final urgentState = await _resolveUrgentState(rule.soundResourceName);
+    if (urgentState.boostLive) {
+      await _soundChannel.boostUrgentVolume(
+        allowDndBypass: urgentState.boostChannel,
+      );
+    }
+    final effectiveRule = (urgentState.boostChannel &&
+            rule.soundResourceName == NotificationChannels.soundUrgent)
+        ? rule.copyWith(channelBaseId: '${rule.channelBaseId}_max')
+        : rule;
+    await registerChannelForRule(
+      effectiveRule,
+      urgentMaxBoost: urgentState.boostChannel,
+    );
+    final vib = effectiveRule.vibrationPattern;
     await _plugin.show(
-      id: _nonReservedNotificationId(rule.id.hashCode),
-      title: 'Uji suara: ${rule.ruleName}',
+      id: _nonReservedNotificationId(effectiveRule.id.hashCode),
+      title: 'Uji suara: ${effectiveRule.ruleName}',
       body:
-          'Kanal ${rule.channelId} (${NotificationChannels.displaySoundLabel(rule.soundResourceName)})',
+          'Kanal ${effectiveRule.channelId} (${NotificationChannels.displaySoundLabel(effectiveRule.soundResourceName)})',
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
-          rule.channelId,
-          rule.ruleName,
+          effectiveRule.channelId,
+          effectiveRule.ruleName,
           icon: notificationSmallIcon,
           color: AppColors.accentBlue,
           importance: Importance.max,
           priority: Priority.high,
+          channelBypassDnd: urgentState.boostChannel,
+          audioAttributesUsage: urgentState.boostChannel
+              ? AudioAttributesUsage.alarm
+              : AudioAttributesUsage.notification,
           sound: NotificationChannels.androidSoundFromString(
-            rule.soundResourceName,
+            effectiveRule.soundResourceName,
           ),
           enableVibration: true,
           vibrationPattern:
@@ -333,6 +461,15 @@ class LocalNotificationService implements NotificationDispatcher {
     String? targetUrl,
   }) async {
     if (!_initialized) await initialize();
+    final urgentState = await _resolveUrgentState(NotificationChannels.soundUrgent);
+    if (urgentState.boostLive) {
+      await _soundChannel.boostUrgentVolume(
+        allowDndBypass: urgentState.boostChannel,
+      );
+    }
+    final alertChannel = urgentState.boostChannel
+        ? NotificationChannels.alertBoostedChannelId
+        : NotificationChannels.alertChannelId;
     final detail = reason == null || reason.isEmpty
         ? 'Buka situs untuk login manual.'
         : 'Login manual dibutuhkan ($reason).';
@@ -343,13 +480,17 @@ class LocalNotificationService implements NotificationDispatcher {
         body: detail,
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
-            NotificationChannels.alertChannelId,
+            alertChannel,
             NotificationChannels.alertChannelName,
             channelDescription: NotificationChannels.alertChannelDescription,
             icon: notificationSmallIcon,
             color: AppColors.accentBlue,
-            importance: Importance.high,
+            importance: Importance.max,
             priority: Priority.high,
+            channelBypassDnd: urgentState.boostChannel,
+            audioAttributesUsage: urgentState.boostChannel
+                ? AudioAttributesUsage.alarm
+                : AudioAttributesUsage.notification,
             sound: const RawResourceAndroidNotificationSound(
               NotificationChannels.soundUrgent,
             ),
@@ -365,12 +506,12 @@ class LocalNotificationService implements NotificationDispatcher {
         body: detail,
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
-            NotificationChannels.alertChannelId,
+            alertChannel,
             NotificationChannels.alertChannelName,
             channelDescription: NotificationChannels.alertChannelDescription,
             icon: notificationSmallIcon,
             color: AppColors.accentBlue,
-            importance: Importance.high,
+            importance: Importance.max,
             priority: Priority.high,
           ),
         ),
@@ -527,11 +668,18 @@ class LocalNotificationService implements NotificationDispatcher {
   Future<String> ensureAcademicChannel({
     required String kind,
     required String soundResourceName,
+    bool urgentMaxBoost = false,
   }) async {
     final sound = NotificationChannels.isValidSoundValue(soundResourceName)
         ? soundResourceName
         : NotificationChannels.soundDefault;
-    final channelId = NotificationChannels.academicChannelId(kind, sound);
+    final useMaxChannel =
+        urgentMaxBoost && sound == NotificationChannels.soundUrgent;
+    final channelId = NotificationChannels.academicChannelId(
+      kind,
+      sound,
+      urgentMaxBoost: useMaxChannel,
+    );
     if (_ensuredAcademicChannels.contains(channelId)) return channelId;
     final android = _android;
     if (android == null) return channelId;
@@ -549,6 +697,10 @@ class LocalNotificationService implements NotificationDispatcher {
         '$channelName ($label)',
         description: 'Notifikasi akademik per mata kuliah.',
         importance: Importance.max,
+        bypassDnd: useMaxChannel,
+        audioAttributesUsage: useMaxChannel
+            ? AudioAttributesUsage.alarm
+            : AudioAttributesUsage.notification,
         sound: NotificationChannels.androidSoundFromString(sound),
         enableVibration: true,
       ),
@@ -571,9 +723,16 @@ class LocalNotificationService implements NotificationDispatcher {
     final sound = NotificationChannels.isValidSoundValue(soundResourceName)
         ? soundResourceName
         : NotificationChannels.soundDefault;
+    final urgentState = await _resolveUrgentState(sound);
+    if (urgentState.boostLive) {
+      await _soundChannel.boostUrgentVolume(
+        allowDndBypass: urgentState.boostChannel,
+      );
+    }
     final channelId = await ensureAcademicChannel(
       kind: kind,
       soundResourceName: sound,
+      urgentMaxBoost: urgentState.boostChannel,
     );
     try {
       await _plugin.show(
@@ -588,6 +747,10 @@ class LocalNotificationService implements NotificationDispatcher {
             color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
+            channelBypassDnd: urgentState.boostChannel,
+            audioAttributesUsage: urgentState.boostChannel
+                ? AudioAttributesUsage.alarm
+                : AudioAttributesUsage.notification,
             sound: NotificationChannels.androidSoundFromString(sound),
             enableVibration: true,
           ),
@@ -636,9 +799,11 @@ class LocalNotificationService implements NotificationDispatcher {
     final sound = NotificationChannels.isValidSoundValue(soundResourceName)
         ? soundResourceName
         : NotificationChannels.soundDefault;
+    final urgentState = await _resolveUrgentState(sound);
     final channelId = await ensureAcademicChannel(
       kind: kind,
       soundResourceName: sound,
+      urgentMaxBoost: urgentState.boostChannel,
     );
     final scheduled =
         tz.TZDateTime.fromMillisecondsSinceEpoch(tz.local, triggerAtMs);
@@ -665,6 +830,10 @@ class LocalNotificationService implements NotificationDispatcher {
             color: AppColors.accentBlue,
             importance: Importance.max,
             priority: Priority.high,
+            channelBypassDnd: urgentState.boostChannel,
+            audioAttributesUsage: urgentState.boostChannel
+                ? AudioAttributesUsage.alarm
+                : AudioAttributesUsage.notification,
             sound: NotificationChannels.androidSoundFromString(sound),
             enableVibration: true,
           ),

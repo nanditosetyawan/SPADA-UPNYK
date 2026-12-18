@@ -855,5 +855,142 @@ void main() {
         expect(dispatcher.sent, isEmpty);
       },
     );
+
+    testWidgets(
+      'Skenario 12: Card panjang di Kotak Notifikasi bersifat expandable halus (<=2400 karakter disimpan penuh, tap toggle tanpa lompat web)',
+      (tester) async {
+        final fullAnnouncement = List<String>.filled(
+          18,
+          'Mahasiswa wajib mengunggah laporan praktikum beserta lampiran log uji coba sebelum hari Jumat pukul 23:59 WIB.',
+        ).join(' ');
+        expect(fullAnnouncement.length, greaterThan(600));
+        expect(fullAnnouncement.length, lessThan(2400));
+
+        // 1. Parser menarik fullmessage saat smallmessage terpotong "..." dan batas simpan baru 2400 tidak memotong di 320.
+        final parsedLong = SpadaParser.parsePopupNotificationsJson(
+          jsonEncode([
+            {
+              'error': false,
+              'data': {
+                'notifications': [
+                  {
+                    'id': 9201,
+                    'subject': 'Pengumuman Praktikum',
+                    'smallmessage': 'Mahasiswa wajib mengunggah laporan...',
+                    'fullmessage': fullAnnouncement,
+                    'contexturl':
+                        'https://spada.upnyk.ac.id/mod/forum/discuss.php?d=512',
+                    'timecreated':
+                        DateTime.now().millisecondsSinceEpoch ~/ 1000 - 300,
+                    'read': false,
+                    'deleted': false,
+                    'component': 'mod_forum',
+                    'eventtype': 'posts',
+                    'customdata': '{"courseid":"56810"}',
+                  }
+                ],
+              },
+            }
+          ]),
+        );
+        expect(parsedLong.ok, isTrue);
+        expect(parsedLong.notifications.single.body, fullAnnouncement);
+
+        final inboxItem = parsedLong.notifications.single.toInboxItem(
+          siteId: site.id,
+          receivedAt: DateTime.now().millisecondsSinceEpoch,
+          resolvedCourseId: course.id,
+          resolvedCourseName: course.fullname,
+        );
+        expect(inboxItem.body, fullAnnouncement);
+        expect(
+          NotificationInboxItem.capBodyText('A' * 3000).length,
+          2400,
+        );
+
+        final inboxRepo = _MemInboxRepo();
+        await inboxRepo.insertIfNew(inboxItem);
+        await inboxRepo.insertIfNew(
+          NotificationInboxItem(
+            id: NotificationInboxItem.makeId(site.id, 'spada:9202'),
+            siteId: site.id,
+            origin: NotificationOrigin.spadaOfficial,
+            category: NotificationCategory.receipt,
+            externalId: 'spada:9202',
+            courseId: course.id,
+            courseName: course.fullname,
+            title: 'Tugas 2',
+            body: 'Terkumpul.',
+            targetUrl: 'https://spada.upnyk.ac.id/mod/assign/view.php?id=800',
+            isRead: true,
+            createdAt: DateTime.now().millisecondsSinceEpoch - 60000,
+            receivedAt: DateTime.now().millisecondsSinceEpoch - 60000,
+          ),
+        );
+
+        tester.view.physicalSize = const Size(360, 760);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              notificationInboxRepositoryProvider.overrideWithValue(inboxRepo),
+              notificationInboxProvider.overrideWith(
+                (ref, id) => inboxRepo.getForSite(id),
+              ),
+              unreadInboxCountProvider.overrideWith(
+                (ref, id) => inboxRepo.unreadCountForSite(id),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: NotificationInboxScreen(site: site),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final longCardFinder =
+            find.byKey(const ValueKey<String>('inbox_item_spada:9201'));
+        final shortOpenFinder =
+            find.byKey(const ValueKey<String>('inbox_open_spada:9202'));
+        final longOpenFinder =
+            find.byKey(const ValueKey<String>('inbox_open_spada:9201'));
+
+        expect(longCardFinder, findsOneWidget);
+        expect(shortOpenFinder, findsNothing);
+        expect(longOpenFinder, findsNothing);
+        expect(find.text('1 belum dibaca'), findsOneWidget);
+
+        final collapsedSize = tester.getSize(longCardFinder);
+        // Tap pertama: card membesar mulus tanpa pindah halaman & menandai dibaca.
+        await tester.tap(longCardFinder);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 140));
+        final midSize = tester.getSize(longCardFinder);
+        expect(midSize.height, greaterThan(collapsedSize.height));
+
+        await tester.pumpAndSettle();
+        final expandedSize = tester.getSize(longCardFinder);
+        expect(expandedSize.height, greaterThan(midSize.height));
+        expect(find.byType(NotificationInboxScreen), findsOneWidget);
+        expect(longOpenFinder, findsOneWidget);
+        expect(find.text('Buka Forum'), findsOneWidget);
+        expect(find.text('Tutup'), findsOneWidget);
+        expect(find.text('1 belum dibaca'), findsNothing);
+
+        // Tap kedua di area atas card yg masih terlihat di viewport: kembali menguncup ke tinggi semula.
+        await tester.tapAt(
+          tester.getTopLeft(longCardFinder) + const Offset(48, 28),
+        );
+        await tester.pumpAndSettle();
+        final reCollapsedSize = tester.getSize(longCardFinder);
+        expect(reCollapsedSize.height, closeTo(collapsedSize.height, 1.5));
+        expect(longOpenFinder, findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

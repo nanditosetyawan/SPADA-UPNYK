@@ -1,7 +1,7 @@
 name: webvault
 description: Pengelola sesi login situs web dengan keep-alive dan notifikasi latar belakang.
 publish_to: "none"
-version: 0.1.0+5
+version: 0.1.0+6
 
 environment:
   sdk: ^3.10.0

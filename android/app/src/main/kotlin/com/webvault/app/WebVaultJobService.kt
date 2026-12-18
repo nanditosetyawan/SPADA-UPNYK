@@ -142,6 +142,25 @@ class WebVaultJobService : JobService() {
                     }
                 }
 
+            MethodChannel(messenger, MainActivity.SOUND_CHANNEL)
+                .setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "canOverrideUrgentVolume" -> {
+                            result.success(UrgentVolumeManager.hasPolicyAccess(applicationContext))
+                        }
+                        "boostUrgentVolume" -> {
+                            val allowDnd = call.argument<Boolean>("allowDndBypass") ?: true
+                            result.success(
+                                UrgentVolumeManager.boostForUrgentPlayback(
+                                    applicationContext,
+                                    allowDndBypass = allowDnd,
+                                ),
+                            )
+                        }
+                        else -> result.notImplemented()
+                    }
+                }
+
             val isForcedJob = params.extras.getBoolean("force", false)
             MethodChannel(messenger, JOB_WORKER_CHANNEL)
                 .setMethodCallHandler { call, result ->
