@@ -4,18 +4,22 @@ import '../../core/notifications/custom_sound_channel.dart';
 import '../../core/security/tls_trust_helper.dart';
 import '../../data/models/attendance_schedule.dart';
 import '../../data/models/attendance_session.dart';
+import '../../data/models/course_forum.dart';
 import '../../data/models/course_grade_item.dart';
 import '../../data/models/course_item.dart';
 import '../../data/models/course_participant.dart';
 import '../../data/models/course_summary.dart';
 import '../../data/models/custom_sound.dart';
+import '../../data/models/notification_inbox_item.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
+import '../../data/models/spada_calendar_event.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../../engine/moodle/academic_reminder_evaluator.dart';
 import '../../engine/moodle/moodle_mobile_ws_client.dart';
 import '../../engine/moodle/spada_sync_service.dart';
 import '../../engine/notifications/notification_router.dart';
+import '../../engine/notifications/spada_notification_combiner.dart';
 import 'app_providers.dart';
 
 /// Detail lengkap satu mata kuliah untuk [CourseDetailScreen].
@@ -39,6 +43,7 @@ final academicReminderEvaluatorProvider =
   return AcademicReminderEvaluator(
     academicRepo: ref.watch(academicRepositoryProvider),
     notificationService: ref.watch(localNotificationServiceProvider),
+    notificationInbox: ref.watch(notificationInboxRepositoryProvider),
     sessionLogs: ref.watch(sessionLogRepositoryProvider),
     readSoundConfig: vault.readSecurityConfig,
   );
@@ -48,17 +53,27 @@ final spadaSyncServiceProvider = Provider<SpadaSyncService>((ref) {
   final notifService = ref.watch(localNotificationServiceProvider);
   final sessionLogs = ref.watch(sessionLogRepositoryProvider);
   final vault = ref.watch(secureVaultProvider);
+  final inboxRepo = ref.watch(notificationInboxRepositoryProvider);
+  final academicRepo = ref.watch(academicRepositoryProvider);
   final sharedDio = TlsTrustHelper.createConfiguredDio();
   ref.onDispose(() => sharedDio.close(force: true));
   final router = NotificationRouter(
     notificationLogs: ref.watch(notificationLogRepositoryProvider),
     rules: ref.watch(notificationRuleRepositoryProvider),
     dispatcher: notifService,
+    notificationInbox: inboxRepo,
     sessionLogs: sessionLogs,
     defaultFallbackSound: () async =>
         (await vault.readSecurityConfig()).resolveGeneralSound(),
   );
   final siteRepo = ref.watch(siteRepositoryProvider);
+  final combiner = SpadaNotificationCombiner(
+    sites: siteRepo,
+    academicRepo: academicRepo,
+    inboxRepo: inboxRepo,
+    router: router,
+    readSoundConfig: vault.readSecurityConfig,
+  );
   final wsClient = MoodleMobileWsClient(
     sites: siteRepo,
     sessionLogs: sessionLogs,
@@ -66,9 +81,11 @@ final spadaSyncServiceProvider = Provider<SpadaSyncService>((ref) {
   );
   return SpadaSyncService(
     sites: siteRepo,
-    academicRepo: ref.watch(academicRepositoryProvider),
+    academicRepo: academicRepo,
     router: router,
     evaluator: ref.watch(academicReminderEvaluatorProvider),
+    notificationInbox: inboxRepo,
+    notificationCombiner: combiner,
     sessionLogs: sessionLogs,
     localNotifs: notifService,
     wsClient: wsClient,
@@ -158,5 +175,74 @@ final spadaAuthImageBytesProvider = FutureProvider.autoDispose
   return ref
       .watch(spadaSyncServiceProvider)
       .fetchAuthenticatedImageBytes(arg.site, arg.url);
+});
+
+final calendarMonthEventsProvider = FutureProvider.autoDispose.family<
+    SpadaCalendarFetchResult,
+    ({SiteProfile site, int year, int month})>((ref, arg) {
+  return ref.watch(spadaSyncServiceProvider).fetchCalendarMonth(
+        arg.site,
+        year: arg.year,
+        month: arg.month,
+      );
+});
+
+final courseForumsProvider = FutureProvider.autoDispose.family<
+    CourseForumIndexFetchResult,
+    ({SiteProfile site, int remoteCourseId, String courseName})>((ref, arg) {
+  return ref.watch(spadaSyncServiceProvider).fetchCourseForums(
+        arg.site,
+        remoteCourseId: arg.remoteCourseId,
+        courseName: arg.courseName,
+      );
+});
+
+final forumDiscussionsProvider = FutureProvider.autoDispose.family<
+    CourseForumDiscussionsFetchResult,
+    ({
+      SiteProfile site,
+      int forumId,
+      String forumUrl,
+      String forumName,
+    })>((ref, arg) {
+  return ref.watch(spadaSyncServiceProvider).fetchForumDiscussions(
+        arg.site,
+        forumId: arg.forumId,
+        forumUrl: arg.forumUrl,
+        forumName: arg.forumName,
+      );
+});
+
+final forumThreadProvider = FutureProvider.autoDispose.family<
+    CourseForumThreadFetchResult,
+    ({
+      SiteProfile site,
+      int discussionId,
+      String discussionUrl,
+      String subject,
+    })>((ref, arg) {
+  return ref.watch(spadaSyncServiceProvider).fetchForumThread(
+        arg.site,
+        discussionId: arg.discussionId,
+        discussionUrl: arg.discussionUrl,
+        subject: arg.subject,
+      );
+});
+
+final notificationInboxProvider = FutureProvider.autoDispose
+    .family<List<NotificationInboxItem>, String>((ref, siteId) {
+  return ref.watch(notificationInboxRepositoryProvider).getForSite(siteId);
+});
+
+final unreadInboxCountProvider =
+    FutureProvider.autoDispose.family<int, String>((ref, siteId) async {
+  try {
+    return await ref
+        .watch(notificationInboxRepositoryProvider)
+        .unreadCountForSite(siteId);
+  } catch (_) {
+    // Fallback aman bila DB belum diinisialisasi di environment pengujian widget.
+    return 0;
+  }
 });
 

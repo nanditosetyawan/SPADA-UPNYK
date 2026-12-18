@@ -1,10 +1,13 @@
 import '../../core/constants/notification_channels.dart';
+import '../../data/models/notification_inbox_item.dart';
 import '../../data/models/notification_rule.dart';
 import '../../data/models/session_log_entry.dart';
 import '../../data/models/web_notification_payload.dart';
+import '../../data/repositories/notification_inbox_repository.dart';
 import '../../data/repositories/notification_log_repository.dart';
 import '../../data/repositories/notification_rule_repository.dart';
 import '../../data/repositories/session_log_repository.dart';
+import '../moodle/spada_parser.dart';
 import 'local_notification_service.dart';
 
 /// Hasil pemrosesan satu payload oleh [NotificationRouter].
@@ -30,12 +33,14 @@ class NotificationRouter {
     required NotificationLogRepository notificationLogs,
     required NotificationRuleRepository rules,
     required NotificationDispatcher dispatcher,
+    NotificationInboxRepository? notificationInbox,
     SessionLogRepository? sessionLogs,
     Future<String?> Function()? defaultFallbackSound,
     int Function()? clock,
   })  : _notifLogs = notificationLogs,
         _rules = rules,
         _dispatcher = dispatcher,
+        _inbox = notificationInbox,
         _sessionLogs = sessionLogs,
         _defaultFallbackSound = defaultFallbackSound,
         _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -43,6 +48,7 @@ class NotificationRouter {
   final NotificationLogRepository _notifLogs;
   final NotificationRuleRepository _rules;
   final NotificationDispatcher _dispatcher;
+  final NotificationInboxRepository? _inbox;
   final SessionLogRepository? _sessionLogs;
   final Future<String?> Function()? _defaultFallbackSound;
   final int Function() _clock;
@@ -99,6 +105,7 @@ class NotificationRouter {
       siteName: siteName,
     );
 
+    await _recordToInbox(payload);
     await _logDispatch(payload, effectiveRule);
     await _pruneIfDue();
 
@@ -162,6 +169,47 @@ class NotificationRouter {
     } on FormatException {
       return text.toLowerCase().contains(pattern.toLowerCase());
     }
+  }
+
+  Future<void> _recordToInbox(WebNotificationPayload payload) async {
+    final inbox = _inbox;
+    if (inbox == null) return;
+    try {
+      final rawExt = payload.externalId?.trim() ?? '';
+      final extId = rawExt.isNotEmpty
+          ? rawExt
+          : 'route:${NotificationLogRepository.hashOf(payload)}';
+      if (extId.startsWith('spada:')) return;
+
+      final tag = (payload.tag ?? '').toLowerCase();
+      final isTask = tag.contains('task');
+      final isMaterial = tag.contains('material');
+      final cmid = extId.startsWith('item:')
+          ? extId.substring('item:'.length)
+          : SpadaParser.extractCmidFromUrl(payload.targetUrl);
+      final nowMs = _clock();
+
+      await inbox.insertIfNew(
+        NotificationInboxItem(
+          id: NotificationInboxItem.makeId(payload.siteId, extId),
+          siteId: payload.siteId,
+          origin: NotificationOrigin.appScanner,
+          category: isTask
+              ? NotificationCategory.task
+              : (isMaterial
+                  ? NotificationCategory.material
+                  : NotificationCategory.system),
+          externalId: extId,
+          cmid: cmid,
+          title: payload.title,
+          body: payload.body,
+          targetUrl: payload.targetUrl,
+          isRead: false,
+          createdAt: payload.receivedAt > 0 ? payload.receivedAt : nowMs,
+          receivedAt: nowMs,
+        ),
+      );
+    } catch (_) {}
   }
 
   Future<void> _logDispatch(

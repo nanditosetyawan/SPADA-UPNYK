@@ -55,9 +55,11 @@ abstract final class AppIcons {
 
   // Utilitas outline
   static const String back = '$_dir/ic_back.svg';
+  static const String bellOutline = '$_dir/ic_bell_outline.svg';
   static const String check = '$_dir/ic_check.svg';
   static const String checkLarge = '$_dir/ic_check_large.svg';
   static const String chevronRight = '$_dir/ic_chevron_right.svg';
+  static const String circleCheckOutline = '$_dir/ic_circle_check_outline.svg';
   static const String close = '$_dir/ic_close.svg';
   static const String edit = '$_dir/ic_edit.svg';
   static const String external = '$_dir/ic_external.svg';

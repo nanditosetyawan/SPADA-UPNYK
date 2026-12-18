@@ -12,20 +12,25 @@ import '../../core/security/tls_trust_helper.dart';
 import '../../core/telemetry/scheduler_channel.dart';
 import '../../core/utils/hash_utils.dart';
 import '../../core/utils/user_agent_helper.dart';
+import '../../data/models/course_forum.dart';
 import '../../data/models/course_grade_item.dart';
 import '../../data/models/course_item.dart';
 import '../../data/models/course_participant.dart';
+import '../../data/models/notification_inbox_item.dart';
 import '../../data/models/session_log_entry.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
+import '../../data/models/spada_calendar_event.dart';
 import '../../data/models/synced_cookie.dart';
 import '../../data/models/web_notification_payload.dart';
 import '../../data/repositories/academic_repository.dart';
+import '../../data/repositories/notification_inbox_repository.dart';
 import '../../data/repositories/session_log_repository.dart';
 import '../../data/repositories/site_repository.dart';
 import '../background/keep_alive_worker.dart';
 import '../notifications/local_notification_service.dart';
 import '../notifications/notification_router.dart';
+import '../notifications/spada_notification_combiner.dart';
 import 'academic_reminder_evaluator.dart';
 import 'moodle_mobile_ws_client.dart';
 import 'spada_avatar_helper.dart';
@@ -181,6 +186,8 @@ class SpadaSyncService {
     required AcademicRepository academicRepo,
     NotificationRouter? router,
     AcademicReminderEvaluator? evaluator,
+    NotificationInboxRepository? notificationInbox,
+    SpadaNotificationCombiner? notificationCombiner,
     SessionLogRepository? sessionLogs,
     LocalNotificationService? localNotifs,
     MoodleMobileWsClient? wsClient,
@@ -190,10 +197,13 @@ class SpadaSyncService {
   })  : _sites = sites,
         _academic = academicRepo,
         _router = router,
+        _inbox = notificationInbox,
+        _combiner = notificationCombiner,
         _evaluator = evaluator ??
             AcademicReminderEvaluator(
               academicRepo: academicRepo,
               notificationService: localNotifs,
+              notificationInbox: notificationInbox,
               sessionLogs: sessionLogs,
               readSoundConfig: readSoundConfig,
               clock: clock,
@@ -208,6 +218,8 @@ class SpadaSyncService {
   final SiteRepository _sites;
   final AcademicRepository _academic;
   final NotificationRouter? _router;
+  final NotificationInboxRepository? _inbox;
+  final SpadaNotificationCombiner? _combiner;
   final AcademicReminderEvaluator _evaluator;
   final SessionLogRepository? _logs;
   final LocalNotificationService _localNotifs;
@@ -765,6 +777,18 @@ class SpadaSyncService {
         remindersFired = await _evaluator.evaluateSite(site);
         await _evaluator.syncBackupDeadlineAlarms(site);
       } catch (_) {}
+      if (_combiner != null) {
+        try {
+          final hasBaseline = await _combiner.hasBaseline(site.id);
+          if (!hasBaseline || forceFullScan) {
+            await syncOfficialNotifications(
+              site,
+              triggerPush: false,
+              includeMessageHistory: !hasBaseline,
+            );
+          }
+        } catch (_) {}
+      }
       if (forceFullScan) {
         final latestMeta = await _sites.readSessionMeta(site.id);
         final cachedAvatarUrl = latestMeta?['avatarUrl']?.toString();
@@ -1603,6 +1627,38 @@ class SpadaSyncService {
             : (course.materialSound ?? NotificationChannels.soundDefault));
 
     try {
+      final alreadyAlertedBySpada = _inbox != null &&
+          item.remoteCmid.isNotEmpty &&
+          await _inbox.hasOfficialActivityAlertForCmid(
+            site.id,
+            item.remoteCmid,
+          );
+      if (alreadyAlertedBySpada) {
+        final nowMs = _clock();
+        final extId = 'item:${item.remoteCmid}';
+        await _inbox.insertIfNew(
+          NotificationInboxItem(
+            id: NotificationInboxItem.makeId(site.id, extId),
+            siteId: site.id,
+            origin: NotificationOrigin.appScanner,
+            category: isTask
+                ? NotificationCategory.task
+                : NotificationCategory.material,
+            externalId: extId,
+            cmid: item.remoteCmid,
+            courseId: course.id,
+            courseName: course.fullname,
+            title: title,
+            body: body,
+            targetUrl: url,
+            isRead: false,
+            createdAt: nowMs,
+            receivedAt: nowMs,
+          ),
+        );
+        return;
+      }
+
       if (_router != null) {
         await _router.route(
           WebNotificationPayload(
@@ -1631,6 +1687,30 @@ class SpadaSyncService {
         siteId: site.id,
         targetUrl: url,
       );
+      if (_inbox != null) {
+        final nowMs = _clock();
+        final extId = 'item:${item.remoteCmid}';
+        await _inbox.insertIfNew(
+          NotificationInboxItem(
+            id: NotificationInboxItem.makeId(site.id, extId),
+            siteId: site.id,
+            origin: NotificationOrigin.appScanner,
+            category: isTask
+                ? NotificationCategory.task
+                : NotificationCategory.material,
+            externalId: extId,
+            cmid: item.remoteCmid,
+            courseId: course.id,
+            courseName: course.fullname,
+            title: title,
+            body: body,
+            targetUrl: url,
+            isRead: false,
+            createdAt: nowMs,
+            receivedAt: nowMs,
+          ),
+        );
+      }
     } catch (_) {}
   }
 
@@ -3407,6 +3487,500 @@ class SpadaSyncService {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Mengambil daftar acara kalender akademik SPADA untuk bulan & tahun tertentu
+  /// melalui `core_calendar_get_calendar_monthly_view` (read-only).
+  Future<SpadaCalendarFetchResult> fetchCalendarMonth(
+    SiteProfile site, {
+    required int year,
+    required int month,
+  }) async {
+    final baseUri = Uri.tryParse(site.baseUrl);
+    if (baseUri == null || !baseUri.hasAuthority) {
+      return const SpadaCalendarFetchResult(
+        ok: false,
+        errorMessage: 'URL situs SPADA tidak valid.',
+      );
+    }
+    final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
+    final nowMs = _clock();
+    try {
+      var sesskey = await _ensureSesskey(site, baseOrigin, nowMs);
+      if (sesskey == null) {
+        return const SpadaCalendarFetchResult(
+          ok: false,
+          authExpired: true,
+          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+        );
+      }
+
+      final args = <String, Object?>{
+        'year': year,
+        'month': month,
+        'courseid': 1,
+        'categoryid': 0,
+        'includenavigation': false,
+        'mini': true,
+      };
+      var res = await _callMoodleAjax(
+        site: site,
+        baseOrigin: baseOrigin,
+        sesskey: sesskey,
+        methodname: 'core_calendar_get_calendar_monthly_view',
+        args: args,
+        nowMs: nowMs,
+      );
+      var parsed = res.body != null
+          ? SpadaParser.parseCalendarMonthlyJson(
+              site.id,
+              res.body!,
+              baseOrigin: baseOrigin,
+            )
+          : (
+              ok: false,
+              authExpired: res.authExpired,
+              events: const <SpadaCalendarEvent>[],
+            );
+
+      if (res.authExpired || parsed.authExpired) {
+        final refreshed =
+            await _refreshSesskeyFromDashboard(site, baseOrigin, nowMs);
+        if (refreshed == null) {
+          return const SpadaCalendarFetchResult(
+            ok: false,
+            authExpired: true,
+            errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          );
+        }
+        res = await _callMoodleAjax(
+          site: site,
+          baseOrigin: baseOrigin,
+          sesskey: refreshed,
+          methodname: 'core_calendar_get_calendar_monthly_view',
+          args: args,
+          nowMs: nowMs,
+        );
+        parsed = res.body != null
+            ? SpadaParser.parseCalendarMonthlyJson(
+                site.id,
+                res.body!,
+                baseOrigin: baseOrigin,
+              )
+            : (
+                ok: false,
+                authExpired: res.authExpired,
+                events: const <SpadaCalendarEvent>[],
+              );
+      }
+
+      if (res.authExpired || parsed.authExpired) {
+        return const SpadaCalendarFetchResult(
+          ok: false,
+          authExpired: true,
+          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+        );
+      }
+      if (!parsed.ok) {
+        return SpadaCalendarFetchResult(
+          ok: false,
+          errorMessage:
+              res.error ?? 'Gagal memuat data kalender bulanan dari SPADA.',
+        );
+      }
+      return SpadaCalendarFetchResult(
+        ok: true,
+        events: parsed.events,
+        fetchedAt: nowMs,
+      );
+    } on DioException catch (e) {
+      return SpadaCalendarFetchResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    } catch (e) {
+      return SpadaCalendarFetchResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    }
+  }
+
+  /// Mengambil indeks forum & pengumuman mata kuliah dari `/mod/forum/index.php?id=...`.
+  Future<CourseForumIndexFetchResult> fetchCourseForums(
+    SiteProfile site, {
+    required int remoteCourseId,
+    required String courseName,
+  }) async {
+    final baseUri = Uri.tryParse(site.baseUrl);
+    if (baseUri == null || !baseUri.hasAuthority) {
+      return const CourseForumIndexFetchResult(
+        ok: false,
+        errorMessage: 'URL situs SPADA tidak valid.',
+      );
+    }
+    final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
+    final nowMs = _clock();
+    final url = '$baseOrigin/mod/forum/index.php?id=$remoteCourseId';
+    try {
+      final res = await _getHtml(site, url, nowMs, respectSiteCancel: false);
+      if (res.authExpired) {
+        return const CourseForumIndexFetchResult(
+          ok: false,
+          authExpired: true,
+          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+        );
+      }
+      if (res.html == null) {
+        final code = res.httpStatus;
+        return CourseForumIndexFetchResult(
+          ok: false,
+          errorMessage: code == 403
+              ? 'Forum tidak terbuka untuk mata kuliah ini.'
+              : 'Gagal memuat forum mata kuliah${code != null ? ' (HTTP $code)' : ''}.',
+        );
+      }
+      final report = SpadaParser.parseForumIndexHtml(
+        remoteCourseId,
+        courseName,
+        res.html!,
+        nowMs: nowMs,
+        baseOrigin: baseOrigin,
+      );
+      return CourseForumIndexFetchResult(ok: true, report: report);
+    } on DioException catch (e) {
+      return CourseForumIndexFetchResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    } catch (e) {
+      return CourseForumIndexFetchResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    }
+  }
+
+  /// Mengambil daftar topik diskusi dalam satu forum SPADA (`/mod/forum/view.php`).
+  Future<CourseForumDiscussionsFetchResult> fetchForumDiscussions(
+    SiteProfile site, {
+    required int forumId,
+    required String forumUrl,
+    required String forumName,
+  }) async {
+    final baseUri = Uri.tryParse(site.baseUrl);
+    if (baseUri == null || !baseUri.hasAuthority) {
+      return const CourseForumDiscussionsFetchResult(
+        ok: false,
+        errorMessage: 'URL situs SPADA tidak valid.',
+      );
+    }
+    final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
+    final nowMs = _clock();
+    try {
+      final res =
+          await _getHtml(site, forumUrl, nowMs, respectSiteCancel: false);
+      if (res.authExpired) {
+        return const CourseForumDiscussionsFetchResult(
+          ok: false,
+          authExpired: true,
+          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+        );
+      }
+      if (res.html == null) {
+        final code = res.httpStatus;
+        return CourseForumDiscussionsFetchResult(
+          ok: false,
+          errorMessage:
+              'Gagal memuat topik forum${code != null ? ' (HTTP $code)' : ''}.',
+        );
+      }
+      final report = SpadaParser.parseForumDiscussionsHtml(
+        forumId,
+        forumName,
+        res.html!,
+        nowMs: nowMs,
+        baseOrigin: baseOrigin,
+      );
+      return CourseForumDiscussionsFetchResult(ok: true, report: report);
+    } on DioException catch (e) {
+      return CourseForumDiscussionsFetchResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    } catch (e) {
+      return CourseForumDiscussionsFetchResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    }
+  }
+
+  /// Mengambil utas lengkap & balasan satu topik forum (`/mod/forum/discuss.php?d=...`).
+  Future<CourseForumThreadFetchResult> fetchForumThread(
+    SiteProfile site, {
+    required int discussionId,
+    required String discussionUrl,
+    required String subject,
+  }) async {
+    final baseUri = Uri.tryParse(site.baseUrl);
+    if (baseUri == null || !baseUri.hasAuthority) {
+      return const CourseForumThreadFetchResult(
+        ok: false,
+        errorMessage: 'URL situs SPADA tidak valid.',
+      );
+    }
+    final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
+    final nowMs = _clock();
+    try {
+      final res = await _getHtml(
+        site,
+        discussionUrl,
+        nowMs,
+        respectSiteCancel: false,
+      );
+      if (res.authExpired) {
+        return const CourseForumThreadFetchResult(
+          ok: false,
+          authExpired: true,
+          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+        );
+      }
+      if (res.html == null) {
+        final code = res.httpStatus;
+        return CourseForumThreadFetchResult(
+          ok: false,
+          errorMessage:
+              'Gagal memuat diskusi forum${code != null ? ' (HTTP $code)' : ''}.',
+        );
+      }
+      final report = SpadaParser.parseForumDiscussionPostsHtml(
+        discussionId,
+        subject,
+        res.html!,
+        nowMs: nowMs,
+        baseOrigin: baseOrigin,
+      );
+      return CourseForumThreadFetchResult(ok: true, report: report);
+    } on DioException catch (e) {
+      return CourseForumThreadFetchResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    } catch (e) {
+      return CourseForumThreadFetchResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    }
+  }
+
+  /// Menarik notifikasi resmi lonceng SPADA (`message_popup_get_popup_notifications`
+  /// dan `core_message_get_messages`) lalu menggabungkannya dengan kotak masuk lokal.
+  Future<SpadaOfficialNotifSyncResult> syncOfficialNotifications(
+    SiteProfile site, {
+    required bool triggerPush,
+    bool includeMessageHistory = true,
+  }) async {
+    final combiner = _combiner;
+    if (combiner == null) {
+      return const SpadaOfficialNotifSyncResult(
+        ok: false,
+        errorMessage: 'Combiner notifikasi belum tersedia.',
+      );
+    }
+    final baseUri = Uri.tryParse(site.baseUrl);
+    if (baseUri == null || !baseUri.hasAuthority) {
+      return const SpadaOfficialNotifSyncResult(
+        ok: false,
+        errorMessage: 'URL situs SPADA tidak valid.',
+      );
+    }
+    final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
+    final nowMs = _clock();
+
+    try {
+      var meta = await _sites.readSessionMeta(site.id);
+      var sesskey = meta?['sesskey']?.toString();
+      var userid = meta?['userid']?.toString();
+      if (sesskey == null ||
+          sesskey.isEmpty ||
+          userid == null ||
+          userid.isEmpty) {
+        sesskey = await _refreshSesskeyFromDashboard(site, baseOrigin, nowMs);
+        meta = await _sites.readSessionMeta(site.id);
+        userid = meta?['userid']?.toString();
+      }
+      if (sesskey == null ||
+          sesskey.isEmpty ||
+          userid == null ||
+          userid.isEmpty) {
+        return const SpadaOfficialNotifSyncResult(
+          ok: false,
+          authExpired: true,
+          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+        );
+      }
+
+      final uidArg = int.tryParse(userid) ?? userid;
+      final popupArgs = <String, Object?>{
+        'limit': 30,
+        'offset': 0,
+        'useridto': uidArg,
+      };
+      var popupRes = await _callMoodleAjax(
+        site: site,
+        baseOrigin: baseOrigin,
+        sesskey: sesskey,
+        methodname: 'message_popup_get_popup_notifications',
+        args: popupArgs,
+        nowMs: nowMs,
+      );
+      var parsedPopup = popupRes.body != null
+          ? SpadaParser.parsePopupNotificationsJson(
+              popupRes.body!,
+              baseOrigin: baseOrigin,
+            )
+          : (
+              ok: false,
+              authExpired: popupRes.authExpired,
+              notifications: const <SpadaOfficialNotification>[],
+            );
+
+      if (popupRes.authExpired || parsedPopup.authExpired) {
+        final refreshed =
+            await _refreshSesskeyFromDashboard(site, baseOrigin, nowMs);
+        if (refreshed == null) {
+          return const SpadaOfficialNotifSyncResult(
+            ok: false,
+            authExpired: true,
+            errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          );
+        }
+        sesskey = refreshed;
+        popupRes = await _callMoodleAjax(
+          site: site,
+          baseOrigin: baseOrigin,
+          sesskey: sesskey,
+          methodname: 'message_popup_get_popup_notifications',
+          args: popupArgs,
+          nowMs: nowMs,
+        );
+        parsedPopup = popupRes.body != null
+            ? SpadaParser.parsePopupNotificationsJson(
+                popupRes.body!,
+                baseOrigin: baseOrigin,
+              )
+            : (
+                ok: false,
+                authExpired: popupRes.authExpired,
+                notifications: const <SpadaOfficialNotification>[],
+              );
+      }
+
+      if (popupRes.authExpired || parsedPopup.authExpired) {
+        return const SpadaOfficialNotifSyncResult(
+          ok: false,
+          authExpired: true,
+          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+        );
+      }
+
+      final mergedById = <int, SpadaOfficialNotification>{};
+      if (parsedPopup.ok) {
+        for (final n in parsedPopup.notifications) {
+          mergedById[n.remoteId] = n;
+        }
+      }
+
+      if (includeMessageHistory) {
+        try {
+          final histRes = await _callMoodleAjax(
+            site: site,
+            baseOrigin: baseOrigin,
+            sesskey: sesskey,
+            methodname: 'core_message_get_messages',
+            args: <String, Object?>{
+              'useridto': uidArg,
+              'useridfrom': 0,
+              'type': 'notifications',
+              'read': 2,
+              'newestfirst': true,
+              'limitfrom': 0,
+              'limitnum': 30,
+            },
+            nowMs: nowMs,
+          );
+          if (histRes.body != null) {
+            final parsedHist = SpadaParser.parsePopupNotificationsJson(
+              histRes.body!,
+              baseOrigin: baseOrigin,
+            );
+            if (parsedHist.ok) {
+              for (final n in parsedHist.notifications) {
+                mergedById.putIfAbsent(n.remoteId, () => n);
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (!parsedPopup.ok && mergedById.isEmpty) {
+        return SpadaOfficialNotifSyncResult(
+          ok: false,
+          errorMessage:
+              popupRes.error ?? 'Gagal membaca notifikasi resmi dari SPADA.',
+        );
+      }
+
+      return await combiner.ingestOfficialNotifications(
+        site,
+        mergedById.values.toList(growable: false),
+        triggerPush: triggerPush,
+        baseOrigin: baseOrigin,
+      );
+    } on DioException catch (e) {
+      return SpadaOfficialNotifSyncResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    } catch (e) {
+      return SpadaOfficialNotifSyncResult(
+        ok: false,
+        errorMessage: LogSanitizer.sanitizeError(e),
+      );
+    }
+  }
+
+  /// Menandai seluruh notifikasi di kotak masuk lokal & mencoba sinkronisasi
+  /// status sudah dibaca ke lonceng resmi SPADA secara best-effort.
+  Future<void> markAllNotificationsRead(SiteProfile site) async {
+    await _inbox?.markAllRead(site.id);
+    final baseUri = Uri.tryParse(site.baseUrl);
+    if (baseUri == null || !baseUri.hasAuthority) return;
+    final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
+    final nowMs = _clock();
+    try {
+      final meta = await _sites.readSessionMeta(site.id);
+      final sesskey = meta?['sesskey']?.toString();
+      final userid = meta?['userid']?.toString();
+      if (sesskey == null ||
+          sesskey.isEmpty ||
+          userid == null ||
+          userid.isEmpty) {
+        return;
+      }
+      await _callMoodleAjax(
+        site: site,
+        baseOrigin: baseOrigin,
+        sesskey: sesskey,
+        methodname: 'core_message_mark_all_notifications_as_read',
+        args: <String, Object?>{
+          'useridto': int.tryParse(userid) ?? userid,
+        },
+        nowMs: nowMs,
+      );
+    } catch (_) {}
   }
 
   static void _addWsStats(_SyncHttpStats stats, MoodleWsResult res) {

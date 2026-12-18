@@ -13,7 +13,9 @@ import '../../data/models/synced_cookie.dart';
 import '../../data/models/web_notification_payload.dart';
 import '../../data/repositories/site_repository.dart';
 import '../moodle/moodle_mobile_ws_client.dart';
+import '../moodle/spada_parser.dart';
 import '../notifications/notification_router.dart';
+import '../notifications/spada_notification_combiner.dart';
 
 /// Hasil satu siklus polling REST.
 class PollOutcome {
@@ -100,6 +102,7 @@ class NotificationPoller {
   NotificationPoller({
     required SiteRepository sites,
     required NotificationRouter router,
+    SpadaNotificationCombiner? spadaCombiner,
     Dio? dio,
     MoodleMobileWsClient? wsClient,
     WebSocketChannel Function(Uri uri, Map<String, dynamic> headers)? wsFactory,
@@ -107,6 +110,7 @@ class NotificationPoller {
     bool enableUnreadCountGate = false,
   })  : _sites = sites,
         _router = router,
+        _spadaCombiner = spadaCombiner,
         _dio = dio ?? TlsTrustHelper.createConfiguredDio(),
         _wsClient = wsClient,
         _wsFactory = wsFactory ?? _defaultWsFactory,
@@ -115,6 +119,7 @@ class NotificationPoller {
 
   final SiteRepository _sites;
   final NotificationRouter _router;
+  final SpadaNotificationCombiner? _spadaCombiner;
   final Dio _dio;
   final MoodleMobileWsClient? _wsClient;
   final WebSocketChannel Function(Uri uri, Map<String, dynamic> headers)
@@ -210,7 +215,12 @@ class NotificationPoller {
 
     var extraRx = 0;
     var extraTx = 0;
-    if ((_enableUnreadCountGate || mapping.unreadCountPreflight) &&
+    final needsCombinerBaseline =
+        _spadaCombiner != null &&
+        isMoodlePopup &&
+        !(await _spadaCombiner.hasBaseline(site.id));
+    if (!needsCombinerBaseline &&
+        (_enableUnreadCountGate || mapping.unreadCountPreflight) &&
         mapping.skipRead &&
         method == 'POST' &&
         uri.queryParameters['info'] == 'message_popup_get_popup_notifications' &&
@@ -309,6 +319,37 @@ class NotificationPoller {
           txBytes: fullTxBytes,
         );
       }
+
+      if (isMoodlePopup) {
+        final origin = '${uri.scheme}://${uri.authority}';
+        final parsed = SpadaParser.parsePopupNotificationsJson(
+          rawBody,
+          baseOrigin: origin,
+        );
+        if (parsed.authExpired) {
+          return PollOutcome(
+            authExpired: true,
+            didHttpRequest: true,
+            rxBytes: rxBytes,
+            txBytes: fullTxBytes,
+          );
+        }
+        if (_spadaCombiner != null && parsed.ok) {
+          final res = await _spadaCombiner.ingestOfficialNotifications(
+            site,
+            parsed.notifications,
+            triggerPush: true,
+            baseOrigin: origin,
+          );
+          return PollOutcome(
+            dispatchedCount: res.pushedCount,
+            didHttpRequest: true,
+            rxBytes: rxBytes,
+            txBytes: fullTxBytes,
+          );
+        }
+      }
+
       final payloads = extractPayloads(
         rawJson: rawBody,
         site: site,
@@ -360,7 +401,10 @@ class NotificationPoller {
       return null;
     }
 
-    if ((_enableUnreadCountGate || mapping.unreadCountPreflight) &&
+    final needsWsBaseline = _spadaCombiner != null &&
+        !(await _spadaCombiner.hasBaseline(site.id));
+    if (!needsWsBaseline &&
+        (_enableUnreadCountGate || mapping.unreadCountPreflight) &&
         mapping.skipRead) {
       final countRes = await ws.callRest(
         site,
@@ -414,6 +458,27 @@ class NotificationPoller {
         rxBytes: totalRx,
         txBytes: totalTx,
       );
+    }
+
+    if (_spadaCombiner != null) {
+      final parsed = SpadaParser.parsePopupNotificationsJson(
+        listRes.rawJson!,
+        baseOrigin: site.baseUrl,
+      );
+      if (parsed.ok) {
+        final res = await _spadaCombiner.ingestOfficialNotifications(
+          site,
+          parsed.notifications,
+          triggerPush: true,
+          baseOrigin: site.baseUrl,
+        );
+        return PollOutcome(
+          dispatchedCount: res.pushedCount,
+          didHttpRequest: didHttp,
+          rxBytes: totalRx,
+          txBytes: totalTx,
+        );
+      }
     }
 
     final payloads = extractPayloads(
@@ -675,12 +740,14 @@ class NotificationPoller {
       if (mapping.skipRead && (map['read'] == true || map['deleted'] == true)) {
         continue;
       }
-      final title = _readPath(map, mapping.titleField)?.toString().trim() ??
+      final rawTitle = _readPath(map, mapping.titleField)?.toString().trim() ??
           _firstOf(map, const ['title', 'subject', 'heading', 'name']) ??
           '';
-      final body = _readPath(map, mapping.bodyField)?.toString().trim() ??
+      final rawBody = _readPath(map, mapping.bodyField)?.toString().trim() ??
           _firstOf(map, const ['body', 'message', 'text', 'smallmessage', 'context']) ??
           '';
+      final title = SpadaParser.cleanHtmlToText(rawTitle);
+      final body = SpadaParser.cleanHtmlToText(rawBody);
       if (title.isEmpty && body.isEmpty) continue;
 
       final extId = _readPath(map, mapping.idField)?.toString();

@@ -1,0 +1,1186 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_tokens.dart';
+import '../../data/models/course_forum.dart';
+import '../../data/models/site_course.dart';
+import '../../data/models/site_profile.dart';
+import '../../engine/moodle/spada_sync_service.dart';
+import '../providers/academic_provider.dart';
+import '../widgets/app_icon.dart';
+import '../widgets/soft_bounce_refresh.dart';
+import '../widgets/soft_components.dart';
+import '../widgets/spada_skeleton.dart';
+import 'browser_screen.dart';
+
+String _cleanCourseLabel(String raw) => raw
+    .replaceAll('&amp;', '&')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#039;', "'")
+    .replaceAll('&#39;', "'")
+    .replaceAll(RegExp(r'\s*\(\s*\d{4,6}\s*\)\s*$'), '')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+String _initialsOf(String name) {
+  final parts = name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((p) => p.isNotEmpty)
+      .toList(growable: false);
+  if (parts.isEmpty) return '?';
+  if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+  return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+}
+
+/// Halaman Forum & Pengumuman Dosen per mata kuliah (`/mod/forum/index.php`).
+class CourseForumScreen extends ConsumerStatefulWidget {
+  const CourseForumScreen({
+    super.key,
+    required this.site,
+    required this.course,
+  });
+
+  final SiteProfile site;
+  final SiteCourse course;
+
+  @override
+  ConsumerState<CourseForumScreen> createState() => _CourseForumScreenState();
+}
+
+class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
+  int _selectedForumIndex = 0;
+  bool _refreshing = false;
+
+  ({SiteProfile site, int remoteCourseId, String courseName}) get _indexKey => (
+        site: widget.site,
+        remoteCourseId: widget.course.remoteCourseId,
+        courseName: widget.course.fullname,
+      );
+
+  String get _forumIndexWebUrl {
+    final uri = Uri.tryParse(widget.site.baseUrl);
+    if (uri == null || !uri.hasAuthority) return widget.course.viewUrl;
+    return '${uri.scheme}://${uri.authority}/mod/forum/index.php?id=${widget.course.remoteCourseId}';
+  }
+
+  Future<void> _refresh({CourseForumInfo? activeForum}) async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      SpadaSyncService.clearAuthImageCacheForSite(widget.site.id);
+      ref.invalidate(spadaAuthImageBytesProvider);
+      final idxRes = await ref.refresh(courseForumsProvider(_indexKey).future);
+      final forums = idxRes.report?.forums ?? const <CourseForumInfo>[];
+      final target = activeForum ?? (forums.isNotEmpty ? forums.first : null);
+      if (target != null) {
+        final _ = await ref.refresh(
+          forumDiscussionsProvider((
+            site: widget.site,
+            forumId: target.forumId,
+            forumUrl: target.url,
+            forumName: target.name,
+          )).future,
+        );
+      }
+    } catch (_) {
+      // Status error ditangani AsyncValue pada build().
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  Future<void> _openBrowser(String url, {bool refreshAfter = false}) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => BrowserScreen(site: widget.site, initialUrl: url),
+      ),
+    );
+    BrowserScreen.takeLastVisitedUrls(widget.site.id);
+    if (mounted && refreshAfter) {
+      await _refresh();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final forumsAsync = ref.watch(courseForumsProvider(_indexKey));
+    final courseSubtitle = _cleanCourseLabel(widget.course.fullname);
+    final headerBusy = forumsAsync.isLoading || _refreshing;
+
+    return Scaffold(
+      backgroundColor: AppColors.bgCanvas,
+      body: Column(
+        children: [
+          SoftSubPageHeader(
+            title: 'Forum & Pengumuman',
+            subtitle: courseSubtitle,
+            trailing: SoftCircleIconButton(
+              icon: AppIcons.sync,
+              tooltip: 'Muat ulang forum dari SPADA',
+              busy: headerBusy,
+              spinWhenBusy: true,
+              onPressed: headerBusy ? null : () => _refresh(),
+            ),
+          ),
+          Expanded(
+            child: forumsAsync.when(
+              skipLoadingOnReload: true,
+              loading: () => const _ForumLoadingSkeleton(),
+              error: (err, _) => _ForumStateView(
+                icon: AppIcons.info,
+                iconFg: AppColors.dangerFg,
+                title: 'Gagal memuat forum',
+                message: '$err',
+                primaryLabel: 'Coba lagi',
+                onPrimary: () => _refresh(),
+              ),
+              data: (res) {
+                if (res.authExpired) {
+                  return _ForumStateView(
+                    icon: AppIcons.lock,
+                    iconFg: AppColors.warningFg,
+                    title: 'Sesi SPADA kedaluwarsa',
+                    message: res.errorMessage ??
+                        'Masuk kembali ke SPADA untuk membaca pengumuman & forum dosen.',
+                    primaryLabel: 'Buka SPADA',
+                    onPrimary: () =>
+                        _openBrowser(_forumIndexWebUrl, refreshAfter: true),
+                  );
+                }
+                if (!res.ok || res.report == null) {
+                  return _ForumStateView(
+                    icon: AppIcons.info,
+                    iconFg: AppColors.dangerFg,
+                    title: 'Forum belum dapat dimuat',
+                    message: res.errorMessage ??
+                        'Terjadi gangguan saat membaca halaman forum SPADA.',
+                    primaryLabel: 'Coba lagi',
+                    onPrimary: () => _refresh(),
+                    secondaryLabel: 'Buka di SPADA Web',
+                    onSecondary: () => _openBrowser(_forumIndexWebUrl),
+                  );
+                }
+
+                final forums = res.report!.forums;
+                if (forums.isEmpty) {
+                  return _ForumStateView(
+                    icon: AppIcons.feedback,
+                    iconFg: AppColors.accentOrange,
+                    title: 'Belum ada forum',
+                    message:
+                        'Dosen belum membuat pengumuman atau ruang diskusi di mata kuliah ini.',
+                    primaryLabel: 'Buka di SPADA Web',
+                    onPrimary: () => _openBrowser(_forumIndexWebUrl),
+                  );
+                }
+
+                final activeIdx =
+                    _selectedForumIndex.clamp(0, forums.length - 1);
+                final activeForum = forums[activeIdx];
+                return _ForumDiscussionListBody(
+                  site: widget.site,
+                  courseSubtitle: courseSubtitle,
+                  forums: forums,
+                  selectedForumIndex: activeIdx,
+                  activeForum: activeForum,
+                  onSelectForum: (idx) =>
+                      setState(() => _selectedForumIndex = idx),
+                  onRefresh: () => _refresh(activeForum: activeForum),
+                  onOpenBrowser: (url, {bool refreshAfter = false}) =>
+                      _openBrowser(url, refreshAfter: refreshAfter),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ForumDiscussionListBody extends ConsumerWidget {
+  const _ForumDiscussionListBody({
+    required this.site,
+    required this.courseSubtitle,
+    required this.forums,
+    required this.selectedForumIndex,
+    required this.activeForum,
+    required this.onSelectForum,
+    required this.onRefresh,
+    required this.onOpenBrowser,
+  });
+
+  final SiteProfile site;
+  final String courseSubtitle;
+  final List<CourseForumInfo> forums;
+  final int selectedForumIndex;
+  final CourseForumInfo activeForum;
+  final ValueChanged<int> onSelectForum;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function(String url, {bool refreshAfter}) onOpenBrowser;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final discAsync = ref.watch(
+      forumDiscussionsProvider((
+        site: site,
+        forumId: activeForum.forumId,
+        forumUrl: activeForum.url,
+        forumName: activeForum.name,
+      )),
+    );
+
+    return discAsync.when(
+      skipLoadingOnReload: true,
+      loading: () => const _ForumLoadingSkeleton(),
+      error: (err, _) => _ForumStateView(
+        icon: AppIcons.info,
+        iconFg: AppColors.dangerFg,
+        title: 'Gagal memuat topik forum',
+        message: '$err',
+        primaryLabel: 'Coba lagi',
+        onPrimary: onRefresh,
+      ),
+      data: (res) {
+        if (res.authExpired) {
+          return _ForumStateView(
+            icon: AppIcons.lock,
+            iconFg: AppColors.warningFg,
+            title: 'Sesi SPADA kedaluwarsa',
+            message: res.errorMessage ??
+                'Masuk kembali ke SPADA untuk melanjutkan.',
+            primaryLabel: 'Buka SPADA',
+            onPrimary: () =>
+                onOpenBrowser(activeForum.url, refreshAfter: true),
+          );
+        }
+        if (!res.ok || res.report == null) {
+          return _ForumStateView(
+            icon: AppIcons.info,
+            iconFg: AppColors.dangerFg,
+            title: 'Topik forum tidak tersedia',
+            message: res.errorMessage ?? 'Terjadi gangguan jaringan.',
+            primaryLabel: 'Coba lagi',
+            onPrimary: onRefresh,
+            secondaryLabel: 'Buka di SPADA Web',
+            onSecondary: () => onOpenBrowser(activeForum.url),
+          );
+        }
+
+        final report = res.report!;
+        final discussions = report.discussions;
+
+        return SoftBounceRefreshScrollView(
+          handoffToHeaderSpinner: true,
+          onRefresh: onRefresh,
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.xs,
+            AppSpacing.lg,
+            AppSpacing.subPageBottomPadding(context),
+          ),
+          children: [
+            if (forums.length > 1) ...[
+              SizedBox(
+                height: 44,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: forums.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (context, idx) {
+                    final f = forums[idx];
+                    final selected = idx == selectedForumIndex;
+                    return _ForumSwitchChip(
+                      label: f.name,
+                      selected: selected,
+                      onTap: () => onSelectForum(idx),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (report.introText.isNotEmpty) ...[
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.infoBg.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(AppRadii.card),
+                  border: Border.all(
+                    color: AppColors.portalIconRing,
+                    width: 1,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Text(
+                    report.introText,
+                    style: AppTextStyles.body.copyWith(
+                      fontSize: 13,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (discussions.isEmpty)
+              _ForumEmptyTopicsCard(
+                forumName: report.forumName,
+                onOpenWeb: () => onOpenBrowser(activeForum.url),
+              )
+            else
+              for (final d in discussions)
+                _DiscussionListCard(
+                  site: site,
+                  discussion: d,
+                  onTap: () {
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ForumThreadScreen(
+                          site: site,
+                          courseName: courseSubtitle,
+                          discussion: d,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ForumSwitchChip extends StatelessWidget {
+  const _ForumSwitchChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.surfaceCard : AppColors.surfaceCanvasButton,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        side: BorderSide(
+          color: selected
+              ? AppColors.accentBlue
+              : AppColors.portalBannerBorder,
+          width: 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Center(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? AppColors.infoFg : AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DiscussionListCard extends StatelessWidget {
+  const _DiscussionListCard({
+    required this.site,
+    required this.discussion,
+    required this.onTap,
+  });
+
+  final SiteProfile site;
+  final CourseForumDiscussion discussion;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final dateText = discussion.lastPostLabel.isNotEmpty
+        ? discussion.lastPostLabel
+        : discussion.createdLabel;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: AppColors.surfaceCard,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.cardRound),
+          side: BorderSide(
+            color: discussion.isPinned
+                ? AppColors.portalIconRing
+                : AppColors.portalBannerBorder,
+            width: 1,
+          ),
+        ),
+        child: InkWell(
+          key: ValueKey<String>('forum_disc_${discussion.discussionId}'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadii.cardRound),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _ForumAuthorAvatar(
+                  site: site,
+                  name: discussion.authorName,
+                  avatarUrl: discussion.authorAvatarUrl,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (discussion.isPinned || discussion.isLocked)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 5),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              if (discussion.isPinned)
+                                const _TopicBadge(
+                                  label: 'Disematkan',
+                                  bg: AppColors.infoBg,
+                                  fg: AppColors.infoFg,
+                                ),
+                              if (discussion.isLocked)
+                                const _TopicBadge(
+                                  label: 'Dikunci',
+                                  bg: AppColors.warningBg,
+                                  fg: AppColors.warningFg,
+                                ),
+                            ],
+                          ),
+                        ),
+                      Text(
+                        discussion.subject,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.cardTitle.copyWith(fontSize: 14.5),
+                      ),
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 3,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            discussion.authorName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.caption.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          if (dateText.isNotEmpty)
+                            Text(
+                              dateText,
+                              style: AppTextStyles.caption.copyWith(
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          Text(
+                            '${discussion.replyCount} balasan',
+                            style: AppTextStyles.sectionMetaTag,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const AppSvgIcon(
+                  AppIcons.chevronRight,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopicBadge extends StatelessWidget {
+  const _TopicBadge({
+    required this.label,
+    required this.bg,
+    required this.fg,
+  });
+
+  final String label;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Text(
+        label,
+        style: AppTextStyles.caption.copyWith(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: fg,
+        ),
+      ),
+    );
+  }
+}
+
+class _ForumAuthorAvatar extends ConsumerWidget {
+  const _ForumAuthorAvatar({
+    required this.site,
+    required this.name,
+    required this.avatarUrl,
+  });
+
+  final SiteProfile site;
+  final String name;
+  final String? avatarUrl;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasUrl = avatarUrl != null && avatarUrl!.isNotEmpty;
+    final bytesAsync = hasUrl
+        ? ref.watch(
+            spadaAuthImageBytesProvider((site: site, url: avatarUrl!)),
+          )
+        : null;
+    final bytes = bytesAsync?.asData?.value;
+
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: AppColors.infoBg,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.portalIconRing, width: 1),
+      ),
+      child: ClipOval(
+        child: bytes != null && bytes.isNotEmpty
+            ? Image.memory(
+                Uint8List.fromList(bytes),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _InitialsText(name: name),
+              )
+            : _InitialsText(name: name),
+      ),
+    );
+  }
+}
+
+class _InitialsText extends StatelessWidget {
+  const _InitialsText({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(
+        _initialsOf(name),
+        style: AppTextStyles.caption.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: AppColors.infoFg,
+        ),
+      ),
+    );
+  }
+}
+
+/// Layar utas lengkap satu pengumuman/topik diskusi forum SPADA.
+class ForumThreadScreen extends ConsumerStatefulWidget {
+  const ForumThreadScreen({
+    super.key,
+    required this.site,
+    required this.courseName,
+    required this.discussion,
+  });
+
+  final SiteProfile site;
+  final String courseName;
+  final CourseForumDiscussion discussion;
+
+  @override
+  ConsumerState<ForumThreadScreen> createState() => _ForumThreadScreenState();
+}
+
+class _ForumThreadScreenState extends ConsumerState<ForumThreadScreen> {
+  bool _refreshing = false;
+
+  ({SiteProfile site, int discussionId, String discussionUrl, String subject})
+      get _threadKey => (
+            site: widget.site,
+            discussionId: widget.discussion.discussionId,
+            discussionUrl: widget.discussion.url,
+            subject: widget.discussion.subject,
+          );
+
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      SpadaSyncService.clearAuthImageCacheForSite(widget.site.id);
+      ref.invalidate(spadaAuthImageBytesProvider);
+      final _ = await ref.refresh(forumThreadProvider(_threadKey).future);
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  Future<void> _openBrowser(String url) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => BrowserScreen(site: widget.site, initialUrl: url),
+      ),
+    );
+    BrowserScreen.takeLastVisitedUrls(widget.site.id);
+  }
+
+  void _openImageLightbox(Uint8List bytes) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.85),
+      builder: (ctx) => Stack(
+        children: [
+          Center(
+            child: InteractiveViewer(
+              minScale: 0.8,
+              maxScale: 4.0,
+              child: Image.memory(bytes, fit: BoxFit.contain),
+            ),
+          ),
+          Positioned(
+            top: MediaQuery.paddingOf(ctx).top + 12,
+            right: 16,
+            child: Material(
+              color: Colors.black54,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => Navigator.of(ctx).pop(),
+                child: const SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: AppSvgIcon(
+                      AppIcons.close,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final threadAsync = ref.watch(forumThreadProvider(_threadKey));
+    final busy = threadAsync.isLoading || _refreshing;
+
+    return Scaffold(
+      backgroundColor: AppColors.bgCanvas,
+      body: Column(
+        children: [
+          SoftSubPageHeader(
+            title: 'Utas Diskusi',
+            subtitle: widget.courseName,
+            trailing: SoftCircleIconButton(
+              icon: AppIcons.sync,
+              tooltip: 'Muat ulang utas diskusi',
+              busy: busy,
+              spinWhenBusy: true,
+              onPressed: busy ? null : _refresh,
+            ),
+          ),
+          Expanded(
+            child: threadAsync.when(
+              skipLoadingOnReload: true,
+              loading: () => const _ForumLoadingSkeleton(),
+              error: (err, _) => _ForumStateView(
+                icon: AppIcons.info,
+                iconFg: AppColors.dangerFg,
+                title: 'Gagal memuat diskusi',
+                message: '$err',
+                primaryLabel: 'Coba lagi',
+                onPrimary: _refresh,
+              ),
+              data: (res) {
+                if (res.authExpired) {
+                  return _ForumStateView(
+                    icon: AppIcons.lock,
+                    iconFg: AppColors.warningFg,
+                    title: 'Sesi SPADA kedaluwarsa',
+                    message: res.errorMessage ?? 'Masuk kembali ke SPADA.',
+                    primaryLabel: 'Buka SPADA',
+                    onPrimary: () => _openBrowser(widget.discussion.url),
+                  );
+                }
+                if (!res.ok || res.report == null) {
+                  return _ForumStateView(
+                    icon: AppIcons.info,
+                    iconFg: AppColors.dangerFg,
+                    title: 'Utas tidak dapat dibaca',
+                    message: res.errorMessage ?? 'Terjadi gangguan jaringan.',
+                    primaryLabel: 'Coba lagi',
+                    onPrimary: _refresh,
+                    secondaryLabel: 'Buka di SPADA Web',
+                    onSecondary: () => _openBrowser(widget.discussion.url),
+                  );
+                }
+
+                final report = res.report!;
+                return SoftBounceRefreshScrollView(
+                  handoffToHeaderSpinner: true,
+                  onRefresh: _refresh,
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.xs,
+                    AppSpacing.lg,
+                    AppSpacing.subPageBottomPadding(context),
+                  ),
+                  children: [
+                    for (final post in report.posts)
+                      _ForumPostCard(
+                        site: widget.site,
+                        post: post,
+                        onOpenAttachment: _openBrowser,
+                        onTapImage: _openImageLightbox,
+                      ),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      onPressed: () => _openBrowser(widget.discussion.url),
+                      icon: const AppSvgIcon(
+                        AppIcons.external,
+                        size: 16,
+                        color: AppColors.textPrimary,
+                      ),
+                      label: const Text('Buka & Balas di SPADA Web'),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ForumPostCard extends ConsumerWidget {
+  const _ForumPostCard({
+    required this.site,
+    required this.post,
+    required this.onOpenAttachment,
+    required this.onTapImage,
+  });
+
+  final SiteProfile site;
+  final CourseForumPost post;
+  final ValueChanged<String> onOpenAttachment;
+  final ValueChanged<Uint8List> onTapImage;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final indent = (post.depth.clamp(0, 3) * 12).toDouble();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(indent, 0, 0, 12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.surfaceCard,
+          borderRadius: BorderRadius.circular(AppRadii.cardRound),
+          border: Border.all(
+            color: post.isInitialPost
+                ? AppColors.portalIconRing
+                : AppColors.portalBannerBorder,
+            width: 1,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _ForumAuthorAvatar(
+                    site: site,
+                    name: post.authorName,
+                    avatarUrl: post.authorAvatarUrl,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          post.authorName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
+                        ),
+                        if (post.postedLabel.isNotEmpty)
+                          Text(
+                            post.postedLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 11.5,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (post.isInitialPost && post.subject.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  post.subject,
+                  style: AppTextStyles.cardTitle.copyWith(fontSize: 16),
+                ),
+              ],
+              if (post.bodyText.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                SelectableText(
+                  post.bodyText,
+                  style: AppTextStyles.body.copyWith(
+                    color: AppColors.textPrimary,
+                    height: 1.55,
+                  ),
+                ),
+              ],
+              if (post.imageUrls.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                for (final imgUrl in post.imageUrls)
+                  _ForumInlineImage(
+                    site: site,
+                    url: imgUrl,
+                    onTapBytes: onTapImage,
+                  ),
+              ],
+              if (post.attachments.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final att in post.attachments)
+                      ActionChip(
+                        avatar: const AppSvgIcon(
+                          AppIcons.document,
+                          size: 15,
+                          color: AppColors.accentBlue,
+                        ),
+                        label: Text(
+                          att.filename,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        backgroundColor: AppColors.bgCanvas,
+                        side: const BorderSide(
+                          color: AppColors.portalBannerBorder,
+                        ),
+                        onPressed: () => onOpenAttachment(att.url),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ForumInlineImage extends ConsumerWidget {
+  const _ForumInlineImage({
+    required this.site,
+    required this.url,
+    required this.onTapBytes,
+  });
+
+  final SiteProfile site;
+  final String url;
+  final ValueChanged<Uint8List> onTapBytes;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bytesAsync =
+        ref.watch(spadaAuthImageBytesProvider((site: site, url: url)));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: bytesAsync.when(
+        loading: () => const SpadaShimmer(
+          child: SkeletonBox(height: 110, radius: 12),
+        ),
+        error: (_, __) => const SizedBox.shrink(),
+        data: (raw) {
+          if (raw == null || raw.isEmpty) return const SizedBox.shrink();
+          final bytes = Uint8List.fromList(raw);
+          return GestureDetector(
+            onTap: () => onTapBytes(bytes),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadii.thumb),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: 72,
+                  maxHeight: 220,
+                ),
+                child: Image.memory(
+                  bytes,
+                  fit: BoxFit.contain,
+                  width: double.infinity,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ForumLoadingSkeleton extends StatelessWidget {
+  const _ForumLoadingSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 8, AppSpacing.lg, 24),
+      itemCount: 4,
+      itemBuilder: (_, __) => const Padding(
+        padding: EdgeInsets.only(bottom: 12),
+        child: SpadaShimmer(
+          child: SkeletonBox(height: 92, radius: AppRadii.cardRound),
+        ),
+      ),
+    );
+  }
+}
+
+class _ForumEmptyTopicsCard extends StatelessWidget {
+  const _ForumEmptyTopicsCard({
+    required this.forumName,
+    required this.onOpenWeb,
+  });
+
+  final String forumName;
+  final VoidCallback onOpenWeb;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 48, 16, 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceCard,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppColors.portalBannerBorder,
+                    width: 1,
+                  ),
+                ),
+                child: const Center(
+                  child: AppSvgIcon(
+                    AppIcons.feedback,
+                    size: 22,
+                    color: AppColors.accentOrange,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Belum ada topik di $forumName',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.cardTitle.copyWith(fontSize: 15.5),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Belum ada kiriman dari dosen atau peserta di sini.',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.body.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 18),
+              _QuietForumActionButton(
+                label: 'Buka di SPADA Web',
+                onPressed: onOpenWeb,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ForumStateView extends StatelessWidget {
+  const _ForumStateView({
+    required this.icon,
+    required this.iconFg,
+    required this.title,
+    required this.message,
+    required this.primaryLabel,
+    required this.onPrimary,
+    this.secondaryLabel,
+    this.onSecondary,
+  });
+
+  final String icon;
+  final Color iconFg;
+  final String title;
+  final String message;
+  final String primaryLabel;
+  final VoidCallback onPrimary;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xl,
+          vertical: AppSpacing.lg,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceCard,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppColors.portalBannerBorder,
+                    width: 1,
+                  ),
+                ),
+                child: Center(
+                  child: AppSvgIcon(icon, size: 24, color: iconFg),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.cardTitle.copyWith(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.body.copyWith(
+                  color: AppColors.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 20),
+              _QuietForumActionButton(
+                label: primaryLabel,
+                onPressed: onPrimary,
+              ),
+              if (secondaryLabel != null && onSecondary != null) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: onSecondary,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 40),
+                    foregroundColor: AppColors.textSecondary,
+                  ),
+                  child: Text(secondaryLabel!),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuietForumActionButton extends StatelessWidget {
+  const _QuietForumActionButton({
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(168, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+        backgroundColor: AppColors.surfaceCard,
+        foregroundColor: AppColors.textPrimary,
+        side: const BorderSide(color: AppColors.portalBannerBorder, width: 1),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+        ),
+        textStyle: AppTextStyles.caption.copyWith(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      child: Text(label),
+    );
+  }
+}

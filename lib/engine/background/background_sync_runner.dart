@@ -12,6 +12,7 @@ import '../../core/telemetry/power_metrics_channel.dart';
 import '../../data/models/power_telemetry.dart';
 import '../../data/models/site_profile.dart';
 import '../../data/repositories/academic_repository.dart';
+import '../../data/repositories/notification_inbox_repository.dart';
 import '../../data/repositories/notification_log_repository.dart';
 import '../../data/repositories/notification_rule_repository.dart';
 import '../../data/repositories/power_telemetry_repository.dart';
@@ -23,6 +24,7 @@ import '../moodle/spada_parser.dart';
 import '../moodle/spada_sync_service.dart';
 import '../notifications/local_notification_service.dart';
 import '../notifications/notification_router.dart';
+import '../notifications/spada_notification_combiner.dart';
 import 'http_form_reauth_runner.dart';
 import 'keep_alive_worker.dart';
 import 'notification_poller.dart';
@@ -45,6 +47,7 @@ class BackgroundSyncRunner {
     final academicRepo = AcademicRepository(db);
     final ruleRepo = NotificationRuleRepository(db);
     final notifLogRepo = NotificationLogRepository(db);
+    final notifInboxRepo = NotificationInboxRepository(db);
     final sessionLogRepo = SessionLogRepository(db);
     final telemetryRepo = PowerTelemetryRepository(db);
     final metricsChannel = PowerMetricsChannel();
@@ -60,13 +63,22 @@ class BackgroundSyncRunner {
       notificationLogs: notifLogRepo,
       rules: ruleRepo,
       dispatcher: notifService,
+      notificationInbox: notifInboxRepo,
       sessionLogs: sessionLogRepo,
       defaultFallbackSound: () async =>
           (await vault.readSecurityConfig()).resolveGeneralSound(),
     );
+    final combiner = SpadaNotificationCombiner(
+      sites: sitesRepo,
+      academicRepo: academicRepo,
+      inboxRepo: notifInboxRepo,
+      router: router,
+      readSoundConfig: vault.readSecurityConfig,
+    );
     final evaluator = AcademicReminderEvaluator(
       academicRepo: academicRepo,
       notificationService: notifService,
+      notificationInbox: notifInboxRepo,
       sessionLogs: sessionLogRepo,
       readSoundConfig: vault.readSecurityConfig,
     );
@@ -81,6 +93,8 @@ class BackgroundSyncRunner {
       academicRepo: academicRepo,
       router: router,
       evaluator: evaluator,
+      notificationInbox: notifInboxRepo,
+      notificationCombiner: combiner,
       sessionLogs: sessionLogRepo,
       localNotifs: notifService,
       wsClient: wsClient,
@@ -92,6 +106,7 @@ class BackgroundSyncRunner {
     final poller = NotificationPoller(
       sites: sitesRepo,
       router: router,
+      spadaCombiner: combiner,
       dio: sharedDio,
       wsClient: wsClient,
       enableUnreadCountGate: true,

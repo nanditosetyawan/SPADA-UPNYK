@@ -9,6 +9,7 @@ import 'core/theme/app_tokens.dart';
 import 'engine/notifications/local_notification_service.dart';
 import 'presentation/providers/app_providers.dart';
 import 'presentation/providers/service_status_provider.dart';
+import 'presentation/providers/spada_session_provider.dart';
 import 'presentation/screens/app_shell.dart';
 import 'presentation/screens/auth_lock_screen.dart';
 import 'presentation/screens/browser_screen.dart';
@@ -142,6 +143,12 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
     } else if (state == AppLifecycleState.resumed) {
       final pausedAt = _pausedAt;
       _pausedAt = null;
+      if (pausedAt != null && mounted) {
+        final activeSite = ref.read(spadaSiteProvider).asData?.value;
+        if (activeSite != null) {
+          invalidateSpadaAcademicProviders(ref, activeSite.id);
+        }
+      }
       if (!locked) {
         if (pausedAt != null) {
           unawaited(_relockIfNeeded(pausedAt));
@@ -186,6 +193,12 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
     ref.listen<bool>(appLockProvider, (prev, locked) {
       if (!locked) {
         _pausedAt = null;
+        if (prev == true) {
+          final activeSite = ref.read(spadaSiteProvider).asData?.value;
+          if (activeSite != null) {
+            invalidateSpadaAcademicProviders(ref, activeSite.id);
+          }
+        }
       }
       final pending = _pendingDeepLink;
       if (!locked && pending != null) {

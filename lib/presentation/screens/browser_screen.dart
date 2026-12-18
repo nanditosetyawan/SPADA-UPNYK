@@ -565,6 +565,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
         sites: repo,
         academic: ref.read(academicRepositoryProvider),
         notificationLogs: ref.read(notificationLogRepositoryProvider),
+        notificationInbox: ref.read(notificationInboxRepositoryProvider),
         sessionLogs: ref.read(sessionLogRepositoryProvider),
         vault: ref.read(secureVaultProvider),
         clearCookies: false,

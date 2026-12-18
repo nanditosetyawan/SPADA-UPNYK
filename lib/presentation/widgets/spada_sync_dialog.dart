@@ -34,6 +34,9 @@ void invalidateSpadaAcademicProviders(WidgetRef ref, String siteId) {
   ref.invalidate(siteTasksProvider((siteId: siteId, currentOnly: false)));
   ref.invalidate(siteSchedulesProvider(siteId));
   ref.invalidate(siteAttendanceSessionsProvider(siteId));
+  ref.invalidate(calendarMonthEventsProvider);
+  ref.invalidate(notificationInboxProvider(siteId));
+  ref.invalidate(unreadInboxCountProvider(siteId));
   ref.invalidate(spadaAccountProvider);
 }
 
@@ -60,6 +63,9 @@ void invalidateSpadaAcademicProvidersWithContainer(
     );
     container.invalidate(siteSchedulesProvider(siteId));
     container.invalidate(siteAttendanceSessionsProvider(siteId));
+    container.invalidate(calendarMonthEventsProvider);
+    container.invalidate(notificationInboxProvider(siteId));
+    container.invalidate(unreadInboxCountProvider(siteId));
     if (includeAccount) {
       container.invalidate(spadaAccountProvider);
     }

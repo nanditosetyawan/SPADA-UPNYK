@@ -20,6 +20,7 @@ import '../widgets/spada_skeleton.dart';
 import '../widgets/spada_sync_dialog.dart';
 import '../widgets/task_manual_done_button.dart';
 import 'browser_screen.dart';
+import 'course_forum_screen.dart';
 import 'course_grades_screen.dart';
 import 'course_participants_screen.dart';
 import 'courses_screen.dart';
@@ -282,6 +283,16 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                           ),
                         );
                       },
+                      onOpenForum: () {
+                        Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (_) => CourseForumScreen(
+                              site: widget.site,
+                              course: c,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                     if (_syncing &&
                         data.items.isEmpty &&
@@ -402,6 +413,7 @@ class _CourseHeroCard extends StatelessWidget {
     required this.onOpenCourse,
     required this.onOpenGrades,
     required this.onOpenParticipants,
+    required this.onOpenForum,
     this.onOpenAttendance,
   });
 
@@ -409,6 +421,7 @@ class _CourseHeroCard extends StatelessWidget {
   final VoidCallback onOpenCourse;
   final VoidCallback onOpenGrades;
   final VoidCallback onOpenParticipants;
+  final VoidCallback onOpenForum;
   final VoidCallback? onOpenAttendance;
 
   @override
@@ -519,6 +532,7 @@ class _CourseHeroCard extends StatelessWidget {
           _HeroQuickAccessStrip(
             onOpenGrades: onOpenGrades,
             onOpenParticipants: onOpenParticipants,
+            onOpenForum: onOpenForum,
           ),
         ],
       ),
@@ -526,28 +540,32 @@ class _CourseHeroCard extends StatelessWidget {
   }
 }
 
-/// Bilah akses cepat tenang di kaki hero kartu untuk membuka `Nilai` dan
-/// `Partisipan` tanpa menambah kartu mengambang atau memadatkan tombol utama.
+/// Bilah akses cepat tenang di kaki hero kartu untuk membuka `Nilai`,
+/// `Partisipan`, dan `Forum` tanpa memadatkan tombol aksi utama.
 class _HeroQuickAccessStrip extends StatelessWidget {
   const _HeroQuickAccessStrip({
     required this.onOpenGrades,
     required this.onOpenParticipants,
+    required this.onOpenForum,
   });
 
   final VoidCallback onOpenGrades;
   final VoidCallback onOpenParticipants;
+  final VoidCallback onOpenForum;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final stack = constraints.maxWidth < 220 ||
-            MediaQuery.textScalerOf(context).scale(1) > 1.45;
+        final narrow = constraints.maxWidth < 310;
+        final stack = constraints.maxWidth < 252 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.35;
         final gradesItem = _HeroQuickAccessCell(
           key: const ValueKey<String>('course_detail_grades_btn'),
           label: 'Nilai',
           icon: AppIcons.award,
           iconColor: AppColors.accentBlue,
+          compact: narrow && !stack,
           onTap: onOpenGrades,
         );
         final participantsItem = _HeroQuickAccessCell(
@@ -555,7 +573,16 @@ class _HeroQuickAccessStrip extends StatelessWidget {
           label: 'Partisipan',
           icon: AppIcons.usersGroup,
           iconColor: AppColors.accentPurple,
+          compact: narrow && !stack,
           onTap: onOpenParticipants,
+        );
+        final forumItem = _HeroQuickAccessCell(
+          key: const ValueKey<String>('course_detail_forum_btn'),
+          label: 'Forum & Pengumuman',
+          icon: AppIcons.feedback,
+          iconColor: AppColors.accentOrange,
+          compact: false,
+          onTap: onOpenForum,
         );
         if (stack) {
           return Column(
@@ -568,24 +595,41 @@ class _HeroQuickAccessStrip extends StatelessWidget {
                 color: AppColors.dividerSoft,
               ),
               participantsItem,
+              const Divider(
+                height: 1,
+                thickness: 1,
+                color: AppColors.dividerSoft,
+              ),
+              forumItem,
             ],
           );
         }
-        return IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: gradesItem),
-              const VerticalDivider(
-                width: 1,
-                thickness: 1,
-                indent: 10,
-                endIndent: 10,
-                color: AppColors.dividerSoft,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: gradesItem),
+                  const VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    indent: 10,
+                    endIndent: 10,
+                    color: AppColors.dividerSoft,
+                  ),
+                  Expanded(child: participantsItem),
+                ],
               ),
-              Expanded(child: participantsItem),
-            ],
-          ),
+            ),
+            const Divider(
+              height: 1,
+              thickness: 1,
+              color: AppColors.dividerSoft,
+            ),
+            forumItem,
+          ],
         );
       },
     );
@@ -599,12 +643,14 @@ class _HeroQuickAccessCell extends StatelessWidget {
     required this.icon,
     required this.iconColor,
     required this.onTap,
+    this.compact = false,
   });
 
   final String label;
   final String icon;
   final Color iconColor;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -615,30 +661,35 @@ class _HeroQuickAccessCell extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 46),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 12,
+              vertical: 11,
+            ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                AppSvgIcon(icon, size: 16, color: iconColor),
-                const SizedBox(width: 7),
+                AppSvgIcon(icon, size: 15, color: iconColor),
+                SizedBox(width: compact ? 5 : 6),
                 Flexible(
                   child: Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.caption.copyWith(
-                      fontSize: 13,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
-                const AppSvgIcon(
-                  AppIcons.chevronRight,
-                  size: 13,
-                  color: AppColors.textMuted,
-                ),
+                if (!compact) ...[
+                  const SizedBox(width: 3),
+                  const AppSvgIcon(
+                    AppIcons.chevronRight,
+                    size: 13,
+                    color: AppColors.textMuted,
+                  ),
+                ],
               ],
             ),
           ),

@@ -641,6 +641,7 @@ class SoftCircleIconButton extends StatefulWidget {
     this.onBusyPressed,
     this.busy = false,
     this.spinWhenBusy = false,
+    this.showBadgeDot = false,
   });
 
   final String icon;
@@ -649,6 +650,7 @@ class SoftCircleIconButton extends StatefulWidget {
   final VoidCallback? onBusyPressed;
   final bool busy;
   final bool spinWhenBusy;
+  final bool showBadgeDot;
 
   @override
   State<SoftCircleIconButton> createState() => _SoftCircleIconButtonState();
@@ -740,16 +742,38 @@ class _SoftCircleIconButtonState extends State<SoftCircleIconButton>
           child: InkWell(
             onTap: widget.busy ? widget.onBusyPressed : widget.onPressed,
             customBorder: const CircleBorder(),
-            child: Center(
-              child: showSpinningIcon
-                  ? RotationTransition(turns: _spinCtrl, child: iconWidget)
-                  : (widget.busy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : iconWidget),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Center(
+                  child: showSpinningIcon
+                      ? RotationTransition(turns: _spinCtrl, child: iconWidget)
+                      : (widget.busy
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : iconWidget),
+                ),
+                if (widget.showBadgeDot && !widget.busy)
+                  Positioned(
+                    top: 9,
+                    right: 9,
+                    child: Container(
+                      width: 8.5,
+                      height: 8.5,
+                      decoration: BoxDecoration(
+                        color: AppColors.accentBlue,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: AppColors.surfaceCard,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

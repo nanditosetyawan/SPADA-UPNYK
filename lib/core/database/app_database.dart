@@ -31,6 +31,7 @@ class AppDatabase {
   static const String tableCustomSounds = 'custom_sounds';
   static const String tablePowerHourlyBuckets = 'power_hourly_buckets';
   static const String tablePowerKernelSnapshots = 'power_kernel_snapshots';
+  static const String tableNotificationInbox = 'notification_inbox';
 
   Future<Database> get database {
     final existing = _db;
@@ -91,6 +92,7 @@ class AppDatabase {
     4: _v4Statements,
     5: _v5Statements,
     6: _v6Statements,
+    7: _v7Statements,
   };
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -196,6 +198,31 @@ CREATE TABLE session_logs (
     ..._v4Statements,
     ..._v5Statements,
     ..._v6Statements,
+    ..._v7Statements,
+  ];
+
+  static const List<String> _v7Statements = <String>[
+    '''
+CREATE TABLE IF NOT EXISTS notification_inbox (
+  id TEXT PRIMARY KEY,
+  site_id TEXT NOT NULL REFERENCES site_profiles(id) ON DELETE CASCADE,
+  origin TEXT NOT NULL,
+  category TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  cmid TEXT,
+  course_id TEXT,
+  course_name TEXT,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  target_url TEXT,
+  remote_notification_id INTEGER,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  received_at INTEGER NOT NULL
+)''',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_inbox_site_ext ON notification_inbox(site_id, external_id)',
+    'CREATE INDEX IF NOT EXISTS idx_inbox_site_time ON notification_inbox(site_id, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_inbox_site_read ON notification_inbox(site_id, is_read, created_at DESC)',
   ];
 
   static const List<String> _v6Statements = <String>[

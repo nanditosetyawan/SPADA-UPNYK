@@ -24,6 +24,7 @@ import 'package:webvault/presentation/providers/spada_session_provider.dart';
 import 'package:webvault/presentation/screens/app_shell.dart';
 import 'package:webvault/presentation/screens/attendance_hub_screen.dart';
 import 'package:webvault/presentation/screens/courses_screen.dart';
+import 'package:webvault/presentation/screens/home_screen.dart';
 import 'package:webvault/presentation/screens/profile_screen.dart';
 import 'package:webvault/presentation/screens/services_hub_screen.dart';
 import 'package:webvault/presentation/screens/session_logs_screen.dart';
@@ -363,8 +364,12 @@ void main() {
       expect(find.text('SPADA Belum Aktif'), findsNothing);
     }
 
-    // 1. Klik ikon Sync kanan atas Home.
-    await tester.tap(find.byType(SoftCircleIconButton).first);
+    // 1. Tarik ke bawah di Home untuk memicu sinkronisasi SPADA -> pop-up gerbang.
+    final homeScroll = find.descendant(
+      of: find.byType(HomeScreen),
+      matching: find.byType(CustomScrollView),
+    );
+    await tester.drag(homeScroll.first, const Offset(0, 180));
     await tester.pumpAndSettle();
     await expectUnifiedGateAndClose();
 

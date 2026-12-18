@@ -6,6 +6,7 @@ import '../../core/security/secure_vault_service.dart';
 import '../../core/telemetry/scheduler_channel.dart';
 import '../../data/models/site_profile.dart';
 import '../../data/repositories/academic_repository.dart';
+import '../../data/repositories/notification_inbox_repository.dart';
 import '../../data/repositories/notification_log_repository.dart';
 import '../../data/repositories/session_log_repository.dart';
 import '../../data/repositories/site_repository.dart';
@@ -28,6 +29,7 @@ class AccountSessionCleaner {
     required SiteRepository sites,
     AcademicRepository? academic,
     NotificationLogRepository? notificationLogs,
+    NotificationInboxRepository? notificationInbox,
     SessionLogRepository? sessionLogs,
     SecureVaultService? vault,
     LocalNotificationService? localNotifications,
@@ -63,6 +65,11 @@ class AccountSessionCleaner {
     if (notificationLogs != null) {
       try {
         await notificationLogs.clearForSite(site.id);
+      } catch (_) {}
+    }
+    if (notificationInbox != null) {
+      try {
+        await notificationInbox.clearForSite(site.id);
       } catch (_) {}
     }
     if (sessionLogs != null) {

@@ -18,6 +18,7 @@ import '../../data/models/power_telemetry.dart';
 import '../../data/models/session_log_entry.dart';
 import '../../data/models/site_profile.dart';
 import '../../data/repositories/academic_repository.dart';
+import '../../data/repositories/notification_inbox_repository.dart';
 import '../../data/repositories/notification_log_repository.dart';
 import '../../data/repositories/notification_rule_repository.dart';
 import '../../data/repositories/power_telemetry_repository.dart';
@@ -29,6 +30,7 @@ import '../moodle/spada_parser.dart';
 import '../moodle/spada_sync_service.dart';
 import '../notifications/local_notification_service.dart';
 import '../notifications/notification_router.dart';
+import '../notifications/spada_notification_combiner.dart';
 import '../webview/cookie_sync_manager.dart';
 import '../webview/headless_reauth_runner.dart';
 import 'http_form_reauth_runner.dart';
@@ -236,6 +238,7 @@ class WatchdogService {
     final academicRepo = AcademicRepository(db);
     final ruleRepo = NotificationRuleRepository(db);
     final notifLogRepo = NotificationLogRepository(db);
+    final notifInboxRepo = NotificationInboxRepository(db);
     final sessionLogRepo = SessionLogRepository(db);
     final telemetryRepo = PowerTelemetryRepository(db);
     final notifService = LocalNotificationService();
@@ -249,13 +252,22 @@ class WatchdogService {
       notificationLogs: notifLogRepo,
       rules: ruleRepo,
       dispatcher: notifService,
+      notificationInbox: notifInboxRepo,
       sessionLogs: sessionLogRepo,
       defaultFallbackSound: () async =>
           (await vault.readSecurityConfig()).resolveGeneralSound(),
     );
+    final combiner = SpadaNotificationCombiner(
+      sites: sitesRepo,
+      academicRepo: academicRepo,
+      inboxRepo: notifInboxRepo,
+      router: router,
+      readSoundConfig: vault.readSecurityConfig,
+    );
     final reminderEvaluator = AcademicReminderEvaluator(
       academicRepo: academicRepo,
       notificationService: notifService,
+      notificationInbox: notifInboxRepo,
       sessionLogs: sessionLogRepo,
       readSoundConfig: vault.readSecurityConfig,
     );
@@ -270,6 +282,8 @@ class WatchdogService {
       academicRepo: academicRepo,
       router: router,
       evaluator: reminderEvaluator,
+      notificationInbox: notifInboxRepo,
+      notificationCombiner: combiner,
       sessionLogs: sessionLogRepo,
       localNotifs: notifService,
       wsClient: wsClient,
@@ -281,6 +295,7 @@ class WatchdogService {
     final poller = NotificationPoller(
       sites: sitesRepo,
       router: router,
+      spadaCombiner: combiner,
       dio: sharedDio,
       wsClient: wsClient,
       enableUnreadCountGate: true,

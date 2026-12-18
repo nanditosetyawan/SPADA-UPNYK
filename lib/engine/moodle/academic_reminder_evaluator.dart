@@ -1,12 +1,15 @@
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/notification_channels.dart';
 import '../../core/security/secure_vault_service.dart';
+import '../../data/models/notification_inbox_item.dart';
 import '../../data/models/session_log_entry.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
 import '../../data/repositories/academic_repository.dart';
+import '../../data/repositories/notification_inbox_repository.dart';
 import '../../data/repositories/session_log_repository.dart';
 import '../notifications/local_notification_service.dart';
+import 'spada_parser.dart';
 
 typedef AcademicNotifyCallback = Future<void> Function({
   required int id,
@@ -40,6 +43,7 @@ class AcademicReminderEvaluator {
   AcademicReminderEvaluator({
     required AcademicRepository academicRepo,
     LocalNotificationService? notificationService,
+    NotificationInboxRepository? notificationInbox,
     SessionLogRepository? sessionLogs,
     Future<AppSecurityConfig> Function()? readSoundConfig,
     int Function()? clock,
@@ -48,6 +52,7 @@ class AcademicReminderEvaluator {
     AcademicCancelCallback? onCancel,
   })  : _repo = academicRepo,
         _notif = notificationService ?? LocalNotificationService.instance,
+        _inbox = notificationInbox,
         _sessionLogs = sessionLogs,
         _readSoundConfig = readSoundConfig,
         _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch),
@@ -57,6 +62,7 @@ class AcademicReminderEvaluator {
 
   final AcademicRepository _repo;
   final LocalNotificationService _notif;
+  final NotificationInboxRepository? _inbox;
   final SessionLogRepository? _sessionLogs;
   final Future<AppSecurityConfig> Function()? _readSoundConfig;
   final int Function() _clock;
@@ -684,6 +690,14 @@ class AcademicReminderEvaluator {
     required String siteId,
     String? targetUrl,
   }) async {
+    await _recordReminderToInbox(
+      id: id,
+      kind: kind,
+      title: title,
+      body: body,
+      siteId: siteId,
+      targetUrl: targetUrl,
+    );
     if (_onNotify != null) {
       await _onNotify(
         id: id,
@@ -709,6 +723,41 @@ class AcademicReminderEvaluator {
     } catch (_) {
       // Kegagalan plugin notifikasi OS tidak boleh menggagalkan sinkronisasi data.
     }
+  }
+
+  Future<void> _recordReminderToInbox({
+    required int id,
+    required String kind,
+    required String title,
+    required String body,
+    required String siteId,
+    String? targetUrl,
+  }) async {
+    final inbox = _inbox;
+    if (inbox == null) return;
+    try {
+      final nowMs = _clock();
+      final extId = 'eval:$siteId:$id';
+      final cmid = SpadaParser.extractCmidFromUrl(targetUrl);
+      await inbox.insertIfNew(
+        NotificationInboxItem(
+          id: NotificationInboxItem.makeId(siteId, extId),
+          siteId: siteId,
+          origin: NotificationOrigin.appReminder,
+          category: kind == 'attendance'
+              ? NotificationCategory.attendance
+              : NotificationCategory.task,
+          externalId: extId,
+          cmid: cmid,
+          title: title,
+          body: body,
+          targetUrl: targetUrl,
+          isRead: false,
+          createdAt: nowMs,
+          receivedAt: nowMs,
+        ),
+      );
+    } catch (_) {}
   }
 
   Future<void> _schedule({

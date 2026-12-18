@@ -1002,7 +1002,7 @@ class AcademicRepository {
           startMinute: startMin,
           endMinute: endMin,
           leadMinutes: course.attendanceLeadMinutes,
-          label: 'Deteksi SPADA',
+          label: null,
         ),
       );
       existingSlots.add(entry.key);
@@ -1136,6 +1136,11 @@ class AcademicRepository {
       );
       await txn.delete(
         AppDatabase.tableSiteCourses,
+        where: 'site_id = ?',
+        whereArgs: [siteId],
+      );
+      await txn.delete(
+        AppDatabase.tableNotificationInbox,
         where: 'site_id = ?',
         whereArgs: [siteId],
       );

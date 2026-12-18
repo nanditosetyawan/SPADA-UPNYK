@@ -4,11 +4,14 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
 import '../../data/models/attendance_session.dart';
+import '../../data/models/course_forum.dart';
 import '../../data/models/course_grade_item.dart';
 import '../../data/models/course_item.dart';
 import '../../data/models/course_participant.dart';
+import '../../data/models/notification_inbox_item.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
+import '../../data/models/spada_calendar_event.dart';
 import 'spada_avatar_helper.dart';
 import 'spada_course_image_helper.dart';
 
@@ -1872,5 +1875,750 @@ class SpadaParser {
 
   static String _normalizeWhitespace(String raw) =>
       raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  /// Membersihkan HTML ringan (mis. kutipan notifikasi atau deskripsi acara
+  /// kalender Moodle) menjadi teks polos rapi sambil menjaga jeda baris.
+  static String cleanHtmlToText(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (!trimmed.contains('<') && !trimmed.contains('&')) {
+      return trimmed
+          .split('\n')
+          .map((l) => l.replaceAll(RegExp(r'[ \t]+'), ' ').trim())
+          .where((l) => l.isNotEmpty)
+          .join('\n')
+          .trim();
+    }
+    final prepped = trimmed
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll(
+          RegExp(r'</(?:p|div|li|tr|h[1-6])>', caseSensitive: false),
+          '\n',
+        )
+        .replaceAll(RegExp(r'<li\b[^>]*>', caseSensitive: false), '- ');
+    final frag = html_parser.parseFragment(prepped);
+    final lines = (frag.text ?? '')
+        .replaceAll('\u00A0', ' ')
+        .split('\n')
+        .map((l) => l.replaceAll(RegExp(r'[ \t]+'), ' ').trim())
+        .toList(growable: false);
+    final out = StringBuffer();
+    var lastBlank = true;
+    for (final line in lines) {
+      if (line.isEmpty) {
+        if (!lastBlank) {
+          out.writeln();
+          lastBlank = true;
+        }
+      } else {
+        if (out.isNotEmpty && !lastBlank) {
+          out.writeln();
+        }
+        out.write(line);
+        lastBlank = false;
+      }
+    }
+    return out.toString().trim();
+  }
+
+  /// Mengurai JSON respons `core_calendar_get_calendar_monthly_view` menjadi
+  /// daftar [SpadaCalendarEvent] beserta deteksi sesi kedaluwarsa.
+  static ({
+    bool ok,
+    bool authExpired,
+    List<SpadaCalendarEvent> events,
+  }) parseCalendarMonthlyJson(
+    String siteId,
+    String rawJson, {
+    String? baseOrigin,
+  }) {
+    final unwrapped = _unwrapMoodleJsonObject(rawJson);
+    if (unwrapped.authExpired) {
+      return (
+        ok: false,
+        authExpired: true,
+        events: const <SpadaCalendarEvent>[],
+      );
+    }
+    final data = unwrapped.data;
+    if (data == null || data['weeks'] is! List) {
+      return (
+        ok: false,
+        authExpired: false,
+        events: const <SpadaCalendarEvent>[],
+      );
+    }
+
+    final baseUri =
+        baseOrigin != null && baseOrigin.isNotEmpty ? Uri.tryParse(baseOrigin) : null;
+    final seenIds = <int>{};
+    final out = <SpadaCalendarEvent>[];
+    final weeks = data['weeks'] as List;
+
+    for (final week in weeks) {
+      if (week is! Map) continue;
+      final days = week['days'];
+      if (days is! List) continue;
+      for (final day in days) {
+        if (day is! Map) continue;
+        final events = day['events'];
+        if (events is! List) continue;
+        for (final rawEv in events) {
+          if (rawEv is! Map) continue;
+          final evId = (rawEv['id'] as num?)?.toInt();
+          if (evId == null || !seenIds.add(evId)) continue;
+
+          final startSec = (rawEv['timestart'] as num?)?.toInt() ?? 0;
+          if (startSec <= 0) continue;
+          final durationSec = (rawEv['timeduration'] as num?)?.toInt() ?? 0;
+
+          final rawName = cleanHtmlToText(rawEv['name']?.toString() ?? '');
+          final title = _cleanCalendarEventTitle(rawName);
+          if (title.isEmpty) continue;
+
+          final desc = cleanHtmlToText(rawEv['description']?.toString() ?? '');
+          final component =
+              (rawEv['component']?.toString() ?? '').trim().toLowerCase();
+          final moduleName =
+              (rawEv['modulename']?.toString() ?? '').trim().toLowerCase();
+          final eventType =
+              (rawEv['eventtype']?.toString() ?? '').trim().toLowerCase();
+
+          final courseMap = rawEv['course'];
+          int? remoteCourseId;
+          String? courseName;
+          String? courseViewUrl;
+          if (courseMap is Map) {
+            final cid = (courseMap['id'] as num?)?.toInt();
+            if (cid != null && cid > 1) remoteCourseId = cid;
+            final cname = cleanHtmlToText(courseMap['fullname']?.toString() ?? '');
+            if (cname.isNotEmpty) courseName = cname;
+            courseViewUrl = _resolveUrl(baseUri, courseMap['viewurl']?.toString());
+          }
+
+          final rawUrl = _resolveUrl(
+            baseUri,
+            (rawEv['url'] ?? rawEv['viewurl'])?.toString() ?? courseViewUrl,
+          );
+          final cmid = (rawUrl != null && rawUrl.contains('/mod/'))
+              ? extractCmidFromUrl(rawUrl)
+              : null;
+
+          out.add(
+            SpadaCalendarEvent(
+              id: evId,
+              siteId: siteId,
+              title: title,
+              description: desc,
+              component: component,
+              moduleName: moduleName,
+              eventType: eventType,
+              remoteCourseId: remoteCourseId,
+              courseName: courseName,
+              startAt: startSec * 1000,
+              durationMs: durationSec > 0 ? durationSec * 1000 : 0,
+              cmid: cmid,
+              targetUrl: rawUrl,
+            ),
+          );
+        }
+      }
+    }
+
+    out.sort((a, b) => a.startAt.compareTo(b.startAt));
+    return (ok: true, authExpired: false, events: out);
+  }
+
+  /// Mengurai JSON notifikasi resmi lonceng SPADA (`message_popup_get_popup_notifications`
+  /// maupun `core_message_get_messages`) sekaligus mendeteksi `invalidsesskey`.
+  static ({
+    bool ok,
+    bool authExpired,
+    List<SpadaOfficialNotification> notifications,
+  }) parsePopupNotificationsJson(
+    String rawJson, {
+    String? baseOrigin,
+  }) {
+    final unwrapped = _unwrapMoodleJsonObject(rawJson);
+    if (unwrapped.authExpired) {
+      return (
+        ok: false,
+        authExpired: true,
+        notifications: const <SpadaOfficialNotification>[],
+      );
+    }
+    final data = unwrapped.data;
+    if (data == null) {
+      return (
+        ok: false,
+        authExpired: false,
+        notifications: const <SpadaOfficialNotification>[],
+      );
+    }
+
+    final rawList = data['notifications'] is List
+        ? data['notifications'] as List
+        : (data['messages'] is List ? data['messages'] as List : null);
+    if (rawList == null) {
+      return (
+        ok: false,
+        authExpired: false,
+        notifications: const <SpadaOfficialNotification>[],
+      );
+    }
+
+    final baseUri =
+        baseOrigin != null && baseOrigin.isNotEmpty ? Uri.tryParse(baseOrigin) : null;
+    final parsed = <SpadaOfficialNotification>[];
+
+    for (final raw in rawList) {
+      if (raw is! Map) continue;
+      final m = raw.cast<Object?, Object?>();
+      if (m['deleted'] == true) continue;
+
+      final idRaw = m['id'];
+      final remoteId = idRaw is num
+          ? idRaw.toInt()
+          : int.tryParse(idRaw?.toString() ?? '');
+      if (remoteId == null || remoteId <= 0) continue;
+
+      final timeReadNum = (m['timeread'] as num?)?.toInt() ?? 0;
+      final isRead = m['read'] == true || timeReadNum > 0;
+
+      var createdAtMs = (m['timecreated'] as num?)?.toInt() ?? 0;
+      if (createdAtMs > 0 && createdAtMs < 1000000000000) {
+        createdAtMs *= 1000;
+      }
+
+      final component =
+          (m['component']?.toString() ?? '').trim().toLowerCase();
+      final eventType =
+          (m['eventtype']?.toString() ?? '').trim().toLowerCase();
+      final rawContextUrl = _resolveUrl(baseUri, m['contexturl']?.toString());
+      final contextUrlName = cleanHtmlToText(
+        m['contexturlname']?.toString() ?? '',
+      );
+
+      final custom = _parseNotificationCustomData(m['customdata']);
+      final modCmid = (rawContextUrl != null && rawContextUrl.contains('/mod/'))
+          ? extractCmidFromUrl(rawContextUrl)
+          : null;
+      final cmid = custom.cmid ?? modCmid;
+
+      var subject = cleanHtmlToText(
+        m['subject']?.toString() ??
+            m['shortenedsubject']?.toString() ??
+            '',
+      );
+      var body = cleanHtmlToText(m['smallmessage']?.toString() ?? '');
+      if (body.isEmpty) {
+        body = cleanHtmlToText(
+          (m['fullmessage'] ?? m['text'] ?? m['fullmessagehtml'])?.toString() ??
+              '',
+        );
+      }
+      if (subject.isEmpty && body.isEmpty) continue;
+      if (subject.isEmpty) subject = contextUrlName.isNotEmpty ? contextUrlName : 'Notifikasi SPADA';
+
+      final category = _classifyOfficialNotification(
+        component: component,
+        eventType: eventType,
+        messageType: custom.messageType,
+        subject: subject,
+        body: body,
+        contextUrl: rawContextUrl,
+      );
+
+      parsed.add(
+        SpadaOfficialNotification(
+          remoteId: remoteId,
+          subject: subject,
+          body: body,
+          contextUrl: rawContextUrl,
+          contextUrlName: contextUrlName.isEmpty ? null : contextUrlName,
+          createdAt: createdAtMs,
+          isRead: isRead,
+          component: component,
+          eventType: eventType,
+          cmid: cmid,
+          remoteCourseId: custom.remoteCourseId,
+          messageType: custom.messageType,
+          category: category,
+        ),
+      );
+    }
+
+    return (ok: true, authExpired: false, notifications: parsed);
+  }
+
+  static ({String? cmid, int? remoteCourseId, String? messageType})
+      _parseNotificationCustomData(Object? raw) {
+    if (raw == null) {
+      return (cmid: null, remoteCourseId: null, messageType: null);
+    }
+    Map<Object?, Object?>? map;
+    if (raw is Map) {
+      map = raw.cast<Object?, Object?>();
+    } else if (raw is String && raw.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) map = decoded.cast<Object?, Object?>();
+      } catch (_) {}
+    }
+    if (map == null) {
+      return (cmid: null, remoteCourseId: null, messageType: null);
+    }
+    final cmidStr = map['cmid']?.toString().trim();
+    final rawCourseId = map['courseid'];
+    final courseNum = rawCourseId is num
+        ? rawCourseId.toInt()
+        : int.tryParse(rawCourseId?.toString().trim() ?? '');
+    final msgType = map['messagetype']?.toString().trim().toLowerCase();
+    return (
+      cmid: (cmidStr != null && cmidStr.isNotEmpty) ? cmidStr : null,
+      remoteCourseId: (courseNum != null && courseNum > 0) ? courseNum : null,
+      messageType: (msgType != null && msgType.isNotEmpty) ? msgType : null,
+    );
+  }
+
+  static NotificationCategory _classifyOfficialNotification({
+    required String component,
+    required String eventType,
+    required String? messageType,
+    required String subject,
+    required String body,
+    required String? contextUrl,
+  }) {
+    final lowSubj = '${subject.toLowerCase()} ${body.toLowerCase()}';
+    if (messageType == 'submissionreceipt' ||
+        lowSubj.contains('submission receipt') ||
+        lowSubj.contains('tanda terima') ||
+        lowSubj.contains('mengajukan pengajuan tugas')) {
+      return NotificationCategory.receipt;
+    }
+    if (component == 'mod_forum' ||
+        eventType == 'posts' ||
+        (contextUrl?.contains('/mod/forum/') ?? false)) {
+      return NotificationCategory.forum;
+    }
+    if (component.contains('grade') ||
+        eventType.contains('grade') ||
+        lowSubj.contains('feedback') ||
+        lowSubj.contains('dinilai')) {
+      return NotificationCategory.grade;
+    }
+    if (component == 'mod_attendance' || eventType.contains('attendance')) {
+      return NotificationCategory.attendance;
+    }
+    if (component == 'mod_assign' || component == 'mod_quiz') {
+      return NotificationCategory.task;
+    }
+    if (component == 'mod_resource' ||
+        component == 'mod_url' ||
+        component == 'mod_page' ||
+        component == 'mod_folder' ||
+        component == 'mod_book') {
+      return NotificationCategory.material;
+    }
+    return NotificationCategory.system;
+  }
+
+  /// Mengurai daftar forum & pengumuman mata kuliah dari `/mod/forum/index.php?id=...`.
+  static CourseForumIndexReport parseForumIndexHtml(
+    int remoteCourseId,
+    String courseName,
+    String html, {
+    required int nowMs,
+    String? baseOrigin,
+  }) {
+    final doc = html_parser.parse(html);
+    final baseUri =
+        baseOrigin != null && baseOrigin.isNotEmpty ? Uri.tryParse(baseOrigin) : null;
+    final mainRoot = doc.querySelector('#region-main, div[role="main"]') ?? doc.body;
+    final forums = <CourseForumInfo>[];
+    final seenKeys = <String>{};
+
+    if (mainRoot != null) {
+      final rows = mainRoot.querySelectorAll('table tbody tr, table.generaltable tr');
+      for (final tr in rows) {
+        if (tr.classes.contains('emptyrow') || tr.querySelector('th') != null && tr.querySelector('td') == null) {
+          continue;
+        }
+        final link = tr.querySelector(
+              'a[href*="mod/forum/view.php"], a[href*="view.php?f="], a[href*="view.php?id="]',
+            );
+        if (link == null) continue;
+        final href = link.attributes['href'] ?? '';
+        if (href.contains('course/view.php')) continue;
+
+        final resolved = _resolveUrl(baseUri, href);
+        if (resolved == null) continue;
+        final parsedUri = Uri.tryParse(resolved);
+        final fParam = parsedUri?.queryParameters['f'];
+        final idParam = parsedUri?.queryParameters['id'];
+        final forumId =
+            int.tryParse(fParam ?? '') ?? int.tryParse(idParam ?? '');
+        if (forumId == null || forumId <= 0) continue;
+
+        final name = cleanHtmlToText(link.text);
+        if (name.isEmpty) continue;
+        final dedupKey = '$forumId:$resolved';
+        if (!seenKeys.add(dedupKey)) continue;
+
+        final cells = tr.querySelectorAll('td');
+        var description = '';
+        var count = 0;
+        if (cells.length >= 2) {
+          description = cleanHtmlToText(cells[1].text);
+        }
+        if (cells.length >= 3) {
+          count = int.tryParse(_normalizeWhitespace(cells[2].text)) ?? 0;
+        }
+
+        final lowerName = name.toLowerCase();
+        final isAnn = lowerName.contains('pengumuman') ||
+            lowerName.contains('announcement') ||
+            lowerName.contains('news');
+
+        forums.add(
+          CourseForumInfo(
+            forumId: forumId,
+            cmid: idParam,
+            name: name,
+            description: description,
+            discussionsCount: count,
+            url: resolved,
+            isAnnouncementForum: isAnn,
+          ),
+        );
+      }
+    }
+
+    forums.sort((a, b) {
+      if (a.isAnnouncementForum != b.isAnnouncementForum) {
+        return a.isAnnouncementForum ? -1 : 1;
+      }
+      return 0;
+    });
+
+    return CourseForumIndexReport(
+      remoteCourseId: remoteCourseId,
+      courseName: courseName,
+      forums: forums,
+      fetchedAt: nowMs,
+    );
+  }
+
+  /// Mengurai daftar topik diskusi dari `/mod/forum/view.php?f=...` atau `?id=...`.
+  static CourseForumDiscussionsReport parseForumDiscussionsHtml(
+    int fallbackForumId,
+    String fallbackForumName,
+    String html, {
+    required int nowMs,
+    String? baseOrigin,
+  }) {
+    final doc = html_parser.parse(html);
+    final baseUri =
+        baseOrigin != null && baseOrigin.isNotEmpty ? Uri.tryParse(baseOrigin) : null;
+
+    final listHost = doc.querySelector('[data-cmid][data-name]') ??
+        doc.querySelector('div[id^="discussion-list-"]');
+    final forumNameRaw = listHost?.attributes['data-name'] ??
+        doc.querySelector('#region-main h2, div[role="main"] h2')?.text ??
+        '';
+    final forumNameClean = cleanHtmlToText(forumNameRaw);
+    final forumName =
+        forumNameClean.isNotEmpty ? forumNameClean : fallbackForumName;
+
+    final introEl = doc.querySelector('#intro .no-overflow, #intro');
+    final introText =
+        introEl != null ? _extractStructuredPostContent(introEl, baseUri).text : '';
+
+    final discussions = <CourseForumDiscussion>[];
+    final seenIds = <int>{};
+    var rows = doc.querySelectorAll('tr[data-region="discussion-list-item"]');
+    if (rows.isEmpty) {
+      rows = doc.querySelectorAll('table.discussion-list tbody tr');
+    }
+
+    for (final tr in rows) {
+      final topicLink = tr.querySelector(
+            'th.topic a[href*="discuss.php?d="], td.topic a[href*="discuss.php?d="], a[href*="discuss.php?d="]',
+          );
+      if (topicLink == null) continue;
+
+      final resolvedUrl = _resolveUrl(baseUri, topicLink.attributes['href']);
+      if (resolvedUrl == null) continue;
+      final discIdAttr = tr.attributes['data-discussionid'];
+      final discId = int.tryParse(discIdAttr ?? '') ??
+          int.tryParse(
+            Uri.tryParse(resolvedUrl)?.queryParameters['d'] ?? '',
+          );
+      if (discId == null || !seenIds.add(discId)) continue;
+
+      final subject = cleanHtmlToText(topicLink.text);
+      if (subject.isEmpty) continue;
+
+      final lockedBadge = tr.querySelector('[data-region="locked-label"]');
+      final isLocked = lockedBadge != null && !_isElementHidden(lockedBadge);
+
+      final pinnedBadge = tr.querySelector('[data-region="pinned-icon"]');
+      final isPinned = tr.classes.contains('pinned') ||
+          (pinnedBadge != null && !_isElementHidden(pinnedBadge)) ||
+          tr.querySelector('.fa-thumb-tack, img[src*="pinned"]') != null;
+
+      final authorCell = tr.querySelector('td.author, .author');
+      String authorName = 'Pengajar SPADA';
+      String? authorAvatarUrl;
+      int? createdAt;
+      String createdLabel = '';
+      if (authorCell != null) {
+        final nameNode = authorCell.querySelector(
+          '.author-info .text-truncate, .author-info a, a[href*="/user/"]',
+        );
+        final rawAuthor = cleanHtmlToText(nameNode?.text ?? authorCell.text);
+        if (rawAuthor.isNotEmpty) {
+          authorName = deduplicateSpadaDisplayName(rawAuthor);
+        }
+        final img = authorCell.querySelector('img');
+        final rawAvatar = _resolveUrl(baseUri, img?.attributes['src']);
+        if (SpadaAvatarHelper.isCustomAvatarUrl(rawAvatar)) {
+          authorAvatarUrl = rawAvatar;
+        }
+        final timeEl = authorCell.querySelector('time');
+        if (timeEl != null) {
+          createdAt = _parseTimestampElement(timeEl);
+          createdLabel = cleanHtmlToText(timeEl.text);
+        }
+      }
+
+      var replyCount = 0;
+      for (final td in tr.querySelectorAll('td')) {
+        if (td.classes.contains('author')) continue;
+        final text = _normalizeWhitespace(td.text);
+        if (RegExp(r'^\d+$').hasMatch(text)) {
+          replyCount = int.tryParse(text) ?? 0;
+        }
+      }
+
+      String? lastPostAuthor;
+      int? lastPostAt;
+      String lastPostLabel = '';
+      final lastTimeEl = tr.querySelector('time[id^="time-modified-"]');
+      if (lastTimeEl != null) {
+        lastPostAt = _parseTimestampElement(lastTimeEl);
+        lastPostLabel = cleanHtmlToText(lastTimeEl.text);
+        final lastCell = lastTimeEl.parent?.parent;
+        final lastAuthorEl = lastCell?.querySelector('.text-truncate, div');
+        final rawLastAuthor = cleanHtmlToText(lastAuthorEl?.text ?? '');
+        if (rawLastAuthor.isNotEmpty &&
+            rawLastAuthor != lastPostLabel) {
+          lastPostAuthor = deduplicateSpadaDisplayName(rawLastAuthor);
+        }
+      }
+
+      discussions.add(
+        CourseForumDiscussion(
+          discussionId: discId,
+          forumId: fallbackForumId,
+          subject: subject,
+          url: resolvedUrl,
+          authorName: authorName,
+          authorAvatarUrl: authorAvatarUrl,
+          createdAt: createdAt,
+          createdLabel: createdLabel,
+          lastPostAuthor: lastPostAuthor,
+          lastPostAt: lastPostAt,
+          lastPostLabel: lastPostLabel,
+          replyCount: replyCount,
+          isPinned: isPinned,
+          isLocked: isLocked,
+        ),
+      );
+    }
+
+    return CourseForumDiscussionsReport(
+      forumId: fallbackForumId,
+      forumName: forumName,
+      introText: introText,
+      discussions: discussions,
+      fetchedAt: nowMs,
+    );
+  }
+
+  /// Mengurai seluruh pesan & balasan berjenjang dalam satu topik diskusi forum
+  /// (`/mod/forum/discuss.php?d=...`).
+  static CourseForumThreadReport parseForumDiscussionPostsHtml(
+    int discussionId,
+    String fallbackSubject,
+    String html, {
+    required int nowMs,
+    String? baseOrigin,
+  }) {
+    final doc = html_parser.parse(html);
+    final baseUri =
+        baseOrigin != null && baseOrigin.isNotEmpty ? Uri.tryParse(baseOrigin) : null;
+
+    final h3Title = doc.querySelector(
+      '#region-main h3.discussionname, div[role="main"] h3.discussionname, h3[data-region-content="forum-post-core-subject"]',
+    );
+    final subjectClean = cleanHtmlToText(h3Title?.text ?? '');
+    final threadSubject =
+        subjectClean.isNotEmpty ? subjectClean : fallbackSubject;
+
+    final articles = doc.querySelectorAll('article[data-region="post"], article[data-post-id]');
+    final posts = <CourseForumPost>[];
+
+    for (var i = 0; i < articles.length; i++) {
+      final art = articles[i];
+      final postId = int.tryParse(art.attributes['data-post-id'] ?? '') ??
+          int.tryParse(art.id.replaceFirst(RegExp(r'^p'), '')) ??
+          (i + 1);
+
+      var depth = 0;
+      Element? cur = art.parent;
+      while (cur != null) {
+        if (cur.attributes['data-region'] == 'replies-container' ||
+            cur.classes.contains('indent')) {
+          depth++;
+        }
+        cur = cur.parent;
+      }
+
+      final subjEl = art.querySelector(
+        '[data-region-content="forum-post-core-subject"], header h3, .subject',
+      );
+      final postSubject = cleanHtmlToText(subjEl?.text ?? '');
+
+      final authorLink = art.querySelector(
+        'header a[href*="/user/view.php"], header .mb-3 a, .author a',
+      );
+      final rawAuthor = cleanHtmlToText(authorLink?.text ?? 'Pengguna SPADA');
+      final authorName = deduplicateSpadaDisplayName(
+        rawAuthor.isEmpty ? 'Pengguna SPADA' : rawAuthor,
+      );
+
+      final avatarImg = art.querySelector(
+        'header img.rounded-circle, header img.userpicture, .picture img',
+      );
+      final rawAvatar = _resolveUrl(baseUri, avatarImg?.attributes['src']);
+      final authorAvatarUrl =
+          SpadaAvatarHelper.isCustomAvatarUrl(rawAvatar) ? rawAvatar : null;
+
+      final timeEl = art.querySelector('header time, time[datetime], time');
+      final postedAt = timeEl != null ? _parseTimestampElement(timeEl) : null;
+      final postedLabel = timeEl != null ? cleanHtmlToText(timeEl.text) : '';
+
+      final bodyEl = art.querySelector('.post-content-container') ??
+          art.querySelector('[id^="post-content-"]') ??
+          art.querySelector('.posting');
+      final content = bodyEl != null
+          ? _extractStructuredPostContent(bodyEl, baseUri)
+          : (text: '', imageUrls: const <String>[]);
+
+      final attachments = <CourseForumAttachment>[];
+      final seenAtt = <String>{};
+      for (final a in art.querySelectorAll(
+        '.attachments a[href], a[href*="mod_forum/attachment"], a[href*="forcedownload=1"]',
+      )) {
+        final attUrl = _resolveUrl(baseUri, a.attributes['href']);
+        if (attUrl == null || !seenAtt.add(attUrl)) continue;
+        final filename = cleanHtmlToText(a.text);
+        attachments.add(
+          CourseForumAttachment(
+            filename: filename.isNotEmpty ? filename : 'Lampiran',
+            url: attUrl,
+          ),
+        );
+      }
+
+      final permLink = art.querySelector('a[href*="#p$postId"]');
+      final permalinkUrl = _resolveUrl(baseUri, permLink?.attributes['href']);
+
+      posts.add(
+        CourseForumPost(
+          postId: postId,
+          depth: depth,
+          subject: postSubject.isNotEmpty ? postSubject : threadSubject,
+          authorName: authorName,
+          authorAvatarUrl: authorAvatarUrl,
+          postedAt: postedAt,
+          postedLabel: postedLabel,
+          bodyText: content.text,
+          imageUrls: content.imageUrls,
+          attachments: attachments,
+          permalinkUrl: permalinkUrl,
+          isInitialPost: i == 0,
+        ),
+      );
+    }
+
+    return CourseForumThreadReport(
+      discussionId: discussionId,
+      subject: threadSubject,
+      posts: posts,
+      fetchedAt: nowMs,
+    );
+  }
+
+  static bool _isElementHidden(Element el) {
+    if (el.attributes.containsKey('hidden')) return true;
+    return el.classes.contains('hidden') || el.classes.contains('d-none');
+  }
+
+  static int? _parseTimestampElement(Element timeEl) {
+    final tsAttr = timeEl.attributes['data-timestamp'];
+    if (tsAttr != null) {
+      final sec = int.tryParse(tsAttr.trim());
+      if (sec != null && sec > 0) return sec * 1000;
+    }
+    final dtAttr = timeEl.attributes['datetime'];
+    if (dtAttr != null && dtAttr.trim().isNotEmpty) {
+      final parsed = DateTime.tryParse(dtAttr.trim());
+      if (parsed != null) return parsed.millisecondsSinceEpoch;
+    }
+    return parseMoodleDateTime(timeEl.text);
+  }
+
+  static ({String text, List<String> imageUrls}) _extractStructuredPostContent(
+    Element container,
+    Uri? baseUri,
+  ) {
+    final imageUrls = <String>[];
+    for (final img in container.querySelectorAll('img')) {
+      final resolved = _resolveUrl(baseUri, img.attributes['src']);
+      if (resolved == null) continue;
+      final low = resolved.toLowerCase();
+      if (low.contains('spacer.gif') || low.startsWith('data:')) continue;
+      if (!imageUrls.contains(resolved)) imageUrls.add(resolved);
+    }
+
+    final clone = container.clone(true);
+    for (final hidden
+        in clone.querySelectorAll('.accesshide, .sr-only, .visually-hidden')) {
+      hidden.remove();
+    }
+
+    // Format tabel HTML dalam pengumuman dosen agar setiap baris tetap terbaca rapi
+    // (contoh: kolom jadwal ujian / kelompok presentasi) tanpa melebur jadi 1 kalimat.
+    for (final table in clone.querySelectorAll('table')) {
+      final rows = <String>[];
+      for (final tr in table.querySelectorAll('tr')) {
+        final cols = tr
+            .querySelectorAll('th, td')
+            .map((c) => _normalizeWhitespace(c.text.replaceAll('\u00A0', ' ')))
+            .where((c) => c.isNotEmpty)
+            .toList(growable: false);
+        if (cols.isNotEmpty) {
+          rows.add(cols.join(' | '));
+        }
+      }
+      final placeholder = Element.tag('p')..text = rows.join('\n');
+      table.replaceWith(placeholder);
+    }
+
+    final text = cleanHtmlToText(clone.innerHtml);
+    return (text: text, imageUrls: imageUrls);
+  }
 }
 

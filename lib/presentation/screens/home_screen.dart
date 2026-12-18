@@ -28,6 +28,7 @@ import '../widgets/voice_search_sheet.dart';
 import 'browser_screen.dart';
 import 'course_detail_screen.dart';
 import 'courses_screen.dart';
+import 'notification_inbox_screen.dart';
 
 /// Halaman Beranda utama (`Menu 1: Home`) bergaya Clean Soft-UI Minimalist.
 /// Tanpa tombol burger menu kiri atas maupun foto avatar profil kanan atas
@@ -582,28 +583,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
             const SizedBox(width: 12),
-            ListenableBuilder(
-              listenable: Listenable.merge(<Listenable>[
-                SpadaSyncSessionManager.isRunning,
-                SpadaSyncSessionManager.isQuietSyncing,
-              ]),
-              builder: (context, _) {
-                final globalSyncing = SpadaSyncSessionManager.isRunning.value;
-                final quietSyncing =
-                    SpadaSyncSessionManager.isQuietSyncing.value;
-                final busy = _syncing || globalSyncing || quietSyncing;
+            Consumer(
+              builder: (context, ref, _) {
+                final unread = ref
+                        .watch(unreadInboxCountProvider(site.id))
+                        .asData
+                        ?.value ??
+                    0;
                 return SoftCircleIconButton(
-                  icon: AppIcons.sync,
-                  tooltip: globalSyncing
-                      ? 'Lihat progres sinkronisasi SPADA'
-                      : 'Sinkronkan data SPADA',
-                  busy: busy,
-                  spinWhenBusy: true,
-                  onBusyPressed: globalSyncing
-                      ? () => reopenActiveSpadaSyncDialog(context)
-                      : null,
-                  onPressed: () =>
-                      _syncNow(site, isLoggedIn: account.isLoggedIn),
+                  key: const ValueKey<String>('home_notif_inbox_btn'),
+                  icon: AppIcons.bellOutline,
+                  tooltip: unread > 0
+                      ? 'Kotak Notifikasi ($unread baru)'
+                      : 'Kotak Notifikasi',
+                  showBadgeDot: unread > 0,
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NotificationInboxScreen(site: site),
+                    ),
+                  ),
                 );
               },
             ),

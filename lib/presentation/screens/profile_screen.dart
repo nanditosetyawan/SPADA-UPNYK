@@ -293,6 +293,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         sites: repo,
         academic: ref.read(academicRepositoryProvider),
         notificationLogs: ref.read(notificationLogRepositoryProvider),
+        notificationInbox: ref.read(notificationInboxRepositoryProvider),
         sessionLogs: ref.read(sessionLogRepositoryProvider),
         vault: ref.read(secureVaultProvider),
         clearCookies: true,

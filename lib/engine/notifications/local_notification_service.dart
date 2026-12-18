@@ -302,7 +302,7 @@ class LocalNotificationService implements NotificationDispatcher {
     await registerChannelForRule(rule);
     final vib = rule.vibrationPattern;
     await _plugin.show(
-      id: rule.id.hashCode & 0x7fffffff,
+      id: _nonReservedNotificationId(rule.id.hashCode),
       title: 'Uji suara: ${rule.ruleName}',
       body:
           'Kanal ${rule.channelId} (${NotificationChannels.displaySoundLabel(rule.soundResourceName)})',
@@ -338,7 +338,7 @@ class LocalNotificationService implements NotificationDispatcher {
         : 'Login manual dibutuhkan ($reason).';
     try {
       await _plugin.show(
-        id: ('manual_$siteId').hashCode & 0x7fffffff,
+        id: _nonReservedNotificationId(('manual_$siteId').hashCode),
         title: '$siteName: Sesi perlu perhatian',
         body: detail,
         notificationDetails: NotificationDetails(
@@ -360,7 +360,7 @@ class LocalNotificationService implements NotificationDispatcher {
     } on PlatformException catch (e) {
       if (!_isInvalidSoundError(e)) rethrow;
       await _plugin.show(
-        id: ('manual_$siteId').hashCode & 0x7fffffff,
+        id: _nonReservedNotificationId(('manual_$siteId').hashCode),
         title: '$siteName: Sesi perlu perhatian',
         body: detail,
         notificationDetails: NotificationDetails(
@@ -495,9 +495,16 @@ class LocalNotificationService implements NotificationDispatcher {
   }
 
   int _notificationIdFor(WebNotificationPayload payload) {
-    final seed =
-        '${payload.siteId}:${payload.externalId ?? ''}:${payload.title}:${_clock()}';
-    return seed.hashCode & 0x7fffffff;
+    final ext = payload.externalId?.trim() ?? '';
+    final seed = ext.isNotEmpty
+        ? '${payload.siteId}:$ext'
+        : '${payload.siteId}:${payload.title}:${_clock()}';
+    return _nonReservedNotificationId(seed.hashCode);
+  }
+
+  static int _nonReservedNotificationId(int rawHash) {
+    final positive = rawHash & 0x7fffffff;
+    return positive < 10000 ? positive + 10000 : positive;
   }
 
   void _ensureTimezoneInitialized() {
@@ -512,8 +519,9 @@ class LocalNotificationService implements NotificationDispatcher {
   }
 
   /// ID stabil untuk alarm/notifikasi akademik agar dapat dibatalkan saat
-  /// tugas dikumpulkan lebih awal.
-  static int academicNotificationId(String seed) => seed.hashCode & 0x7fffffff;
+  /// tugas dikumpulkan lebih awal (aman dari benturan ID layanan `888`/`889`).
+  static int academicNotificationId(String seed) =>
+      _nonReservedNotificationId(seed.hashCode);
 
   /// Mendaftarkan kanal suara akademik per kategori & aset audio.
   Future<String> ensureAcademicChannel({

@@ -1221,9 +1221,43 @@ void main() {
         baselineSyncedAt: now,
       );
 
+      final dueDec10 = DateTime(2026, 12, 10, 23, 59).millisecondsSinceEpoch;
+      final dueDec11 = DateTime(2026, 12, 11, 23, 59).millisecondsSinceEpoch;
+      final taskDec10 = CourseTaskWithCourse(
+        course: course,
+        pendingCountInCourse: 4,
+        item: CourseItem(
+          id: 't-d10',
+          siteId: site.id,
+          courseId: course.id,
+          remoteCmid: '99',
+          moduleType: 'assign',
+          category: CourseItemCategory.task,
+          title: 'Overdue Tanggal 10',
+          dueAt: dueDec10,
+          firstSeenAt: now,
+          updatedAt: now,
+        ),
+      );
+      final taskDec11 = CourseTaskWithCourse(
+        course: course,
+        pendingCountInCourse: 4,
+        item: CourseItem(
+          id: 't-d11',
+          siteId: site.id,
+          courseId: course.id,
+          remoteCmid: '100',
+          moduleType: 'assign',
+          category: CourseItemCategory.task,
+          title: 'Overdue Tanggal 11',
+          dueAt: dueDec11,
+          firstSeenAt: now,
+          updatedAt: now,
+        ),
+      );
       final taskAlpha = CourseTaskWithCourse(
         course: course,
-        pendingCountInCourse: 2,
+        pendingCountInCourse: 4,
         item: CourseItem(
           id: 't-a',
           siteId: site.id,
@@ -1239,7 +1273,7 @@ void main() {
       );
       final taskZeta = CourseTaskWithCourse(
         course: course,
-        pendingCountInCourse: 2,
+        pendingCountInCourse: 4,
         item: CourseItem(
           id: 't-z',
           siteId: site.id,
@@ -1261,7 +1295,12 @@ void main() {
                 .overrideWithValue(_StubAcademicRepo(<SiteCourse>[course])),
             secureVaultProvider.overrideWithValue(_MemVault()),
             siteTasksProvider((siteId: site.id, currentOnly: true)).overrideWith(
-              (ref) async => <CourseTaskWithCourse>[taskAlpha, taskZeta],
+              (ref) async => <CourseTaskWithCourse>[
+                taskZeta,
+                taskDec11,
+                taskAlpha,
+                taskDec10,
+              ],
             ),
           ],
           child: MaterialApp(
@@ -1276,31 +1315,64 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tombol kanan atas adalah tombol sortir, bukan tombol sync.
+      // Default Prioritas: overdue terlama (tgl 10) berada paling atas di atas tgl 11.
+      expect(
+        tester.getTopLeft(find.text('Overdue Tanggal 10')).dy,
+        lessThan(tester.getTopLeft(find.text('Overdue Tanggal 11')).dy),
+      );
+
+      // Tombol kanan atas adalah tombol sortir dengan 4 label ringkas.
       expect(find.byKey(const ValueKey<String>('deadline_sort_button')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey<String>('deadline_sort_button')));
       await tester.pumpAndSettle();
 
       expect(find.text('A ke Z'), findsOneWidget);
       expect(find.text('Z ke A'), findsOneWidget);
-      expect(find.text('Terbaru ke Terlama'), findsOneWidget);
-      expect(find.text('Terlama ke Terbaru'), findsOneWidget);
+      expect(find.text('Terbaru'), findsOneWidget);
+      expect(find.text('Terlama'), findsOneWidget);
+      expect(find.text('Terbaru ke Terlama'), findsNothing);
+      expect(find.text('Terlama ke Terbaru'), findsNothing);
 
       // Pilih Z ke A -> `Zeta Laporan Akhir` naik di atas `Analisis Awal`.
       await tester.tap(find.text('Z ke A'));
       await tester.pumpAndSettle();
-      final zetaTop = tester.getTopLeft(find.text('Zeta Laporan Akhir')).dy;
-      final alphaTop = tester.getTopLeft(find.text('Analisis Awal')).dy;
-      expect(zetaTop, lessThan(alphaTop));
+      expect(
+        tester.getTopLeft(find.text('Zeta Laporan Akhir')).dy,
+        lessThan(tester.getTopLeft(find.text('Analisis Awal')).dy),
+      );
 
-      // Pilih Terlama ke Terbaru -> `Analisis Awal` (+6j) naik di atas `Zeta Laporan Akhir` (+48j).
+      // Pilih Terlama -> `Analisis Awal` (+6j) naik di atas `Zeta Laporan Akhir` (+48j).
       await tester.tap(find.byKey(const ValueKey<String>('deadline_sort_button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Terlama ke Terbaru'));
+      await tester.tap(find.text('Terlama'));
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(find.text('Analisis Awal')).dy,
         lessThan(tester.getTopLeft(find.text('Zeta Laporan Akhir')).dy),
+      );
+
+      // Pilih Terbaru -> `Zeta Laporan Akhir` (+48j) paling atas, di atas `Overdue Tanggal 10`.
+      await tester.tap(find.byKey(const ValueKey<String>('deadline_sort_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terbaru'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.text('Zeta Laporan Akhir')).dy,
+        lessThan(tester.getTopLeft(find.text('Overdue Tanggal 10')).dy),
+      );
+
+      // Lepas filter dengan mengetuk ulang opsi aktif -> kembali ke urutan Prioritas awal.
+      await tester.tap(find.byKey(const ValueKey<String>('deadline_sort_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terbaru'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.text('Overdue Tanggal 10')).dy,
+        lessThan(tester.getTopLeft(find.text('Zeta Laporan Akhir')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Overdue Tanggal 10')).dy,
+        lessThan(tester.getTopLeft(find.text('Overdue Tanggal 11')).dy),
       );
       expect(tester.takeException(), isNull);
     });

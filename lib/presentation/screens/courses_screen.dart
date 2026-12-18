@@ -12,6 +12,7 @@ import '../../data/repositories/academic_repository.dart';
 import '../providers/academic_provider.dart';
 import '../providers/app_providers.dart';
 import '../providers/spada_session_provider.dart';
+import '../widgets/academic_calendar_view.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/priority_deadline_card.dart';
 import '../widgets/soft_bounce_refresh.dart';
@@ -22,6 +23,9 @@ import '../widgets/spada_sync_dialog.dart';
 import '../widgets/task_manual_done_button.dart';
 import 'browser_screen.dart';
 
+/// Mode tampilan di dalam layar **Deadline Prioritas**.
+enum _DeadlineViewMode { list, calendar }
+
 /// Mode pengurutan daftar **Deadline Prioritas** pada [CoursesScreen].
 enum DeadlineSortMode {
   titleAsc,
@@ -31,22 +35,25 @@ enum DeadlineSortMode {
 }
 
 /// Layar khusus **Deadline Prioritas** untuk seluruh tugas & kuis semester
-/// aktif (tanpa tab Mata Kuliah / Presensi dan tanpa saklar on/off per matkul).
+/// aktif beserta tab **Kalender Akademik** terintegrasi.
 class CoursesScreen extends ConsumerStatefulWidget {
   const CoursesScreen({
     super.key,
     required this.site,
     this.initialTab = 0,
+    this.initialCalendar = false,
   });
 
   final SiteProfile site;
   final int initialTab;
+  final bool initialCalendar;
 
   @override
   ConsumerState<CoursesScreen> createState() => _CoursesScreenState();
 }
 
 class _CoursesScreenState extends ConsumerState<CoursesScreen> {
+  late _DeadlineViewMode _viewMode;
   bool _syncing = false;
   bool _autoSyncAttempted = false;
   Timer? _snackAutoHideTimer;
@@ -129,6 +136,9 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
   @override
   void initState() {
     super.initState();
+    _viewMode = widget.initialCalendar
+        ? _DeadlineViewMode.calendar
+        : _DeadlineViewMode.list;
     unawaited(_initialCheck());
   }
 
@@ -239,7 +249,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
-    final selected = await showGeneralDialog<DeadlineSortMode>(
+    final result = await showGeneralDialog<({DeadlineSortMode? mode})>(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Tutup pilihan sortir',
@@ -277,7 +287,8 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
               right: anchorRight,
               child: _DeadlineSortPopover(
                 selected: _sortMode,
-                onSelect: (mode) => Navigator.of(dialogCtx).pop(mode),
+                onSelect: (mode) =>
+                    Navigator.of(dialogCtx).pop((mode: mode)),
               ),
             ),
           ],
@@ -285,8 +296,8 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
       },
     );
 
-    if (selected != null && mounted) {
-      setState(() => _sortMode = selected);
+    if (result != null && mounted) {
+      setState(() => _sortMode = result.mode);
     }
   }
 
@@ -299,12 +310,12 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
     if (mode == null) {
       list.sort((a, b) {
         int rank(CourseItem it) {
-          if (!it.isCompleted && it.dueAt != null && it.dueAt! >= nowMs) {
-            return 0;
-          }
-          if (!it.isCompleted && it.dueAt != null) return 1;
-          if (!it.isCompleted) return 2;
-          return 3;
+          // Mode default Prioritas: tugas belum selesai bertenggat paling awal/lama
+          // lewat batas waktu berada paling atas (mis. tgl 10 di atas tgl 11),
+          // disusul tanpa tenggat, lalu tugas selesai di bawah.
+          if (!it.isCompleted && it.dueAt != null) return 0;
+          if (!it.isCompleted) return 1;
+          return 2;
         }
 
         final rCmp = rank(a.item).compareTo(rank(b.item));
@@ -370,11 +381,25 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
         children: [
           SoftSubPageHeader(
             title: 'Deadline Prioritas',
-            trailing: _SortHeaderButton(
-              key: _sortButtonKey,
-              icon: _activeSortIcon,
-              active: _sortMode != null,
-              onPressed: _openSortMenu,
+            trailing: _viewMode == _DeadlineViewMode.list
+                ? _SortHeaderButton(
+                    key: _sortButtonKey,
+                    icon: _activeSortIcon,
+                    active: _sortMode != null,
+                    onPressed: _openSortMenu,
+                  )
+                : null,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              10,
+            ),
+            child: _DeadlineViewSegmentedBar(
+              mode: _viewMode,
+              onChanged: (next) => setState(() => _viewMode = next),
             ),
           ),
           Expanded(
@@ -387,6 +412,22 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                 final filteredRaw = (raw ?? const <CourseTaskWithCourse>[])
                     .where((e) => e.course.isCurrentSemester)
                     .toList(growable: false);
+                if (_viewMode == _DeadlineViewMode.calendar) {
+                  return AcademicCalendarView(
+                    site: widget.site,
+                    tasks: filteredRaw,
+                    nowMs: nowMs,
+                    onRefreshAll: _syncNow,
+                    onOpenUrl: _openUrl,
+                    onLongPressTask: (entry, cardRect) => unawaited(
+                      _openDeadlineFocusOverlay(
+                        entry,
+                        nowMs: nowMs,
+                        cardRect: cardRect,
+                      ),
+                    ),
+                  );
+                }
                 final sorted = _applySort(filteredRaw, nowMs);
 
                 return ListenableBuilder(
@@ -597,7 +638,7 @@ class _DeadlineSortPopover extends StatelessWidget {
   });
 
   final DeadlineSortMode? selected;
-  final ValueChanged<DeadlineSortMode> onSelect;
+  final ValueChanged<DeadlineSortMode?> onSelect;
 
   static const List<({DeadlineSortMode mode, String label, String icon})>
       _options = <({DeadlineSortMode mode, String label, String icon})>[
@@ -613,12 +654,12 @@ class _DeadlineSortPopover extends StatelessWidget {
     ),
     (
       mode: DeadlineSortMode.newestFirst,
-      label: 'Terbaru ke Terlama',
+      label: 'Terbaru',
       icon: AppIcons.sortDesc,
     ),
     (
       mode: DeadlineSortMode.oldestFirst,
-      label: 'Terlama ke Terbaru',
+      label: 'Terlama',
       icon: AppIcons.sortAsc,
     ),
   ];
@@ -650,7 +691,8 @@ class _DeadlineSortPopover extends StatelessWidget {
                       label: opt.label,
                       icon: opt.icon,
                       selected: selected == opt.mode,
-                      onTap: () => onSelect(opt.mode),
+                      onTap: () =>
+                          onSelect(selected == opt.mode ? null : opt.mode),
                     ),
                 ],
               ),
@@ -719,6 +761,109 @@ class _SortOptionTile extends StatelessWidget {
                   ),
                 ],
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DeadlineViewSegmentedBar extends StatelessWidget {
+  const _DeadlineViewSegmentedBar({
+    required this.mode,
+    required this.onChanged,
+  });
+
+  final _DeadlineViewMode mode;
+  final ValueChanged<_DeadlineViewMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceCanvasButton,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.portalBannerBorder, width: 1),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          children: [
+            Expanded(
+              child: _SegmentItem(
+                key: const ValueKey<String>('deadline_view_list_btn'),
+                label: 'Daftar',
+                selected: mode == _DeadlineViewMode.list,
+                reducedMotion: reducedMotion,
+                onTap: () => onChanged(_DeadlineViewMode.list),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: _SegmentItem(
+                key: const ValueKey<String>('deadline_view_calendar_btn'),
+                label: 'Kalender',
+                selected: mode == _DeadlineViewMode.calendar,
+                reducedMotion: reducedMotion,
+                onTap: () => onChanged(_DeadlineViewMode.calendar),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SegmentItem extends StatelessWidget {
+  const _SegmentItem({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.reducedMotion,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final bool reducedMotion;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration:
+              reducedMotion ? Duration.zero : const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          constraints: const BoxConstraints(minHeight: 40),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? AppColors.surfaceCard : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected
+                  ? AppColors.portalBannerBorder
+                  : Colors.transparent,
+              width: 1,
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.caption.copyWith(
+              fontSize: 13,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? AppColors.textPrimary : AppColors.textSecondary,
             ),
           ),
         ),

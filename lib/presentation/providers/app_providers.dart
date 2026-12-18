@@ -15,6 +15,7 @@ import '../../core/utils/app_icon_channel.dart';
 import '../../core/utils/speech_search_channel.dart';
 import '../../data/models/power_telemetry.dart';
 import '../../data/repositories/academic_repository.dart';
+import '../../data/repositories/notification_inbox_repository.dart';
 import '../../data/repositories/notification_log_repository.dart';
 import '../../data/repositories/notification_rule_repository.dart';
 import '../../data/repositories/power_telemetry_repository.dart';
@@ -74,6 +75,11 @@ final notificationRuleRepositoryProvider = Provider<NotificationRuleRepository>(
 
 final notificationLogRepositoryProvider = Provider<NotificationLogRepository>(
   (ref) => NotificationLogRepository(ref.watch(appDatabaseProvider)),
+);
+
+final notificationInboxRepositoryProvider =
+    Provider<NotificationInboxRepository>(
+  (ref) => NotificationInboxRepository(ref.watch(appDatabaseProvider)),
 );
 
 final sessionLogRepositoryProvider = Provider<SessionLogRepository>(
