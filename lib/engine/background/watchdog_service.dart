@@ -48,6 +48,7 @@ class WatchdogService {
   WatchdogService._();
 
   static const String eventStatusUpdate = 'statusUpdate';
+  static const String eventAcademicUpdated = 'academicUpdated';
   static const String cmdStopService = 'stopService';
   static const String cmdReloadSites = 'reloadSites';
   static const String cmdResetCircuitBreaker = 'resetCircuitBreaker';
@@ -207,6 +208,25 @@ class WatchdogService {
     bool quietNight = false,
   }) =>
       resolveCycleInterval(mode, quietNight: quietNight);
+
+  /// Menentukan jeda maksimum antar full scan seluruh mata kuliah (untuk
+  /// menangkap perubahan acak dosen tanpa event kalender, mis. sesi presensi
+  /// tambahan di luar hari terjadwal atau materi/tugas baru).
+  static Duration resolveFullCourseScanInterval(
+    WatchdogBatteryMode mode, {
+    bool quietNight = false,
+  }) {
+    switch (mode) {
+      case WatchdogBatteryMode.saver:
+        return Duration(minutes: quietNight ? 120 : 60);
+      case WatchdogBatteryMode.balanced:
+        return Duration(minutes: quietNight ? 90 : 45);
+      case WatchdogBatteryMode.fast10m:
+        return Duration(minutes: quietNight ? 60 : 30);
+      case WatchdogBatteryMode.realtime:
+        return Duration(minutes: quietNight ? 30 : 15);
+    }
+  }
 
   @pragma('vm:entry-point')
   static Future<bool> _onIosBackground(ServiceInstance service) async {
@@ -573,6 +593,13 @@ class WatchdogService {
           recordTelemetry: recordTelemetry,
           onExpired: recoverSession,
           onPingOk: (s) => emitStatus('${s.name}: ping aktif (${batteryMode.label})'),
+          onAcademicSynced: (s) => service.invoke(
+            eventAcademicUpdated,
+            <String, dynamic>{
+              'siteId': s.id,
+              'timestamp': DateTime.now().millisecondsSinceEpoch,
+            },
+          ),
         );
         runners.add(runner);
         runner.start();
@@ -645,6 +672,7 @@ class _SiteLoopRunner {
     required this.recordTelemetry,
     required this.onExpired,
     required this.onPingOk,
+    required this.onAcademicSynced,
   });
 
   final SiteProfile site;
@@ -668,6 +696,7 @@ class _SiteLoopRunner {
   }) recordTelemetry;
   final Future<void> Function(SiteProfile site) onExpired;
   final void Function(SiteProfile site) onPingOk;
+  final void Function(SiteProfile site) onAcademicSynced;
 
   bool _stopped = false;
   Timer? _networkCycleTimer;
@@ -762,6 +791,7 @@ class _SiteLoopRunner {
     if (res.authExpired) {
       await onExpired(site);
     } else if (res.ok) {
+      if (res.httpRequests > 0) onAcademicSynced(site);
       unawaited(_rescheduleReminderAfterSync());
     }
   }
@@ -846,9 +876,10 @@ class _SiteLoopRunner {
           final res = await spadaSync.syncSite(
             site,
             forceFullScan: false,
-            fullScanMinAge: quiet
-                ? AppConstants.fullCourseScanNightInterval
-                : AppConstants.fullCourseScanInterval,
+            fullScanMinAge: WatchdogService.resolveFullCourseScanInterval(
+              mode,
+              quietNight: quiet,
+            ),
           );
           syncSw.stop();
           if (_stopped) return;
@@ -866,6 +897,7 @@ class _SiteLoopRunner {
           if (res.authExpired) {
             await onExpired(site);
           } else if (res.ok) {
+            if (res.httpRequests > 0) onAcademicSynced(site);
             unawaited(_rescheduleReminderAfterSync());
           }
         }

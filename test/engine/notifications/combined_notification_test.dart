@@ -473,6 +473,33 @@ void main() {
       );
       expect(dupRes.insertedCount, 0);
       expect(dupRes.pushedCount, 0);
+
+      // 5. Anti-zombie guard: notifikasi resmi yg berumur >1 bulan kalender dari
+      //    waktu buatnya tidak masuk lagi walau Moodle mengembalikan ulang.
+      final dec1Clock = DateTime(2027, 1, 5, 10, 0).millisecondsSinceEpoch;
+      final oldCombiner = SpadaNotificationCombiner(
+        sites: siteRepo,
+        academicRepo: acadRepo,
+        inboxRepo: inboxRepo,
+        router: router,
+        clock: () => dec1Clock,
+      );
+      final zombieRes = await oldCombiner.ingestOfficialNotifications(
+        site,
+        [
+          SpadaOfficialNotification(
+            remoteId: 3999001,
+            subject: 'Notifikasi Lama 1 Des',
+            body: 'Sudah berumur 1 bulan lewat.',
+            createdAt: DateTime(2026, 12, 1, 9, 0).millisecondsSinceEpoch,
+            isRead: false,
+            category: NotificationCategory.forum,
+          ),
+        ],
+        triggerPush: true,
+      );
+      expect(zombieRes.insertedCount, 0);
+      expect(zombieRes.pushedCount, 0);
     });
 
     test('Skenario 7-9: Parser popup JSON (HTML bersih + authExpired), anti-tabrakan ID 888/889, & NotificationPoller baseline bypass',
@@ -529,6 +556,7 @@ void main() {
         academicRepo: acadRepo,
         inboxRepo: inboxRepo,
         router: router,
+        clock: () => 1700001000000,
       );
       final adapter = _MockAdapter((opts, body) async {
         expect(opts.uri.queryParameters['info'],

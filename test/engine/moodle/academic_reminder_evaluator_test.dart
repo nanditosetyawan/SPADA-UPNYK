@@ -5,9 +5,11 @@ import 'package:webvault/core/database/app_database.dart';
 import 'package:webvault/data/models/attendance_schedule.dart';
 import 'package:webvault/data/models/attendance_session.dart';
 import 'package:webvault/data/models/course_item.dart';
+import 'package:webvault/data/models/notification_inbox_item.dart';
 import 'package:webvault/data/models/site_course.dart';
 import 'package:webvault/data/models/site_profile.dart';
 import 'package:webvault/data/repositories/academic_repository.dart';
+import 'package:webvault/data/repositories/notification_inbox_repository.dart';
 import 'package:webvault/engine/moodle/academic_reminder_evaluator.dart';
 
 class _FakeAcademicRepo extends AcademicRepository {
@@ -544,6 +546,237 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'regresi IAK: jadwal Deteksi SPADA di 18 Des diabaikan jika matkul punya >=2 sesi SPADA yg berakhir 11 Des & alarm yatim dibatalkan',
+      () async {
+        final repo = _FakeAcademicRepo();
+        final inbox = _TestInboxRepo()..staleIdsOnDelete = <int>[998877];
+        final iakCourse = SiteCourse(
+          id: 'spada-1:52490',
+          siteId: 'spada-1',
+          remoteCourseId: 52490,
+          shortname: '261IAK',
+          fullname: 'Integrasi Aplikasi Korporasi SI-A (20261)',
+          semesterCode: '20261',
+          viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=52490',
+          attendanceSound: NotificationChannels.soundUrgent,
+          attendanceLeadMinutes: 5,
+        );
+
+        final sessDec4Start = DateTime(2026, 12, 4, 12, 50).millisecondsSinceEpoch;
+        final sessDec11Start = DateTime(2026, 12, 11, 13, 0).millisecondsSinceEpoch;
+        repo.sessions.addAll(<AttendanceSessionWithCourse>[
+          AttendanceSessionWithCourse(
+            course: iakCourse,
+            session: AttendanceSession(
+              id: 'iak-15',
+              siteId: site.id,
+              courseId: iakCourse.id,
+              cmid: '100',
+              startAt: sessDec4Start,
+              endAt: sessDec4Start + 40 * 60 * 1000,
+              description: 'Pertemuan 15',
+              statusText: 'Present',
+            ),
+          ),
+          AttendanceSessionWithCourse(
+            course: iakCourse,
+            session: AttendanceSession(
+              id: 'iak-16',
+              siteId: site.id,
+              courseId: iakCourse.id,
+              cmid: '100',
+              startAt: sessDec11Start,
+              endAt: sessDec11Start + 60 * 60 * 1000,
+              description: 'Pertemuan 16',
+              statusText: 'Present',
+            ),
+          ),
+        ]);
+
+        final friDec18 = DateTime(2026, 12, 18, 12, 46); // Jumat, lewat 11 Des
+        final autoSchedule = AttendanceSchedule(
+          id: 'sched-iak-auto',
+          siteId: site.id,
+          courseId: iakCourse.id,
+          weekday: DateTime.friday,
+          startMinute: 12 * 60 + 50,
+          endMinute: 13 * 60 + 30,
+          label: 'Deteksi SPADA',
+          leadMinutes: 5,
+          isEnabled: true,
+        );
+        repo.schedules.add(
+          AttendanceScheduleWithCourse(course: iakCourse, schedule: autoSchedule),
+        );
+
+        expect(
+          AcademicReminderEvaluator.shouldEvaluateScheduleForDay(
+            iakCourse,
+            autoSchedule,
+            '2026-12-18',
+            repo.sessions.map((e) => e.session).toList(),
+          ),
+          isFalse,
+        );
+
+        final notified = <String>[];
+        final scheduled = <String>[];
+        final cancelled = <int>[];
+
+        final eval = AcademicReminderEvaluator(
+          academicRepo: repo,
+          notificationInbox: inbox,
+          clock: () => friDec18.millisecondsSinceEpoch,
+          onNotify: ({
+            required id,
+            required kind,
+            required soundResourceName,
+            required title,
+            required body,
+            required siteId,
+            targetUrl,
+          }) async {
+            notified.add(title);
+          },
+          onSchedule: ({
+            required id,
+            required triggerAtMs,
+            required kind,
+            required soundResourceName,
+            required title,
+            required body,
+            required siteId,
+            targetUrl,
+          }) async {
+            scheduled.add(title);
+          },
+          onCancel: (id) async => cancelled.add(id),
+        );
+
+        await eval.evaluateSite(site);
+        await eval.syncBackupDeadlineAlarms(site);
+
+        expect(notified, isEmpty);
+        expect(scheduled, isEmpty);
+        expect(cancelled, contains(998877));
+      },
+    );
+
+    test(
+      'pengingat presensi membersihkan label Deteksi SPADA dan menulis ke notification_inbox',
+      () async {
+        final repo = _FakeAcademicRepo();
+        final inbox = _TestInboxRepo();
+        final now = DateTime(2026, 12, 18, 12, 46);
+
+        repo.schedules.add(
+          AttendanceScheduleWithCourse(
+            course: courseA,
+            schedule: AttendanceSchedule(
+              id: 'sched-manual-1',
+              siteId: site.id,
+              courseId: courseA.id,
+              weekday: DateTime.friday,
+              startMinute: 12 * 60 + 50,
+              endMinute: 13 * 60 + 30,
+              label: 'Deteksi SPADA',
+              leadMinutes: 5,
+              isEnabled: true,
+            ),
+          ),
+        );
+
+        final bodies = <String>[];
+        final eval = AcademicReminderEvaluator(
+          academicRepo: repo,
+          notificationInbox: inbox,
+          clock: () => now.millisecondsSinceEpoch,
+          onNotify: ({
+            required id,
+            required kind,
+            required soundResourceName,
+            required title,
+            required body,
+            required siteId,
+            targetUrl,
+          }) async {
+            bodies.add(body);
+          },
+          onSchedule: ({
+            required id,
+            required triggerAtMs,
+            required kind,
+            required soundResourceName,
+            required title,
+            required body,
+            required siteId,
+            targetUrl,
+          }) async {},
+          onCancel: (_) async {},
+        );
+
+        await eval.evaluateSite(site);
+
+        expect(bodies, hasLength(1));
+        expect(bodies.single.toLowerCase(), isNot(contains('deteksi spada')));
+        expect(inbox.insertedItems, hasLength(1));
+        expect(inbox.insertedItems.single.origin, NotificationOrigin.appReminder);
+        expect(inbox.insertedItems.single.courseId, courseA.id);
+      },
+    );
   });
+}
+
+class _TestInboxRepo extends NotificationInboxRepository {
+  _TestInboxRepo() : super(AppDatabase());
+
+  final List<NotificationInboxItem> insertedItems = <NotificationInboxItem>[];
+  List<int> staleIdsOnDelete = <int>[];
+
+  @override
+  Future<int> reconcileDueBackupAlarms(
+    String siteId,
+    int nowMs, {
+    Duration maxAge = const Duration(days: 14),
+  }) async =>
+      0;
+
+  @override
+  Future<bool> insertIfNew(NotificationInboxItem item) async {
+    if (insertedItems.any((e) => e.id == item.id)) return false;
+    insertedItems.add(item);
+    return true;
+  }
+
+  @override
+  Future<int> insertAllSilent(List<NotificationInboxItem> items) async {
+    insertedItems.addAll(items);
+    return items.length;
+  }
+
+  @override
+  Future<void> upsertPendingBackupAlarm({
+    required int alarmId,
+    required String siteId,
+    required NotificationCategory category,
+    String? courseId,
+    String? courseName,
+    required String title,
+    required String body,
+    String? targetUrl,
+    required int triggerAtMs,
+  }) async {}
+
+  @override
+  Future<void> removePendingBackupAlarm(int alarmId) async {}
+
+  @override
+  Future<List<int>> deletePendingBackupAlarmsExcept(
+    String siteId,
+    Set<int> keepIds,
+  ) async =>
+      staleIdsOnDelete;
 }
 

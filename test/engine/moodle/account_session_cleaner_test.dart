@@ -186,7 +186,7 @@ void main() {
         nowMs: 123456,
       );
 
-      // 4 tabel per-akun dibersihkan; custom_sounds tidak disentuh.
+      // Seluruh tabel per-akun (termasuk pending_backup_alarms) dibersihkan; custom_sounds aman.
       expect(
         db.txn.deletedTables,
         containsAll(<String>[
@@ -194,6 +194,8 @@ void main() {
           AppDatabase.tableAttendanceSchedules,
           AppDatabase.tableCourseItems,
           AppDatabase.tableSiteCourses,
+          AppDatabase.tableNotificationInbox,
+          AppDatabase.tablePendingBackupAlarms,
         ]),
       );
       expect(db.txn.deletedTables, isNot(contains(AppDatabase.tableCustomSounds)));

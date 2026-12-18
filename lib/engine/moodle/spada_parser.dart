@@ -125,8 +125,12 @@ class SpadaParser {
       if (item is! Map) continue;
       final remoteId = (item['id'] as num?)?.toInt();
       if (remoteId == null || remoteId <= 0) continue;
-      final fullname = item['fullname']?.toString().trim() ?? '';
-      final shortname = item['shortname']?.toString().trim() ?? '';
+      final fullname = _decodeBasicHtmlEntities(
+        item['fullname']?.toString() ?? '',
+      );
+      final shortname = _decodeBasicHtmlEntities(
+        item['shortname']?.toString() ?? '',
+      );
       final viewUrl = item['viewurl']?.toString().trim() ?? '';
       if (fullname.isEmpty || viewUrl.isEmpty) continue;
 
@@ -238,8 +242,8 @@ class SpadaParser {
     final items = <CourseItem>[];
     final seenCmids = <String>{};
     final closedTaskCmids = <String>{};
-    int? attendanceCmid = course.attendanceCmid;
-    String? attendanceUrl = course.attendanceUrl;
+    int? attendanceCmid;
+    String? attendanceUrl;
 
     final baseUri = Uri.tryParse(baseUrl);
     final sections = doc.querySelectorAll('li.section.main, .section.main');
@@ -697,6 +701,34 @@ class SpadaParser {
   }
 
   /// Memindai sesi presensi dari `/mod/attendance/view.php?id=<cmid>&view=5`.
+  /// Memastikan HTML halaman mata kuliah benar-benar terstruktur utuh (bukan
+  /// potongan galat sementara) sebelum memangkas item yang dihapus dosen.
+  static bool hasCourseStructureHtml(String html) {
+    final doc = html_parser.parse(html);
+    if (doc.querySelector('li.section.main, .section.main, ul.topics, ul.weeks') !=
+        null) {
+      return true;
+    }
+    return doc.querySelector('#region-main, div[role="main"]') != null &&
+        doc.querySelector('.errormessage, #notice.errorbox') == null;
+  }
+
+  /// Memastikan respons halaman presensi (`/mod/attendance/view.php`) memang
+  /// halaman modul Attendance (bukan halaman error/maintenance sementara)
+  /// sebelum mengganti isi tabel `attendance_sessions`.
+  static bool isValidAttendancePageHtml(String html) {
+    final doc = html_parser.parse(html);
+    if (doc.querySelector('table.generaltable') != null) return true;
+    if (doc.querySelector('.attfiltercontrols, .attlist, #mod_attendance') !=
+        null) {
+      return true;
+    }
+    final low = _normalizeWhitespace(doc.body?.text ?? '').toLowerCase();
+    return low.contains('all sessions') ||
+        low.contains('semua sesi') ||
+        low.contains('sessions for');
+  }
+
   static List<AttendanceSession> parseAttendanceSessionsHtml(
     SiteCourse course, {
     required String cmid,
@@ -2223,6 +2255,11 @@ class SpadaParser {
     return NotificationCategory.system;
   }
 
+  static Uri? _resolveModulePageBase(Uri? originUri, String modulePath) {
+    if (originUri == null) return null;
+    return originUri.resolve(modulePath);
+  }
+
   /// Mengurai daftar forum & pengumuman mata kuliah dari `/mod/forum/index.php?id=...`.
   static CourseForumIndexReport parseForumIndexHtml(
     int remoteCourseId,
@@ -2232,8 +2269,9 @@ class SpadaParser {
     String? baseOrigin,
   }) {
     final doc = html_parser.parse(html);
-    final baseUri =
+    final originUri =
         baseOrigin != null && baseOrigin.isNotEmpty ? Uri.tryParse(baseOrigin) : null;
+    final baseUri = _resolveModulePageBase(originUri, '/mod/forum/index.php');
     final mainRoot = doc.querySelector('#region-main, div[role="main"]') ?? doc.body;
     final forums = <CourseForumInfo>[];
     final seenKeys = <String>{};
@@ -2318,8 +2356,9 @@ class SpadaParser {
     String? baseOrigin,
   }) {
     final doc = html_parser.parse(html);
-    final baseUri =
+    final originUri =
         baseOrigin != null && baseOrigin.isNotEmpty ? Uri.tryParse(baseOrigin) : null;
+    final baseUri = _resolveModulePageBase(originUri, '/mod/forum/view.php');
 
     final listHost = doc.querySelector('[data-cmid][data-name]') ??
         doc.querySelector('div[id^="discussion-list-"]');
@@ -2456,8 +2495,12 @@ class SpadaParser {
     String? baseOrigin,
   }) {
     final doc = html_parser.parse(html);
-    final baseUri =
+    final originUri =
         baseOrigin != null && baseOrigin.isNotEmpty ? Uri.tryParse(baseOrigin) : null;
+    final baseUri = _resolveModulePageBase(
+      originUri,
+      '/mod/forum/discuss.php?d=$discussionId',
+    );
 
     final h3Title = doc.querySelector(
       '#region-main h3.discussionname, div[role="main"] h3.discussionname, h3[data-region-content="forum-post-core-subject"]',

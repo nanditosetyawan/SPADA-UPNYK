@@ -169,12 +169,12 @@ class _AcademicCalendarViewState extends ConsumerState<AcademicCalendarView> {
             )),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         _AgendaSectionHeader(
           selectedDate: _selectedDate,
           today: today,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 14),
         if (selectedEntries.isEmpty)
           _EmptyDayAgendaCard(date: _selectedDate)
         else
@@ -722,110 +722,67 @@ class _CalendarScheduleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accentColor = entry.isCompleted
-        ? AppColors.deadlineSuccessIcon
-        : (entry.isOpenNow
-            ? AppColors.deadlineWarningIcon
-            : AppColors.accentBlue);
+    final bool done = entry.isCompleted;
+    final bool open = !done && entry.isOpenNow;
+
+    final Color borderColor;
+    final Color primaryWash;
+    final Color secondaryWash;
+    final Color accentColor;
+    final Color statusColor;
+    final String cornerIcon;
+    final String statusIcon;
+    if (done) {
+      borderColor = AppColors.deadlineBorderSuccess;
+      primaryWash = AppColors.deadlineWashSuccess;
+      secondaryWash = AppColors.deadlineWashMint;
+      accentColor = AppColors.deadlineSuccessIcon;
+      statusColor = AppColors.deadlineSuccessText;
+      cornerIcon = AppIcons.wavyCheck;
+      statusIcon = AppIcons.check;
+    } else if (open) {
+      borderColor = AppColors.deadlineBorderWarm;
+      primaryWash = AppColors.deadlineWashAmber;
+      secondaryWash = AppColors.deadlineWashCoral;
+      accentColor = AppColors.deadlineWarningIcon;
+      statusColor = AppColors.warningFg;
+      cornerIcon = AppIcons.attendance;
+      statusIcon = AppIcons.clock;
+    } else {
+      borderColor = AppColors.portalIconRing;
+      primaryWash = AppColors.deadlineWashInfo;
+      secondaryWash = AppColors.portalTopBase;
+      accentColor = AppColors.accentBlue;
+      statusColor = AppColors.infoFg;
+      cornerIcon = AppIcons.attendance;
+      statusIcon = AppIcons.attendance;
+    }
+
+    final rawStatus = entry.statusLabel?.trim() ?? '';
+    final topLabel = rawStatus.isNotEmpty
+        ? rawStatus
+        : (entry.kind == CalendarAgendaKind.attendanceSession
+            ? 'Sesi presensi'
+            : 'Jadwal kuliah');
     final normalizedTitle = entry.title.trim().toLowerCase();
     final showSubtitle = entry.title.trim().isNotEmpty &&
         normalizedTitle != 'jadwal kuliah' &&
         normalizedTitle != 'sesi presensi' &&
         normalizedTitle != entry.courseName.trim().toLowerCase();
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: AppColors.surfaceCard,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.cardRound),
-          side: const BorderSide(
-            color: AppColors.portalBannerBorder,
-            width: 1,
-          ),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadii.cardRound),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Container(
-                  width: 3,
-                  height: showSubtitle ? 42 : 34,
-                  decoration: BoxDecoration(
-                    color: accentColor,
-                    borderRadius: BorderRadius.circular(AppRadii.pill),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              entry.timeLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.sectionMetaTag.copyWith(
-                                color: AppColors.textSecondary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          if (entry.statusLabel != null &&
-                              entry.statusLabel!.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            Text(
-                              entry.statusLabel!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.caption.copyWith(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: accentColor,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        entry.courseName,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
-                      ),
-                      if (showSubtitle) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          entry.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const AppSvgIcon(
-                  AppIcons.chevronRight,
-                  size: 16,
-                  color: AppColors.textSecondary,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    return _CalendarBeaconCardSurface(
+      borderColor: borderColor,
+      primaryWash: primaryWash,
+      secondaryWash: secondaryWash,
+      accentColor: accentColor,
+      statusColor: statusColor,
+      statusBarIcon: statusIcon,
+      statusLabel: topLabel,
+      cornerIcon: cornerIcon,
+      title: entry.courseName,
+      subtitle: showSubtitle ? entry.title : null,
+      footerText: entry.timeLabel,
+      onTap: onTap,
     );
   }
 }
@@ -841,76 +798,226 @@ class _CalendarTaskEventCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = entry.isCompleted
+    final done = entry.isCompleted;
+    final urgent = !done && entry.isUrgent;
+    final borderColor = done
         ? AppColors.deadlineBorderSuccess
-        : AppColors.deadlineBorderWarm;
-    final accentColor = entry.isCompleted
+        : (urgent ? AppColors.deadlineBorderUrgent : AppColors.deadlineBorderWarm);
+    final primaryWash = done
+        ? AppColors.deadlineWashSuccess
+        : (urgent ? AppColors.deadlineWashCoral : AppColors.deadlineWashAmber);
+    final secondaryWash = done
+        ? AppColors.deadlineWashMint
+        : (urgent ? AppColors.deadlineWashAmber : AppColors.deadlineWashInfo);
+    final accentColor = done
         ? AppColors.deadlineSuccessIcon
-        : AppColors.deadlineWarningIcon;
+        : (urgent ? AppColors.dangerFg : AppColors.deadlineWarningIcon);
+    final statusColor = done
+        ? AppColors.deadlineSuccessText
+        : (urgent ? AppColors.dangerFg : AppColors.warningFg);
 
+    return _CalendarBeaconCardSurface(
+      borderColor: borderColor,
+      primaryWash: primaryWash,
+      secondaryWash: secondaryWash,
+      accentColor: accentColor,
+      statusColor: statusColor,
+      statusBarIcon: done ? AppIcons.check : AppIcons.clock,
+      statusLabel: done ? 'Selesai' : 'Agenda terjadwal',
+      cornerIcon: done ? AppIcons.wavyCheck : AppIcons.warning,
+      title: entry.title,
+      subtitle: entry.courseName,
+      footerText: entry.statusLabel != null && entry.statusLabel!.isNotEmpty
+          ? '${entry.timeLabel} · ${entry.statusLabel}'
+          : entry.timeLabel,
+      onTap: onTap,
+    );
+  }
+}
+
+/// Kartu agenda Kalender Akademik dengan bahasa visual seragam terhadap
+/// [PriorityDeadlineCard] (kanopi sudut lembut, baris status atas, dan jarak seragam).
+class _CalendarBeaconCardSurface extends StatelessWidget {
+  const _CalendarBeaconCardSurface({
+    required this.borderColor,
+    required this.primaryWash,
+    required this.secondaryWash,
+    required this.accentColor,
+    required this.statusColor,
+    required this.statusBarIcon,
+    required this.statusLabel,
+    required this.cornerIcon,
+    required this.title,
+    this.subtitle,
+    required this.footerText,
+    required this.onTap,
+  });
+
+  final Color borderColor;
+  final Color primaryWash;
+  final Color secondaryWash;
+  final Color accentColor;
+  final Color statusColor;
+  final String statusBarIcon;
+  final String statusLabel;
+  final String cornerIcon;
+  final String title;
+  final String? subtitle;
+  final String footerText;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppRadii.cardRound);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: AppColors.surfaceCard,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.cardRound),
-          side: BorderSide(color: borderColor, width: 1),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadii.cardRound),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Container(
-                  width: 3,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: accentColor,
-                    borderRadius: BorderRadius.circular(AppRadii.pill),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        entry.courseName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.caption.copyWith(
-                          color: accentColor,
-                          fontWeight: FontWeight.w700,
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SizedBox(
+        width: double.infinity,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: AppColors.surfaceCard,
+            borderRadius: radius,
+            border: Border.all(color: borderColor, width: 1),
+          ),
+          child: ClipRRect(
+            borderRadius: radius,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: radius,
+                splashColor: accentColor.withValues(alpha: 0.06),
+                highlightColor: primaryWash.withValues(alpha: 0.24),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: PriorityCornerBeaconPainter(
+                            primaryWash: primaryWash,
+                            secondaryWash: secondaryWash,
+                            arcTint: accentColor,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        entry.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
+                    ),
+                    Positioned(
+                      top: 16,
+                      right: 18,
+                      child: IgnorePointer(
+                        child: AppSvgIcon(
+                          cornerIcon,
+                          size: 18,
+                          color: accentColor,
+                        ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        entry.statusLabel != null &&
-                                entry.statusLabel!.isNotEmpty
-                            ? '${entry.timeLabel} · ${entry.statusLabel}'
-                            : entry.timeLabel,
-                        style: AppTextStyles.sectionMetaTag,
+                    ),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: double.infinity,
+                        minHeight: 112,
                       ),
-                    ],
-                  ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 34),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 3,
+                                    height: 13,
+                                    decoration: BoxDecoration(
+                                      color: accentColor,
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  AppSvgIcon(
+                                    statusBarIcon,
+                                    size: 11.5,
+                                    color: statusColor,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      statusLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.caption.copyWith(
+                                        fontSize: 10.5,
+                                        height: 1.2,
+                                        fontWeight: FontWeight.w600,
+                                        color: statusColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 12),
+                                  child: Text(
+                                    title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.cardTitle.copyWith(
+                                      fontSize: 15,
+                                      height: 1.25,
+                                      letterSpacing: -0.2,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                if (subtitle != null &&
+                                    subtitle!.trim().isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    subtitle!,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.bodyMedium.copyWith(
+                                      fontSize: 12.5,
+                                      height: 1.3,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                                SizedBox(
+                                  height: (subtitle != null &&
+                                          subtitle!.trim().isNotEmpty)
+                                      ? 6
+                                      : 5,
+                                ),
+                                Text(
+                                  footerText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.caption.copyWith(
+                                    fontSize: 12,
+                                    height: 1.25,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                AppSvgIcon(
-                  entry.isCompleted ? AppIcons.checkCircle : AppIcons.clock,
-                  size: 18,
-                  color: accentColor,
-                ),
-              ],
+              ),
             ),
           ),
         ),

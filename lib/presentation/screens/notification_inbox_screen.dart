@@ -12,6 +12,7 @@ import '../widgets/app_icon.dart';
 import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_skeleton.dart';
+import '../widgets/spada_sync_dialog.dart';
 import 'browser_screen.dart';
 import 'course_detail_screen.dart';
 import 'course_forum_screen.dart';
@@ -134,11 +135,29 @@ class _NotificationInboxScreenState
 
     final fallback =
         url.isNotEmpty ? url : widget.site.keepAliveUrl;
-    await Navigator.of(context).push<bool>(
+    final authenticated = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => BrowserScreen(site: widget.site, initialUrl: fallback),
       ),
     );
+    if (!mounted) return;
+    SiteProfile latestSite = widget.site;
+    try {
+      latestSite =
+          await ref.read(siteRepositoryProvider).getById(widget.site.id) ??
+              widget.site;
+    } catch (_) {}
+    if (!mounted) return;
+    await syncIfMissingAfterBrowserReturn(
+      context: context,
+      ref: ref,
+      site: latestSite,
+      authenticated: authenticated ?? false,
+      targetCourseId: item.courseId,
+    );
+    if (!mounted) return;
+    ref.invalidate(notificationInboxProvider(widget.site.id));
+    ref.invalidate(unreadInboxCountProvider(widget.site.id));
   }
 
   List<NotificationInboxItem> _applyFilter(List<NotificationInboxItem> raw) {
@@ -393,9 +412,15 @@ class _InboxItemCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visual = _visualFor(item.category);
+    final displayTitle = item.origin.isOfficial
+        ? item.title
+        : NotificationInboxItem.cleanReminderText(item.title);
+    final displayBody = item.origin.isOfficial
+        ? item.body
+        : NotificationInboxItem.cleanReminderText(item.body);
     final showCourse = item.courseName != null &&
         item.courseName!.trim().isNotEmpty &&
-        !item.title.toLowerCase().contains(item.courseName!.toLowerCase());
+        !displayTitle.toLowerCase().contains(item.courseName!.toLowerCase());
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -452,7 +477,7 @@ class _InboxItemCard extends StatelessWidget {
                         children: [
                           Expanded(
                             child: Text(
-                              item.title,
+                              displayTitle,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.cardTitle.copyWith(
@@ -506,10 +531,10 @@ class _InboxItemCard extends StatelessWidget {
                           ),
                         ),
                       ],
-                      if (item.body.trim().isNotEmpty) ...[
+                      if (displayBody.trim().isNotEmpty) ...[
                         const SizedBox(height: 3),
                         Text(
-                          item.body,
+                          displayBody,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.body.copyWith(

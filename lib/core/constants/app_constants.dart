@@ -4,7 +4,7 @@ abstract final class AppConstants {
 
   // Database
   static const String databaseName = 'webvault.db';
-  static const int databaseVersion = 7;
+  static const int databaseVersion = 9;
 
   // Sinkronisasi akademik Moodle/SPADA & pengingat deadline/presensi.
   static const Duration academicSyncInterval = Duration(minutes: 20);

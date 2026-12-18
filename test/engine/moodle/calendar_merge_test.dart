@@ -141,72 +141,115 @@ void main() {
       expect(ev.isTaskEvent, isTrue);
     });
 
-    test('Skenario 2-4: Merge jadwal mingguan vs sesi SPADA (dedup <=90m vs terpisah >90m) + dot hadir',
+    test('Skenario 2-4: Kalender ikut tanggal sesi SPADA nyata, kosong usai kelas selesai, & jadwal non-SPADA tetap tampil',
         () {
-      final course = _demoCourse();
-      // Jumat 18 Des 2026
-      final sessSameWindow = AttendanceSessionWithCourse(
-        course: course,
+      // Matkul 1 punya sesi SPADA yg berakhir 19 Nov 2026 (walaupun punya jadwal
+      // mingguan Kamis di Tab Presensi -> di Kalender tgl 26 Nov & bulan berikutnya kosong).
+      final courseWithAtt = _demoCourse();
+      // Matkul 2 TIDAK punya modul/sesi presensi SPADA sama sekali -> pakai jadwal mingguan.
+      final courseNoAtt = _demoCourse(
+        id: 'course_no_att',
+        remoteId: 202,
+        fullname: 'Jaringan Komputer (20261)',
+      );
+      final nov19Sess = AttendanceSessionWithCourse(
+        course: courseWithAtt,
         session: AttendanceSession(
-          id: 'sess_1',
+          id: 'sess_nov19',
           siteId: 'spada_cal',
-          courseId: course.id,
+          courseId: courseWithAtt.id,
           cmid: '900101',
-          startAt: DateTime(2026, 12, 18, 10, 0).millisecondsSinceEpoch,
-          endAt: DateTime(2026, 12, 18, 12, 0).millisecondsSinceEpoch,
+          startAt: DateTime(2026, 11, 19, 10, 0).millisecondsSinceEpoch,
+          endAt: DateTime(2026, 11, 19, 12, 0).millisecondsSinceEpoch,
           description: 'Pertemuan 14',
           statusText: 'Present (2/2)',
         ),
       );
-      final schedSameWindow = AttendanceScheduleWithCourse(
-        course: course,
+      final schedWithAtt = AttendanceScheduleWithCourse(
+        course: courseWithAtt,
         schedule: AttendanceSchedule(
-          id: 'sch_1',
+          id: 'sch_with_att',
           siteId: 'spada_cal',
-          courseId: course.id,
-          weekday: DateTime.friday,
-          startMinute: 10 * 60 + 15, // selisih 15 mnt -> digabung
+          courseId: courseWithAtt.id,
+          weekday: DateTime.thursday,
+          startMinute: 10 * 60,
           endMinute: 12 * 60,
           label: 'Teori',
         ),
       );
-      final schedDifferentHour = AttendanceScheduleWithCourse(
-        course: course,
+      final schedNoAtt = AttendanceScheduleWithCourse(
+        course: courseNoAtt,
         schedule: AttendanceSchedule(
-          id: 'sch_2',
+          id: 'sch_no_att',
           siteId: 'spada_cal',
-          courseId: course.id,
+          courseId: courseNoAtt.id,
           weekday: DateTime.friday,
-          startMinute: 14 * 60, // selisih 4 jam -> tampil terpisah
+          startMinute: 14 * 60,
           endMinute: 15 * 60 + 40,
           label: 'Deteksi SPADA',
         ),
       );
 
-      final map = AcademicCalendarAggregator.buildMonthMap(
+      final novMap = AcademicCalendarAggregator.buildMonthMap(
+        year: 2026,
+        month: 11,
+        tasks: const [],
+        schedules: [schedWithAtt, schedNoAtt],
+        attendanceSessions: [nov19Sess],
+        spadaEvents: const [],
+        nowMs: DateTime(2026, 11, 19, 9, 0).millisecondsSinceEpoch,
+      );
+
+      // 19 Nov (Kamis): ada sesi SPADA resmi.
+      expect(novMap[19]!.entries, hasLength(1));
+      expect(novMap[19]!.entries.single.kind, CalendarAgendaKind.attendanceSession);
+      expect(novMap[19]!.entries.single.isCompleted, isTrue);
+      // 26 Nov (Kamis): matkul 1 sudah selesai sesi presensinya -> KALENDER KOSONG!
+      expect(novMap[26]!.entries, isEmpty);
+      expect(novMap[26]!.hasClassOrAttendance, isFalse);
+
+      // 20 Nov (Jumat): matkul 2 tanpa presensi SPADA -> jadwal mingguan tampil bersih.
+      expect(novMap[20]!.entries, hasLength(1));
+      expect(novMap[20]!.entries.single.kind, CalendarAgendaKind.recurringSchedule);
+      expect(novMap[20]!.entries.single.title, 'Jadwal Kuliah');
+      expect(novMap[20]!.entries.single.statusLabel, isNull);
+
+      // Bulan Desember: sesi Nov 19 tetap terhitung lintas bulan sehingga Kamis Des tetap kosong!
+      final decMap = AcademicCalendarAggregator.buildMonthMap(
         year: 2026,
         month: 12,
         tasks: const [],
-        schedules: [schedSameWindow, schedDifferentHour],
-        attendanceSessions: [sessSameWindow],
+        schedules: [schedWithAtt, schedNoAtt],
+        attendanceSessions: [nov19Sess],
         spadaEvents: const [],
-        nowMs: DateTime(2026, 12, 18, 9, 0).millisecondsSinceEpoch,
+        nowMs: DateTime(2026, 12, 1, 9, 0).millisecondsSinceEpoch,
       );
+      expect(decMap[3]!.entries, isEmpty); // Kamis 3 Des kosong!
 
-      final dec18 = map[18]!;
-      // sch_1 terserap sess_1, sedangkan sch_2 tetap tampil -> total 2 item di tgl 18.
-      expect(dec18.entries, hasLength(2));
-      expect(dec18.entries[0].kind, CalendarAgendaKind.attendanceSession);
-      expect(dec18.entries[0].isCompleted, isTrue);
-      expect(dec18.entries[1].kind, CalendarAgendaKind.recurringSchedule);
-      // Label internal 'Deteksi SPADA' dan chip pengingat/terjadwal wajib bersih.
-      expect(dec18.entries[1].title, 'Jadwal Kuliah');
-      expect(dec18.entries[1].statusLabel, isNull);
-      expect(dec18.hasClassOrAttendance, isTrue);
-      expect(dec18.hasCompletedActivity, isTrue);
-
-      // Jumat berikutnya tgl 25 tidak punya sesi -> kedua jadwal mingguan tampil.
-      expect(map[25]!.entries, hasLength(2));
+      // Dosen tiba-tiba menambah sesi baru tgl 26 Nov -> Kalender langsung update tgl 26 Nov!
+      final nov26Added = AttendanceSessionWithCourse(
+        course: courseWithAtt,
+        session: AttendanceSession(
+          id: 'sess_nov26',
+          siteId: 'spada_cal',
+          courseId: courseWithAtt.id,
+          cmid: '900101',
+          startAt: DateTime(2026, 11, 26, 10, 0).millisecondsSinceEpoch,
+          endAt: DateTime(2026, 11, 26, 12, 0).millisecondsSinceEpoch,
+          description: 'Pertemuan Tambahan',
+        ),
+      );
+      final novUpdated = AcademicCalendarAggregator.buildMonthMap(
+        year: 2026,
+        month: 11,
+        tasks: const [],
+        schedules: [schedWithAtt, schedNoAtt],
+        attendanceSessions: [nov19Sess, nov26Added],
+        spadaEvents: const [],
+        nowMs: DateTime(2026, 11, 24, 9, 0).millisecondsSinceEpoch,
+      );
+      expect(novUpdated[26]!.entries, hasLength(1));
+      expect(novUpdated[26]!.entries.single.title, 'Pertemuan Tambahan');
     });
 
     test('Skenario 5-8: Deduplikasi cmid tugas lokal vs kalender SPADA, status selesai, & isolasi semester lalu',

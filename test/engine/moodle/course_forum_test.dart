@@ -11,6 +11,7 @@ import 'package:webvault/data/models/course_item.dart';
 import 'package:webvault/data/models/site_course.dart';
 import 'package:webvault/data/models/site_profile.dart';
 import 'package:webvault/engine/moodle/spada_parser.dart';
+import 'package:webvault/engine/moodle/spada_sync_service.dart';
 import 'package:webvault/presentation/providers/academic_provider.dart';
 import 'package:webvault/presentation/providers/app_providers.dart';
 import 'package:webvault/presentation/screens/course_detail_screen.dart';
@@ -359,6 +360,78 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Belum ada forum'), findsOneWidget);
+        expect(find.text('Buka di SPADA Web'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Skenario 11: Relatif view.php?f=... pada index forum diselesaikan ke /mod/forum/ & 404 UI aman di 300x640',
+      (tester) async {
+        const indexHtmlWithRelativeLink = '''
+<div role="main">
+  <table class="generaltable">
+    <tbody>
+      <tr>
+        <td class="cell c0"><a href="view.php?f=73505">Announcements</a></td>
+        <td class="cell c1">General news and announcements</td>
+        <td class="cell c2">0</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+''';
+        final parsed = SpadaParser.parseForumIndexHtml(
+          51365,
+          'Audit TI SI-A (20261)',
+          indexHtmlWithRelativeLink,
+          nowMs: 1000,
+          baseOrigin: 'https://spada.upnyk.ac.id',
+        );
+        expect(parsed.forums, hasLength(1));
+        expect(
+          parsed.forums.first.url,
+          'https://spada.upnyk.ac.id/mod/forum/view.php?f=73505',
+        );
+        expect(
+          SpadaSyncService.normalizeForumUrl(
+            'https://spada.upnyk.ac.id',
+            'https://spada.upnyk.ac.id/view.php?f=73505',
+          ),
+          'https://spada.upnyk.ac.id/mod/forum/view.php?f=73505',
+        );
+
+        final site = _demoSite();
+        final course = _demoCourse();
+        await tester.binding.setSurfaceSize(const Size(300, 640));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              courseForumsProvider.overrideWith(
+                (ref, arg) async => CourseForumIndexFetchResult(
+                  ok: true,
+                  report: parsed,
+                ),
+              ),
+              forumDiscussionsProvider.overrideWith(
+                (ref, arg) async => const CourseForumDiscussionsFetchResult(
+                  ok: false,
+                  errorMessage: 'Gagal memuat topik forum (HTTP 404).',
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: CourseForumScreen(site: site, course: course),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Topik forum tidak tersedia'), findsOneWidget);
+        expect(find.text('Coba lagi'), findsOneWidget);
         expect(find.text('Buka di SPADA Web'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },

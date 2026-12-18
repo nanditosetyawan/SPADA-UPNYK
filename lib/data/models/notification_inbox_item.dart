@@ -44,7 +44,7 @@ enum NotificationCategory {
 /// notifikasi resmi SPADA (lonceng Moodle) dengan pengingat/pemindai aplikasi.
 @immutable
 class NotificationInboxItem {
-  const NotificationInboxItem({
+  NotificationInboxItem({
     required this.id,
     required this.siteId,
     required this.origin,
@@ -60,7 +60,55 @@ class NotificationInboxItem {
     this.isRead = false,
     required this.createdAt,
     required this.receivedAt,
-  });
+    int? expiresAt,
+  }) : expiresAt = (expiresAt != null && expiresAt > 0)
+            ? expiresAt
+            : computeOneMonthExpiryMs(receivedAt);
+
+  static const int _maxStoredBodyChars = 320;
+
+  /// Menghitung waktu kedaluwarsa tepat 1 bulan kalender setelah [fromMs]
+  /// (mis. masuk tgl 1 Des -> terhapus tgl 1 Jan di jam yang sama; tanggal
+  /// akhir bulan seperti 31 Jan aman diclamp ke hari terakhir Februari).
+  static int computeOneMonthExpiryMs(int fromMs) {
+    if (fromMs <= 0) return 0;
+    final dt = DateTime.fromMillisecondsSinceEpoch(fromMs);
+    final nextYear = dt.month == 12 ? dt.year + 1 : dt.year;
+    final nextMonth = dt.month == 12 ? 1 : dt.month + 1;
+    final maxDay = DateTime(nextYear, nextMonth + 1, 0).day;
+    final day = dt.day <= maxDay ? dt.day : maxDay;
+    return DateTime(
+      nextYear,
+      nextMonth,
+      day,
+      dt.hour,
+      dt.minute,
+      dt.second,
+      dt.millisecond,
+    ).millisecondsSinceEpoch;
+  }
+
+  /// Menghapus label internal lama (`Deteksi SPADA`) serta titik bullet besar
+  /// (`•`) dari teks pengingat aplikasi agar riwayat tetap bersih dibaca.
+  static String cleanReminderText(String raw) {
+    if (raw.isEmpty) return '';
+    return raw
+        .replaceAll(
+          RegExp(r'\s*[•·]?\s*\(?\s*deteksi\s+spada\s*\)?', caseSensitive: false),
+          '',
+        )
+        .replaceAll(RegExp(r'\s*•\s*'), ', ')
+        .replaceAll(RegExp(r',\s*\.'), '.')
+        .replaceAll(RegExp(r'^[,\s]+|[,\s]+$'), '')
+        .replaceAll(RegExp(r'\s{2,}'), ' ')
+        .trim();
+  }
+
+  static String capBodyText(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.length <= _maxStoredBodyChars) return trimmed;
+    return '${trimmed.substring(0, _maxStoredBodyChars - 1).trimRight()}…';
+  }
 
   final String id;
   final String siteId;
@@ -77,11 +125,14 @@ class NotificationInboxItem {
   final bool isRead;
   final int createdAt;
   final int receivedAt;
+  final int expiresAt;
 
   static String makeId(String siteId, String externalId) =>
       '$siteId::$externalId';
 
   factory NotificationInboxItem.fromMap(Map<String, Object?> map) {
+    final received = (map['received_at']! as num).toInt();
+    final rawExpires = (map['expires_at'] as num?)?.toInt() ?? 0;
     return NotificationInboxItem(
       id: map['id']! as String,
       siteId: map['site_id']! as String,
@@ -97,7 +148,8 @@ class NotificationInboxItem {
       remoteNotificationId: (map['remote_notification_id'] as num?)?.toInt(),
       isRead: ((map['is_read'] as num?)?.toInt() ?? 0) != 0,
       createdAt: (map['created_at']! as num).toInt(),
-      receivedAt: (map['received_at']! as num).toInt(),
+      receivedAt: received,
+      expiresAt: rawExpires > 0 ? rawExpires : computeOneMonthExpiryMs(received),
     );
   }
 
@@ -117,6 +169,7 @@ class NotificationInboxItem {
         'is_read': isRead ? 1 : 0,
         'created_at': createdAt,
         'received_at': receivedAt,
+        'expires_at': expiresAt,
       };
 
   NotificationInboxItem copyWith({
@@ -124,6 +177,7 @@ class NotificationInboxItem {
     Object? courseId = _unset,
     Object? courseName = _unset,
     Object? targetUrl = _unset,
+    int? expiresAt,
   }) {
     return NotificationInboxItem(
       id: id,
@@ -144,6 +198,7 @@ class NotificationInboxItem {
       isRead: isRead ?? this.isRead,
       createdAt: createdAt,
       receivedAt: receivedAt,
+      expiresAt: expiresAt ?? this.expiresAt,
     );
   }
 }
@@ -205,11 +260,12 @@ class SpadaOfficialNotification {
   }) {
     final cleanTitle =
         subject.trim().isNotEmpty ? subject.trim() : 'Notifikasi SPADA';
-    final cleanBody = body.trim().isNotEmpty
+    final cleanBodyRaw = body.trim().isNotEmpty
         ? body.trim()
         : (contextUrlName?.trim().isNotEmpty == true
             ? contextUrlName!.trim()
             : cleanTitle);
+    final cleanBody = NotificationInboxItem.capBodyText(cleanBodyRaw);
     return NotificationInboxItem(
       id: NotificationInboxItem.makeId(siteId, externalId),
       siteId: siteId,

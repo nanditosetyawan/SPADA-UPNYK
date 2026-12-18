@@ -66,6 +66,24 @@ class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
     return '${uri.scheme}://${uri.authority}/mod/forum/index.php?id=${widget.course.remoteCourseId}';
   }
 
+  String _safeForumWebUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return _forumIndexWebUrl;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return _forumIndexWebUrl;
+    if (uri.path == '/view.php' || uri.path == 'view.php') {
+      if (uri.hasAuthority) {
+        return uri.replace(path: '/mod/forum/view.php').toString();
+      }
+      final base = Uri.tryParse(widget.site.baseUrl);
+      if (base != null && base.hasAuthority) {
+        return '${base.scheme}://${base.authority}/mod/forum/${trimmed.replaceFirst(RegExp(r'^/'), '')}';
+      }
+    }
+    if (uri.hasScheme && uri.hasAuthority) return trimmed;
+    return _forumIndexWebUrl;
+  }
+
   Future<void> _refresh({CourseForumInfo? activeForum}) async {
     if (_refreshing) return;
     setState(() => _refreshing = true);
@@ -93,9 +111,10 @@ class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
   }
 
   Future<void> _openBrowser(String url, {bool refreshAfter = false}) async {
+    final safeUrl = _safeForumWebUrl(url);
     await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => BrowserScreen(site: widget.site, initialUrl: url),
+        builder: (_) => BrowserScreen(site: widget.site, initialUrl: safeUrl),
       ),
     );
     BrowserScreen.takeLastVisitedUrls(widget.site.id);
@@ -130,17 +149,23 @@ class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
               skipLoadingOnReload: true,
               loading: () => const _ForumLoadingSkeleton(),
               error: (err, _) => _ForumStateView(
-                icon: AppIcons.info,
-                iconFg: AppColors.dangerFg,
-                title: 'Gagal memuat forum',
+                icon: AppIcons.chatWarning,
+                iconBg: AppColors.warningBg,
+                iconRing: AppColors.deadlineBorderWarm,
+                iconFg: AppColors.warningFg,
+                title: 'Forum belum dapat dimuat',
                 message: '$err',
                 primaryLabel: 'Coba lagi',
                 onPrimary: () => _refresh(),
+                secondaryLabel: 'Buka di SPADA Web',
+                onSecondary: () => _openBrowser(_forumIndexWebUrl),
               ),
               data: (res) {
                 if (res.authExpired) {
                   return _ForumStateView(
                     icon: AppIcons.lock,
+                    iconBg: AppColors.warningBg,
+                    iconRing: AppColors.deadlineBorderWarm,
                     iconFg: AppColors.warningFg,
                     title: 'Sesi SPADA kedaluwarsa',
                     message: res.errorMessage ??
@@ -152,8 +177,10 @@ class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
                 }
                 if (!res.ok || res.report == null) {
                   return _ForumStateView(
-                    icon: AppIcons.info,
-                    iconFg: AppColors.dangerFg,
+                    icon: AppIcons.chatWarning,
+                    iconBg: AppColors.warningBg,
+                    iconRing: AppColors.deadlineBorderWarm,
+                    iconFg: AppColors.warningFg,
                     title: 'Forum belum dapat dimuat',
                     message: res.errorMessage ??
                         'Terjadi gangguan saat membaca halaman forum SPADA.',
@@ -167,13 +194,14 @@ class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
                 final forums = res.report!.forums;
                 if (forums.isEmpty) {
                   return _ForumStateView(
-                    icon: AppIcons.feedback,
-                    iconFg: AppColors.accentOrange,
+                    icon: AppIcons.chatOff,
+                    iconFg: AppColors.textSecondary,
                     title: 'Belum ada forum',
                     message:
                         'Dosen belum membuat pengumuman atau ruang diskusi di mata kuliah ini.',
                     primaryLabel: 'Buka di SPADA Web',
                     onPrimary: () => _openBrowser(_forumIndexWebUrl),
+                    primaryAsOutlined: true,
                   );
                 }
 
@@ -237,17 +265,23 @@ class _ForumDiscussionListBody extends ConsumerWidget {
       skipLoadingOnReload: true,
       loading: () => const _ForumLoadingSkeleton(),
       error: (err, _) => _ForumStateView(
-        icon: AppIcons.info,
-        iconFg: AppColors.dangerFg,
+        icon: AppIcons.chatWarning,
+        iconBg: AppColors.warningBg,
+        iconRing: AppColors.deadlineBorderWarm,
+        iconFg: AppColors.warningFg,
         title: 'Gagal memuat topik forum',
         message: '$err',
         primaryLabel: 'Coba lagi',
         onPrimary: onRefresh,
+        secondaryLabel: 'Buka di SPADA Web',
+        onSecondary: () => onOpenBrowser(activeForum.url),
       ),
       data: (res) {
         if (res.authExpired) {
           return _ForumStateView(
             icon: AppIcons.lock,
+            iconBg: AppColors.warningBg,
+            iconRing: AppColors.deadlineBorderWarm,
             iconFg: AppColors.warningFg,
             title: 'Sesi SPADA kedaluwarsa',
             message: res.errorMessage ??
@@ -259,8 +293,10 @@ class _ForumDiscussionListBody extends ConsumerWidget {
         }
         if (!res.ok || res.report == null) {
           return _ForumStateView(
-            icon: AppIcons.info,
-            iconFg: AppColors.dangerFg,
+            icon: AppIcons.chatWarning,
+            iconBg: AppColors.warningBg,
+            iconRing: AppColors.deadlineBorderWarm,
+            iconFg: AppColors.warningFg,
             title: 'Topik forum tidak tersedia',
             message: res.errorMessage ?? 'Terjadi gangguan jaringan.',
             primaryLabel: 'Coba lagi',
@@ -733,17 +769,23 @@ class _ForumThreadScreenState extends ConsumerState<ForumThreadScreen> {
               skipLoadingOnReload: true,
               loading: () => const _ForumLoadingSkeleton(),
               error: (err, _) => _ForumStateView(
-                icon: AppIcons.info,
-                iconFg: AppColors.dangerFg,
+                icon: AppIcons.chatWarning,
+                iconBg: AppColors.warningBg,
+                iconRing: AppColors.deadlineBorderWarm,
+                iconFg: AppColors.warningFg,
                 title: 'Gagal memuat diskusi',
                 message: '$err',
                 primaryLabel: 'Coba lagi',
                 onPrimary: _refresh,
+                secondaryLabel: 'Buka di SPADA Web',
+                onSecondary: () => _openBrowser(widget.discussion.url),
               ),
               data: (res) {
                 if (res.authExpired) {
                   return _ForumStateView(
                     icon: AppIcons.lock,
+                    iconBg: AppColors.warningBg,
+                    iconRing: AppColors.deadlineBorderWarm,
                     iconFg: AppColors.warningFg,
                     title: 'Sesi SPADA kedaluwarsa',
                     message: res.errorMessage ?? 'Masuk kembali ke SPADA.',
@@ -753,8 +795,10 @@ class _ForumThreadScreenState extends ConsumerState<ForumThreadScreen> {
                 }
                 if (!res.ok || res.report == null) {
                   return _ForumStateView(
-                    icon: AppIcons.info,
-                    iconFg: AppColors.dangerFg,
+                    icon: AppIcons.chatWarning,
+                    iconBg: AppColors.warningBg,
+                    iconRing: AppColors.deadlineBorderWarm,
+                    iconFg: AppColors.warningFg,
                     title: 'Utas tidak dapat dibaca',
                     message: res.errorMessage ?? 'Terjadi gangguan jaringan.',
                     primaryLabel: 'Coba lagi',
@@ -1012,13 +1056,13 @@ class _ForumEmptyTopicsCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 48, 16, 24),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
+          constraints: const BoxConstraints(maxWidth: 300),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 52,
-                height: 52,
+                width: 60,
+                height: 60,
                 decoration: BoxDecoration(
                   color: AppColors.surfaceCard,
                   shape: BoxShape.circle,
@@ -1029,9 +1073,9 @@ class _ForumEmptyTopicsCard extends StatelessWidget {
                 ),
                 child: const Center(
                   child: AppSvgIcon(
-                    AppIcons.feedback,
-                    size: 22,
-                    color: AppColors.accentOrange,
+                    AppIcons.chatOff,
+                    size: 24,
+                    color: AppColors.textSecondary,
                   ),
                 ),
               ),
@@ -1052,6 +1096,7 @@ class _ForumEmptyTopicsCard extends StatelessWidget {
               const SizedBox(height: 18),
               _QuietForumActionButton(
                 label: 'Buka di SPADA Web',
+                icon: AppIcons.external,
                 onPressed: onOpenWeb,
               ),
             ],
@@ -1066,95 +1111,138 @@ class _ForumStateView extends StatelessWidget {
   const _ForumStateView({
     required this.icon,
     required this.iconFg,
+    this.iconBg,
+    this.iconRing,
     required this.title,
     required this.message,
     required this.primaryLabel,
     required this.onPrimary,
     this.secondaryLabel,
     this.onSecondary,
+    this.primaryAsOutlined = false,
   });
 
   final String icon;
   final Color iconFg;
+  final Color? iconBg;
+  final Color? iconRing;
   final String title;
   final String message;
   final String primaryLabel;
   final VoidCallback onPrimary;
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
+  final bool primaryAsOutlined;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.xl,
-          vertical: AppSpacing.lg,
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceCard,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppColors.portalBannerBorder,
-                    width: 1,
-                  ),
-                ),
-                child: Center(
-                  child: AppSvgIcon(icon, size: 24, color: iconFg),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: AppTextStyles.cardTitle.copyWith(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: AppTextStyles.body.copyWith(
-                  color: AppColors.textSecondary,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 20),
-              _QuietForumActionButton(
-                label: primaryLabel,
-                onPressed: onPrimary,
-              ),
-              if (secondaryLabel != null && onSecondary != null) ...[
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: onSecondary,
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(44, 40),
-                    foregroundColor: AppColors.textSecondary,
-                  ),
-                  child: Text(secondaryLabel!),
-                ),
-              ],
-            ],
+    final badgeBg = iconBg ?? AppColors.surfaceCard;
+    final badgeBorder = iconRing ?? AppColors.portalBannerBorder;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            AppSpacing.md,
+            AppSpacing.xl,
+            AppSpacing.xl,
           ),
-        ),
-      ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: (constraints.maxHeight - 40).clamp(0.0, 2000.0),
+            ),
+            child: Center(
+              child: Padding(
+                // Kompensasi halus header atas agar blok visual terasa pas
+                // tepat di tengah layar saat pertama dilihat.
+                padding: const EdgeInsets.only(bottom: 44),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 300),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 68,
+                        height: 68,
+                        decoration: BoxDecoration(
+                          color: badgeBg.withValues(alpha: 0.45),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: badgeBorder,
+                            width: 1,
+                          ),
+                        ),
+                        child: Center(
+                          child: Container(
+                            width: 50,
+                            height: 50,
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: badgeBorder,
+                                width: 1,
+                              ),
+                            ),
+                            child: Center(
+                              child: AppSvgIcon(icon, size: 23, color: iconFg),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.cardTitle.copyWith(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        message,
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.body.copyWith(
+                          color: AppColors.textSecondary,
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      if (primaryAsOutlined)
+                        _QuietForumActionButton(
+                          label: primaryLabel,
+                          icon: AppIcons.external,
+                          onPressed: onPrimary,
+                        )
+                      else
+                        _PrimaryForumActionButton(
+                          label: primaryLabel,
+                          onPressed: onPrimary,
+                        ),
+                      if (secondaryLabel != null && onSecondary != null) ...[
+                        const SizedBox(height: 10),
+                        _QuietForumActionButton(
+                          label: secondaryLabel!,
+                          icon: AppIcons.external,
+                          onPressed: onSecondary!,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
-class _QuietForumActionButton extends StatelessWidget {
-  const _QuietForumActionButton({
+class _PrimaryForumActionButton extends StatelessWidget {
+  const _PrimaryForumActionButton({
     required this.label,
     required this.onPressed,
   });
@@ -1164,23 +1252,78 @@ class _QuietForumActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OutlinedButton(
-      onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(168, 44),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
-        backgroundColor: AppColors.surfaceCard,
-        foregroundColor: AppColors.textPrimary,
-        side: const BorderSide(color: AppColors.portalBannerBorder, width: 1),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.pill),
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(double.infinity, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          backgroundColor: AppColors.accentBlue,
+          foregroundColor: AppColors.surfaceCard,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.card),
+          ),
+          textStyle: AppTextStyles.caption.copyWith(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-        textStyle: AppTextStyles.caption.copyWith(
-          fontSize: 13.5,
-          fontWeight: FontWeight.w600,
+        child: Text(label),
+      ),
+    );
+  }
+}
+
+class _QuietForumActionButton extends StatelessWidget {
+  const _QuietForumActionButton({
+    required this.label,
+    this.icon,
+    required this.onPressed,
+  });
+
+  final String label;
+  final String? icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(double.infinity, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+          backgroundColor: AppColors.surfaceCard,
+          foregroundColor: AppColors.textPrimary,
+          side: const BorderSide(color: AppColors.portalBannerBorder, width: 1),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.card),
+          ),
+          textStyle: AppTextStyles.caption.copyWith(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              AppSvgIcon(icon!, size: 15, color: AppColors.textSecondary),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
         ),
       ),
-      child: Text(label),
     );
   }
 }

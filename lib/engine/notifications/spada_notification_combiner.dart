@@ -77,6 +77,12 @@ class SpadaNotificationCombiner {
 
     if (!baselineDone) {
       final seedItems = notifications
+          .where(
+            (n) =>
+                n.createdAt <= 0 ||
+                NotificationInboxItem.computeOneMonthExpiryMs(n.createdAt) >
+                    nowMs,
+          )
           .map(
             (n) => _toInboxItem(
               site: site,
@@ -93,11 +99,12 @@ class SpadaNotificationCombiner {
         ...latestMeta,
         'spadaPopupBaselineAt': nowMs,
       });
-      if (inserted > 0) {
-        try {
+      try {
+        await _inboxRepo.purgeExpired(site.id, nowMs);
+        if (inserted > 0) {
           await _inboxRepo.pruneExcess(site.id);
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
       return SpadaOfficialNotifSyncResult(
         ok: true,
         baselineSeeded: true,
@@ -108,6 +115,9 @@ class SpadaNotificationCombiner {
     }
 
     if (notifications.isEmpty) {
+      try {
+        await _inboxRepo.purgeExpired(site.id, nowMs);
+      } catch (_) {}
       return const SpadaOfficialNotifSyncResult(
         ok: true,
         totalFetched: 0,
@@ -124,6 +134,13 @@ class SpadaNotificationCombiner {
     var pushedCount = 0;
 
     for (final notif in chronological) {
+      // Cegah notifikasi lama (>1 bulan kalender sejak dibuat di SPADA)
+      // bangkit kembali setelah dibersihkan oleh sistem retensi 1 bulan.
+      if (notif.createdAt > 0 &&
+          NotificationInboxItem.computeOneMonthExpiryMs(notif.createdAt) <=
+              nowMs) {
+        continue;
+      }
       final course = notif.remoteCourseId != null
           ? courseByRemoteId[notif.remoteCourseId!]
           : null;
@@ -181,11 +198,12 @@ class SpadaNotificationCombiner {
       }
     }
 
-    if (insertedCount > 0) {
-      try {
+    try {
+      await _inboxRepo.purgeExpired(site.id, nowMs);
+      if (insertedCount > 0) {
         await _inboxRepo.pruneExcess(site.id);
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
 
     return SpadaOfficialNotifSyncResult(
       ok: true,

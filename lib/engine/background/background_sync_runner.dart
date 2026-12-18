@@ -2,7 +2,6 @@ import 'dart:math';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 
-import '../../core/constants/app_constants.dart';
 import '../../core/database/app_database.dart';
 import '../../core/security/circuit_breaker.dart';
 import '../../core/security/log_sanitizer.dart';
@@ -151,41 +150,47 @@ class BackgroundSyncRunner {
       }
 
       final quietNight = WatchdogService.isQuietNight(DateTime.now());
-      final fullScanAge = quietNight
-          ? AppConstants.fullCourseScanNightInterval
-          : AppConstants.fullCourseScanInterval;
+      final fullScanAge = WatchdogService.resolveFullCourseScanInterval(
+        config.batteryMode,
+        quietNight: quietNight,
+      );
 
       var totalReqs = 0;
       var totalNotifs = 0;
       var earliestNextWakeMs = 0;
 
       for (final site in activeSites) {
-        // Selalu evaluasi pengingat lokal & pasang alarm OS cadangan meski
-        // sedang menunggu Wi-Fi atau offline.
-        final evalSw = Stopwatch()..start();
-        try {
-          totalNotifs += await evaluator.evaluateSite(site);
-          await evaluator.syncBackupDeadlineAlarms(site);
-          final delay = await evaluator.nextWakeDelay(
-            site,
-            maxDelay: const Duration(hours: 24),
-          );
-          final candidateWakeMs =
-              DateTime.now().millisecondsSinceEpoch + delay.inMilliseconds;
-          if (earliestNextWakeMs == 0 || candidateWakeMs < earliestNextWakeMs) {
-            earliestNextWakeMs = candidateWakeMs;
+        Future<void> runLocalEvalAndWake({required bool evaluateNow}) async {
+          final evalSw = Stopwatch()..start();
+          try {
+            if (evaluateNow) {
+              totalNotifs += await evaluator.evaluateSite(site);
+              await evaluator.syncBackupDeadlineAlarms(site);
+            }
+            final delay = await evaluator.nextWakeDelay(
+              site,
+              maxDelay: const Duration(hours: 24),
+            );
+            final candidateWakeMs =
+                DateTime.now().millisecondsSinceEpoch + delay.inMilliseconds;
+            if (earliestNextWakeMs == 0 ||
+                candidateWakeMs < earliestNextWakeMs) {
+              earliestNextWakeMs = candidateWakeMs;
+            }
+          } catch (_) {}
+          evalSw.stop();
+          if (evaluateNow) {
+            try {
+              await telemetryRepo.recordWorkEvent(
+                type: PowerWorkType.reminderEval,
+                workMs: evalSw.elapsedMilliseconds,
+                onMobileData: onMobileData,
+                countNetworkEvent: false,
+                batteryMode: config.batteryMode.value,
+              );
+            } catch (_) {}
           }
-        } catch (_) {}
-        evalSw.stop();
-        try {
-          await telemetryRepo.recordWorkEvent(
-            type: PowerWorkType.reminderEval,
-            workMs: evalSw.elapsedMilliseconds,
-            onMobileData: onMobileData,
-            countNetworkEvent: false,
-            batteryMode: config.batteryMode.value,
-          );
-        } catch (_) {}
+        }
 
         // Helper pemulihan sesi dengan CircuitBreaker persisten di sessionMeta
         // agar batas maks 2 upaya tetap dipatuhi lintas wake JobService.
@@ -287,6 +292,7 @@ class BackgroundSyncRunner {
             site.authStatus == AuthStatus.active ||
             (hasInitCreds && !isManualLogout);
         if (!canRunNetwork) {
+          await runLocalEvalAndWake(evaluateNow: true);
           continue;
         }
 
@@ -304,6 +310,7 @@ class BackgroundSyncRunner {
         if (!forceNetwork &&
             lastNetAt > 0 &&
             nowMs - lastNetAt < strictCooldownMs) {
+          await runLocalEvalAndWake(evaluateNow: true);
           continue;
         }
 
@@ -352,7 +359,10 @@ class BackgroundSyncRunner {
           if (!recovered) {
             final wsTok = await wsClient.ensureToken(site, nowMs: nowMs);
             totalReqs += wsTok.httpRequests;
-            if (wsTok.token == null || wsTok.token!.isEmpty) continue;
+            if (wsTok.token == null || wsTok.token!.isEmpty) {
+              await runLocalEvalAndWake(evaluateNow: true);
+              continue;
+            }
           }
         }
 
@@ -366,7 +376,10 @@ class BackgroundSyncRunner {
           var pollMs = pollSw.elapsedMilliseconds;
           if (pollOutcome.authExpired) {
             final recovered = await tryRecoverSession(latest);
-            if (!recovered) continue;
+            if (!recovered) {
+              await runLocalEvalAndWake(evaluateNow: true);
+              continue;
+            }
             latest = await sitesRepo.getById(site.id) ?? latest;
             final retrySw = Stopwatch()..start();
             pollOutcome = await poller.pollRest(latest);
@@ -400,9 +413,13 @@ class BackgroundSyncRunner {
           );
           syncSw.stop();
           var syncMs = syncSw.elapsedMilliseconds;
+          var syncedMoodle = false;
           if (res.authExpired) {
             final recovered = await tryRecoverSession(latest);
-            if (!recovered) continue;
+            if (!recovered) {
+              await runLocalEvalAndWake(evaluateNow: true);
+              continue;
+            }
             latest = await sitesRepo.getById(site.id) ?? latest;
             final retrySw = Stopwatch()..start();
             res = await spadaSync.syncSite(
@@ -412,6 +429,9 @@ class BackgroundSyncRunner {
             );
             retrySw.stop();
             syncMs += retrySw.elapsedMilliseconds;
+            syncedMoodle = !res.authExpired && res.ok;
+          } else {
+            syncedMoodle = res.ok;
           }
           totalReqs += res.httpRequests;
           totalNotifs +=
@@ -429,6 +449,9 @@ class BackgroundSyncRunner {
               );
             } catch (_) {}
           }
+          await runLocalEvalAndWake(evaluateNow: !syncedMoodle);
+        } else {
+          await runLocalEvalAndWake(evaluateNow: true);
         }
 
         if (totalReqs > siteReqsBefore) {

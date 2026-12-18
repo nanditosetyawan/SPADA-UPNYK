@@ -156,6 +156,7 @@ class AcademicCalendarAggregator {
     // Indeks untuk mencegah duplikasi lintas sumber pada hari yang sama.
     final sessionMinutesByDayAndCourse = <String, List<int>>{};
     final sessionTimestamps = <String>{};
+    final sessionCountByCourse = <String, int>{};
     final seenTaskCmidsByDay = <int, Set<String>>{};
     final seenTaskTitlesByDay = <int, Set<String>>{};
     final taskCompletedByCmid = <String, bool>{};
@@ -166,9 +167,13 @@ class AcademicCalendarAggregator {
       }
     }
 
-    // 1. Sesi presensi resmi SPADA.
+    // 1. Sesi presensi resmi SPADA. Hitung total sesi per matkul di seluruh
+    //    bulan lebih dulu agar bulan setelah kelas selesai tidak dimunculkan lagi
+    //    sebagai jadwal mingguan berulang di Kalender.
     for (final sEntry in attendanceSessions) {
       if (!sEntry.course.isCurrentSemester) continue;
+      sessionCountByCourse[sEntry.course.id] =
+          (sessionCountByCourse[sEntry.course.id] ?? 0) + 1;
       final s = sEntry.session;
       final dt = DateTime.fromMillisecondsSinceEpoch(s.startAt);
       if (dt.year != year || dt.month != month) continue;
@@ -212,12 +217,21 @@ class AcademicCalendarAggregator {
       );
     }
 
-    // 2. Jadwal presensi mingguan berulang (dilewati bila sudah ada sesi resmi
-    //    SPADA untuk matkul & jam yang berdekatan <= 90 menit).
+    // 2. Jadwal presensi mingguan berulang: hanya dipakai di Kalender bila
+    //    matkul BELUM memiliki sesi presensi resmi SPADA sama sekali.
+    //    Begitu SPADA menyediakan sesi presensi, Kalender 100% mengikuti
+    //    tanggal sesi SPADA (tanggal setelah presensi berakhir tampil kosong),
+    //    sedangkan tab Presensi -> Jadwal Pengingat tetap tampil utuh sepanjang
+    //    semester aktif.
     for (final schedEntry in schedules) {
       if (!schedEntry.course.isCurrentSemester) continue;
       final sched = schedEntry.schedule;
       if (!sched.isEnabled) continue;
+
+      final courseSessionsCount = sessionCountByCourse[schedEntry.course.id] ?? 0;
+      if (courseSessionsCount >= 1) {
+        continue;
+      }
 
       for (var day = 1; day <= daysInMonth; day++) {
         final date = DateTime(year, month, day);

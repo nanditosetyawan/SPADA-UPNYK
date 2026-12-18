@@ -10,6 +10,7 @@ import '../../core/security/secure_vault_service.dart';
 import '../../core/telemetry/power_metrics_channel.dart';
 import '../../core/telemetry/scheduler_channel.dart';
 import '../../engine/background/watchdog_service.dart';
+import '../widgets/spada_sync_dialog.dart';
 import 'app_providers.dart';
 
 /// Status runtime layanan latar belakang dan izin terkait.
@@ -90,6 +91,7 @@ const Object _unset = Object();
 
 class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
   StreamSubscription<Map<String, dynamic>?>? _sub;
+  StreamSubscription<Map<String, dynamic>?>? _academicSub;
   final SchedulerChannel _scheduler = SchedulerChannel();
   SecureVaultService get _vault => ref.read(secureVaultProvider);
 
@@ -110,6 +112,7 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
   void _listenServiceEvents() {
     try {
       _sub?.cancel();
+      _academicSub?.cancel();
       _sub = FlutterBackgroundService()
           .on(WatchdogService.eventStatusUpdate)
           .listen((event) {
@@ -128,7 +131,22 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
               ts != null ? DateTime.fromMillisecondsSinceEpoch(ts) : null,
         );
       });
-      ref.onDispose(() => _sub?.cancel());
+      _academicSub = FlutterBackgroundService()
+          .on(WatchdogService.eventAcademicUpdated)
+          .listen((event) {
+        final siteId = event?['siteId'] as String?;
+        if (siteId == null || siteId.isEmpty) return;
+        invalidateSpadaAcademicProvidersWithContainer(
+          ref.container,
+          siteId,
+          includeAccount: false,
+        );
+        SpadaSyncSessionManager.notifyDataChanged();
+      });
+      ref.onDispose(() {
+        _sub?.cancel();
+        _academicSub?.cancel();
+      });
     } catch (_) {
       // Lingkungan uji tanpa platform channel.
     }

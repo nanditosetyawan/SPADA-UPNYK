@@ -384,6 +384,75 @@ void main() {
         'Gasal 2025/2026 (20251)',
       );
     });
+
+    test('decode entitas HTML nama matkul & deteksi penggantian modul Attendance serta guard halaman invalid', () {
+      final rawJson = jsonEncode([
+        {
+          'error': false,
+          'data': {
+            'courses': [
+              {
+                'id': 51000,
+                'fullname': 'Praktikum Algoritma &amp; Struktur Data (20261)',
+                'shortname': 'P-ASD &amp; S1',
+                'viewurl': 'https://spada.upnyk.ac.id/course/view.php?id=51000',
+                'hidden': false,
+              },
+            ],
+          },
+        }
+      ]);
+      final parsedCourses = SpadaParser.parseEnrolledCoursesResponse(siteId, rawJson);
+      expect(parsedCourses.ok, isTrue);
+      expect(
+        parsedCourses.courses.single.fullname,
+        'Praktikum Algoritma & Struktur Data (20261)',
+      );
+      expect(parsedCourses.courses.single.shortname, 'P-ASD & S1');
+
+      final courseWithOldAtt = sampleCourse.copyWith(
+        attendanceCmid: 11111,
+        attendanceUrl: 'https://spada.upnyk.ac.id/mod/attendance/view.php?id=11111',
+      );
+      const newCourseHtml = '''
+      <div id="region-main">
+        <li class="section main">
+          <h3 class="sectionname">Presensi Baru</h3>
+          <ul>
+            <li id="module-99999" class="activity attendance modtype_attendance">
+              <a class="aalink" href="/mod/attendance/view.php?id=99999">
+                <span class="instancename">Presensi Baru</span>
+              </a>
+            </li>
+          </ul>
+        </li>
+      </div>
+      ''';
+      final reparsed = SpadaParser.parseCourseViewHtml(
+        courseWithOldAtt,
+        newCourseHtml,
+        baseUrl: baseUrl,
+        nowMs: 1000,
+      );
+      expect(reparsed.attendanceCmid, 99999);
+      expect(
+        reparsed.attendanceUrl,
+        'https://spada.upnyk.ac.id/mod/attendance/view.php?id=99999',
+      );
+
+      expect(
+        SpadaParser.isValidAttendancePageHtml(
+          '<div class="alert alert-danger">Maintenance sementara</div>',
+        ),
+        isFalse,
+      );
+      expect(
+        SpadaParser.isValidAttendancePageHtml(
+          '<div class="attfiltercontrols">All sessions</div>',
+        ),
+        isTrue,
+      );
+    });
   });
 }
 

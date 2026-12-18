@@ -847,6 +847,14 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
   Future<void> _exitToApp() async {
     if (_exiting) return;
     _exiting = true;
+    if (widget.webContentBuilder == null && _controller != null) {
+      try {
+        final activeUrl = await _controller!
+            .getUrl()
+            .timeout(const Duration(milliseconds: 300));
+        _recordVisitedUrl(activeUrl?.toString());
+      } catch (_) {}
+    }
     _persistVisitedUrlsForReturn();
     if (!_onLoginPage &&
         _controller != null &&

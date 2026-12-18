@@ -32,6 +32,7 @@ class AppDatabase {
   static const String tablePowerHourlyBuckets = 'power_hourly_buckets';
   static const String tablePowerKernelSnapshots = 'power_kernel_snapshots';
   static const String tableNotificationInbox = 'notification_inbox';
+  static const String tablePendingBackupAlarms = 'pending_backup_alarms';
 
   Future<Database> get database {
     final existing = _db;
@@ -93,6 +94,8 @@ class AppDatabase {
     5: _v5Statements,
     6: _v6Statements,
     7: _v7Statements,
+    8: _v8Statements,
+    9: _v9Statements,
   };
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -199,6 +202,35 @@ CREATE TABLE session_logs (
     ..._v5Statements,
     ..._v6Statements,
     ..._v7Statements,
+    ..._v8Statements,
+    ..._v9Statements,
+  ];
+
+  static const List<String> _v9Statements = <String>[
+    'ALTER TABLE notification_inbox ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0',
+    'CREATE INDEX IF NOT EXISTS idx_inbox_site_expires ON notification_inbox(site_id, expires_at ASC)',
+    "UPDATE notification_inbox SET body = REPLACE(body, ' • Deteksi SPADA.', '.') WHERE origin != 'spada_official'",
+    "UPDATE notification_inbox SET body = REPLACE(body, ' • Deteksi SPADA', '') WHERE origin != 'spada_official'",
+    "UPDATE notification_inbox SET body = REPLACE(body, ' • ', ', ') WHERE origin != 'spada_official'",
+    "UPDATE pending_backup_alarms SET body = REPLACE(body, ' • Deteksi SPADA.', '.')",
+    "UPDATE pending_backup_alarms SET body = REPLACE(body, ' • Deteksi SPADA', '')",
+    "UPDATE pending_backup_alarms SET body = REPLACE(body, ' • ', ', ')",
+  ];
+
+  static const List<String> _v8Statements = <String>[
+    '''
+CREATE TABLE IF NOT EXISTS pending_backup_alarms (
+  alarm_id INTEGER PRIMARY KEY,
+  site_id TEXT NOT NULL REFERENCES site_profiles(id) ON DELETE CASCADE,
+  category TEXT NOT NULL,
+  course_id TEXT,
+  course_name TEXT,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  target_url TEXT,
+  trigger_at_ms INTEGER NOT NULL
+)''',
+    'CREATE INDEX IF NOT EXISTS idx_pending_alarms_site_time ON pending_backup_alarms(site_id, trigger_at_ms ASC)',
   ];
 
   static const List<String> _v7Statements = <String>[

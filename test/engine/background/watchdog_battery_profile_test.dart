@@ -216,6 +216,44 @@ void main() {
         ),
         const Duration(minutes: 5),
       );
+      expect(
+        WatchdogService.resolveFullCourseScanInterval(
+          WatchdogBatteryMode.saver,
+        ),
+        const Duration(minutes: 60),
+      );
+      expect(
+        WatchdogService.resolveFullCourseScanInterval(
+          WatchdogBatteryMode.saver,
+          quietNight: true,
+        ),
+        const Duration(minutes: 120),
+      );
+      expect(
+        WatchdogService.resolveFullCourseScanInterval(
+          WatchdogBatteryMode.balanced,
+        ),
+        const Duration(minutes: 45),
+      );
+      expect(
+        WatchdogService.resolveFullCourseScanInterval(
+          WatchdogBatteryMode.fast10m,
+        ),
+        const Duration(minutes: 30),
+      );
+      expect(
+        WatchdogService.resolveFullCourseScanInterval(
+          WatchdogBatteryMode.realtime,
+        ),
+        const Duration(minutes: 15),
+      );
+      expect(
+        WatchdogService.resolveFullCourseScanInterval(
+          WatchdogBatteryMode.realtime,
+          quietNight: true,
+        ),
+        const Duration(minutes: 30),
+      );
     });
   });
 }

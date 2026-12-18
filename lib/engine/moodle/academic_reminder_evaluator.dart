@@ -1,6 +1,8 @@
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/notification_channels.dart';
 import '../../core/security/secure_vault_service.dart';
+import '../../data/models/attendance_schedule.dart';
+import '../../data/models/attendance_session.dart';
 import '../../data/models/notification_inbox_item.dart';
 import '../../data/models/session_log_entry.dart';
 import '../../data/models/site_course.dart';
@@ -9,6 +11,7 @@ import '../../data/repositories/academic_repository.dart';
 import '../../data/repositories/notification_inbox_repository.dart';
 import '../../data/repositories/session_log_repository.dart';
 import '../notifications/local_notification_service.dart';
+import 'academic_calendar_aggregator.dart';
 import 'spada_parser.dart';
 
 typedef AcademicNotifyCallback = Future<void> Function({
@@ -142,15 +145,57 @@ class AcademicReminderEvaluator {
     }
   }
 
+  /// Membatalkan alarm H-5 jam & alarm tutup untuk daftar item yang dihapus dosen.
+  Future<void> cancelAlarmsForItemIds(List<String> itemIds) async {
+    for (final id in itemIds) {
+      await _cancel(deadline5hId(id));
+      await _cancel(deadlineClosedId(id));
+    }
+  }
+
   /// Mengevaluasi seluruh pengingat tugas dan presensi yang jatuh tempo saat ini.
   Future<int> evaluateSite(SiteProfile site) async {
     final nowMs = _clock();
+    try {
+      await _inbox?.purgeExpired(site.id, nowMs);
+      await _inbox?.reconcileDueBackupAlarms(site.id, nowMs);
+    } catch (_) {}
     final cfg = await _safeReadSoundConfig();
     var fired = 0;
     fired += await _evaluateTaskDeadlines(site, nowMs, soundConfig: cfg);
     fired += await _evaluateAttendanceSessions(site, nowMs, soundConfig: cfg);
     fired += await _evaluateAttendanceSchedules(site, nowMs, soundConfig: cfg);
     return fired;
+  }
+
+  static bool _isAutoDetectedSchedule(AttendanceSchedule sched) {
+    final raw = sched.label?.trim().toLowerCase() ?? '';
+    return raw.isEmpty || raw == 'deteksi spada';
+  }
+
+  static String _cleanScheduleLabel(String? raw) {
+    if (raw == null) return '';
+    return AcademicCalendarAggregator.cleanAgendaLabel(raw);
+  }
+
+  /// Menentukan apakah jadwal mingguan berulang untuk [course] masih relevan
+  /// pada tanggal [dayYmd] dibandingkan daftar sesi resmi SPADA mata kuliah.
+  static bool shouldEvaluateScheduleForDay(
+    SiteCourse course,
+    AttendanceSchedule sched,
+    String dayYmd,
+    List<AttendanceSession>? courseSessions,
+  ) {
+    if (courseSessions == null || courseSessions.isEmpty) return true;
+    final hasSessionOnDay = courseSessions.any((s) {
+      final sdt = DateTime.fromMillisecondsSinceEpoch(s.startAt);
+      return _formatYmd(sdt) == dayYmd;
+    });
+    if (hasSessionOnDay) return false;
+    if (_isAutoDetectedSchedule(sched) && courseSessions.length >= 2) {
+      return false;
+    }
+    return true;
   }
 
   /// Menghitung jeda bangun terpendek hingga pemicu deadline/presensi berikutnya.
@@ -194,11 +239,15 @@ class AcademicReminderEvaluator {
 
     final sessions = await _repo.getMonitorableAttendanceSessions(site.id);
     final recordedTodayCourses = <String>{};
+    final sessionsByCourse = <String, List<AttendanceSession>>{};
     final nowDt = DateTime.fromMillisecondsSinceEpoch(nowMs);
     final todayYmd = _formatYmd(nowDt);
 
     for (final entry in sessions) {
       final s = entry.session;
+      sessionsByCourse
+          .putIfAbsent(entry.course.id, () => <AttendanceSession>[])
+          .add(s);
       if (s.isRecordedPresent) {
         final sdt = DateTime.fromMillisecondsSinceEpoch(s.startAt);
         if (_formatYmd(sdt) == todayYmd) {
@@ -227,6 +276,14 @@ class AcademicReminderEvaluator {
         if (day.weekday != sched.weekday) continue;
         final dayYmd = _formatYmd(day);
         if (dayOffset == 0 && recordedTodayCourses.contains(entry.course.id)) {
+          continue;
+        }
+        if (!shouldEvaluateScheduleForDay(
+          entry.course,
+          sched,
+          dayYmd,
+          sessionsByCourse[entry.course.id],
+        )) {
           continue;
         }
         final openDt = DateTime(
@@ -261,8 +318,13 @@ class AcademicReminderEvaluator {
   /// meski aplikasi/engine dalam mode tidur tanpa WakeLock 24 jam.
   Future<void> syncBackupDeadlineAlarms(SiteProfile site) async {
     final nowMs = _clock();
+    try {
+      await _inbox?.purgeExpired(site.id, nowMs);
+      await _inbox?.reconcileDueBackupAlarms(site.id, nowMs);
+    } catch (_) {}
     final cfg = await _safeReadSoundConfig();
     final horizonMs = nowMs + const Duration(days: 7).inMilliseconds;
+    final expectedAlarmIds = <int>{};
     final allTasks = await _repo.getAllTasksForSite(site.id);
     for (final entry in allTasks) {
       final id5h = deadline5hId(entry.item.id);
@@ -289,6 +351,7 @@ class AcademicReminderEvaluator {
       if (entry.item.reminded5hAt == null &&
           trigger5h > nowMs + 5000 &&
           trigger5h <= horizonMs) {
+        expectedAlarmIds.add(id5h);
         await _schedule(
           id: id5h,
           triggerAtMs: trigger5h,
@@ -296,9 +359,13 @@ class AcademicReminderEvaluator {
           soundResourceName: sound5h,
           title: '5 Jam Menuju Deadline · ${entry.course.fullname}',
           body:
-              '${entry.item.title} • ${entry.pendingCountInCourse} tugas belum dikumpulkan di matkul ini.',
+              '${entry.item.title} (${entry.pendingCountInCourse} tugas belum dikumpulkan).',
           siteId: site.id,
           targetUrl: entry.item.itemUrl ?? entry.course.viewUrl,
+          courseId: entry.course.id,
+          courseName: AcademicCalendarAggregator.cleanCourseTitle(
+            entry.course.fullname,
+          ),
         );
       } else {
         await _cancel(id5h);
@@ -307,6 +374,7 @@ class AcademicReminderEvaluator {
       if (entry.item.remindedClosedAt == null &&
           dueAt > nowMs + 5000 &&
           dueAt <= horizonMs) {
+        expectedAlarmIds.add(idClosed);
         await _schedule(
           id: idClosed,
           triggerAtMs: dueAt,
@@ -316,6 +384,10 @@ class AcademicReminderEvaluator {
           body: '${entry.item.title} baru saja melewati batas waktu pengumpulan.',
           siteId: site.id,
           targetUrl: entry.item.itemUrl ?? entry.course.viewUrl,
+          courseId: entry.course.id,
+          courseName: AcademicCalendarAggregator.cleanCourseTitle(
+            entry.course.fullname,
+          ),
         );
       } else {
         await _cancel(idClosed);
@@ -327,10 +399,14 @@ class AcademicReminderEvaluator {
     final todayYmd = _formatYmd(nowDt);
     final sessions = await _repo.getMonitorableAttendanceSessions(site.id);
     final recordedTodayCourses = <String>{};
+    final sessionsByCourse = <String, List<AttendanceSession>>{};
 
     for (final entry in sessions) {
       final course = entry.course;
       final s = entry.session;
+      sessionsByCourse
+          .putIfAbsent(course.id, () => <AttendanceSession>[])
+          .add(s);
       final idLead = attendanceSessionLeadId(s.id);
       final idOpen = attendanceSessionOpenId(s.id);
 
@@ -354,12 +430,16 @@ class AcademicReminderEvaluator {
           ? cfg.resolveAttendanceSound(course.attendanceSound)
           : (course.attendanceSound ?? NotificationChannels.soundUrgent);
       final target = s.submitUrl ?? course.attendanceUrl ?? course.viewUrl;
+      final cleanCourse = AcademicCalendarAggregator.cleanCourseTitle(
+        course.fullname,
+      );
       final leadMs = course.attendanceLeadMinutes * 60000;
       final triggerLead = s.startAt - leadMs;
 
       if (leadMs > 0 &&
           s.remindedLeadAt == null &&
           triggerLead > nowMs + 5000) {
+        expectedAlarmIds.add(idLead);
         await _schedule(
           id: idLead,
           triggerAtMs: triggerLead,
@@ -370,12 +450,15 @@ class AcademicReminderEvaluator {
               '${s.description} dibuka dalam ~${course.attendanceLeadMinutes} menit.',
           siteId: site.id,
           targetUrl: target,
+          courseId: course.id,
+          courseName: cleanCourse,
         );
       } else {
         await _cancel(idLead);
       }
 
       if (s.remindedOpenAt == null && s.startAt > nowMs + 5000) {
+        expectedAlarmIds.add(idOpen);
         final timeRange =
             '${_formatClock(s.startAt)} - ${_formatClock(s.endAt)}';
         await _schedule(
@@ -388,6 +471,8 @@ class AcademicReminderEvaluator {
               '${s.description} ($timeRange) aktif. Ketuk untuk isi kehadiran.',
           siteId: site.id,
           targetUrl: target,
+          courseId: course.id,
+          courseName: cleanCourse,
         );
       } else {
         await _cancel(idOpen);
@@ -404,6 +489,10 @@ class AcademicReminderEvaluator {
           ? cfg.resolveAttendanceSound(course.attendanceSound)
           : (course.attendanceSound ?? NotificationChannels.soundUrgent);
       final target = course.attendanceUrl ?? course.viewUrl;
+      final cleanCourse = AcademicCalendarAggregator.cleanCourseTitle(
+        course.fullname,
+      );
+      final cleanLabel = _cleanScheduleLabel(sched.label);
 
       for (var dayOffset = 0; dayOffset <= 7; dayOffset++) {
         final day = baseDay.add(Duration(days: dayOffset));
@@ -412,7 +501,13 @@ class AcademicReminderEvaluator {
         final idLead = attendanceScheduleLeadId(sched.id, dayYmd);
         final idOpen = attendanceScheduleOpenId(sched.id, dayYmd);
 
-        if (dayOffset == 0 && recordedTodayCourses.contains(course.id)) {
+        if ((dayOffset == 0 && recordedTodayCourses.contains(course.id)) ||
+            !shouldEvaluateScheduleForDay(
+              course,
+              sched,
+              dayYmd,
+              sessionsByCourse[course.id],
+            )) {
           await _cancel(idLead);
           await _cancel(idOpen);
           continue;
@@ -431,6 +526,7 @@ class AcademicReminderEvaluator {
         if (sched.leadMinutes > 0 &&
             sched.lastNotifiedDate != dayYmd &&
             leadMs > nowMs + 5000) {
+          expectedAlarmIds.add(idLead);
           await _schedule(
             id: idLead,
             triggerAtMs: leadMs,
@@ -439,15 +535,18 @@ class AcademicReminderEvaluator {
             title:
                 'Presensi ${course.fullname} (${sched.leadMinutes} mnt lagi)',
             body:
-                'Jadwal ${sched.weekdayName} ${sched.timeRangeLabel}${sched.label != null ? ' • ${sched.label}' : ''}.',
+                'Jadwal ${sched.weekdayName} ${sched.timeRangeLabel}${cleanLabel.isNotEmpty ? ', $cleanLabel' : ''}.',
             siteId: site.id,
             targetUrl: target,
+            courseId: course.id,
+            courseName: cleanCourse,
           );
         } else {
           await _cancel(idLead);
         }
 
         if (sched.lastOpenNotifiedDate != dayYmd && openMs > nowMs + 5000) {
+          expectedAlarmIds.add(idOpen);
           await _schedule(
             id: idOpen,
             triggerAtMs: openMs,
@@ -458,12 +557,27 @@ class AcademicReminderEvaluator {
                 'Jadwal ${sched.timeRangeLabel} sedang berlangsung. Ketuk untuk membuka SPADA.',
             siteId: site.id,
             targetUrl: target,
+            courseId: course.id,
+            courseName: cleanCourse,
           );
         } else {
           await _cancel(idOpen);
         }
       }
     }
+
+    // Batalkan alarm yatim (mis. sesi 18 Des dihapus dosen atau matkul selesai).
+    try {
+      final staleIds = await _inbox?.deletePendingBackupAlarmsExcept(
+        site.id,
+        expectedAlarmIds,
+      );
+      if (staleIds != null) {
+        for (final staleId in staleIds) {
+          await _cancel(staleId);
+        }
+      }
+    } catch (_) {}
   }
 
   Future<int> _evaluateTaskDeadlines(
@@ -502,9 +616,13 @@ class AcademicReminderEvaluator {
           soundResourceName: deadlineSoonSound,
           title: '5 Jam Menuju Deadline · ${course.fullname}',
           body:
-              '${item.title} (sisa $remLabel) • ${t.pendingCountInCourse} tugas belum dikumpulkan di matkul ini.',
+              '${item.title}, sisa $remLabel (${t.pendingCountInCourse} tugas belum dikumpulkan).',
           siteId: site.id,
           targetUrl: item.itemUrl ?? course.viewUrl,
+          courseId: course.id,
+          courseName: AcademicCalendarAggregator.cleanCourseTitle(
+            course.fullname,
+          ),
         );
         await _repo.markTask5hReminded(item.id, nowMs);
         await _log(
@@ -526,6 +644,10 @@ class AcademicReminderEvaluator {
             body: '${item.title} baru saja melewati batas waktu pengumpulan.',
             siteId: site.id,
             targetUrl: item.itemUrl ?? course.viewUrl,
+            courseId: course.id,
+            courseName: AcademicCalendarAggregator.cleanCourseTitle(
+              course.fullname,
+            ),
           );
           await _log(
             site.id,
@@ -571,6 +693,10 @@ class AcademicReminderEvaluator {
           body: '${s.description} dibuka dalam ~$minsLeft menit.',
           siteId: site.id,
           targetUrl: target,
+          courseId: course.id,
+          courseName: AcademicCalendarAggregator.cleanCourseTitle(
+            course.fullname,
+          ),
         );
         await _repo.markAttendanceSessionLeadReminded(s.id, nowMs);
         await _log(
@@ -591,6 +717,10 @@ class AcademicReminderEvaluator {
           body: '${s.description} ($timeRange) aktif. Ketuk untuk isi kehadiran.',
           siteId: site.id,
           targetUrl: target,
+          courseId: course.id,
+          courseName: AcademicCalendarAggregator.cleanCourseTitle(
+            course.fullname,
+          ),
         );
         await _repo.markAttendanceSessionOpenReminded(s.id, nowMs);
         await _log(
@@ -620,7 +750,11 @@ class AcademicReminderEvaluator {
     // jangan ganggu pengguna lagi.
     final spadaSessions = await _repo.getMonitorableAttendanceSessions(site.id);
     final recordedTodayCourses = <String>{};
+    final sessionsByCourse = <String, List<AttendanceSession>>{};
     for (final entry in spadaSessions) {
+      sessionsByCourse
+          .putIfAbsent(entry.course.id, () => <AttendanceSession>[])
+          .add(entry.session);
       if (!entry.session.isRecordedPresent) continue;
       final sdt = DateTime.fromMillisecondsSinceEpoch(entry.session.startAt);
       if (_formatYmd(sdt) == todayYmd) {
@@ -632,7 +766,14 @@ class AcademicReminderEvaluator {
     for (final entry in schedules) {
       final course = entry.course;
       final sched = entry.schedule;
-      if (sched.weekday != weekday || recordedTodayCourses.contains(course.id)) {
+      if (sched.weekday != weekday ||
+          recordedTodayCourses.contains(course.id) ||
+          !shouldEvaluateScheduleForDay(
+            course,
+            sched,
+            todayYmd,
+            sessionsByCourse[course.id],
+          )) {
         continue;
       }
 
@@ -640,6 +781,10 @@ class AcademicReminderEvaluator {
           ? soundConfig.resolveAttendanceSound(course.attendanceSound)
           : (course.attendanceSound ?? NotificationChannels.soundUrgent);
       final target = course.attendanceUrl ?? course.viewUrl;
+      final cleanCourse = AcademicCalendarAggregator.cleanCourseTitle(
+        course.fullname,
+      );
+      final cleanLabel = _cleanScheduleLabel(sched.label);
       final lead = sched.leadMinutes;
 
       if (lead > 0 &&
@@ -653,9 +798,11 @@ class AcademicReminderEvaluator {
           soundResourceName: sound,
           title: 'Presensi ${course.fullname} ($minsLeft mnt lagi)',
           body:
-              'Jadwal ${sched.weekdayName} ${sched.timeRangeLabel}${sched.label != null ? ' • ${sched.label}' : ''}.',
+              'Jadwal ${sched.weekdayName} ${sched.timeRangeLabel}${cleanLabel.isNotEmpty ? ', $cleanLabel' : ''}.',
           siteId: site.id,
           targetUrl: target,
+          courseId: course.id,
+          courseName: cleanCourse,
         );
         await _repo.markScheduleLeadNotified(sched.id, todayYmd);
         count++;
@@ -673,6 +820,8 @@ class AcademicReminderEvaluator {
               'Jadwal ${sched.timeRangeLabel} sedang berlangsung. Ketuk untuk membuka SPADA.',
           siteId: site.id,
           targetUrl: target,
+          courseId: course.id,
+          courseName: cleanCourse,
         );
         await _repo.markScheduleOpenNotified(sched.id, todayYmd);
         count++;
@@ -689,6 +838,8 @@ class AcademicReminderEvaluator {
     required String body,
     required String siteId,
     String? targetUrl,
+    String? courseId,
+    String? courseName,
   }) async {
     await _recordReminderToInbox(
       id: id,
@@ -697,6 +848,8 @@ class AcademicReminderEvaluator {
       body: body,
       siteId: siteId,
       targetUrl: targetUrl,
+      courseId: courseId,
+      courseName: courseName,
     );
     if (_onNotify != null) {
       await _onNotify(
@@ -732,6 +885,8 @@ class AcademicReminderEvaluator {
     required String body,
     required String siteId,
     String? targetUrl,
+    String? courseId,
+    String? courseName,
   }) async {
     final inbox = _inbox;
     if (inbox == null) return;
@@ -739,6 +894,8 @@ class AcademicReminderEvaluator {
       final nowMs = _clock();
       final extId = 'eval:$siteId:$id';
       final cmid = SpadaParser.extractCmidFromUrl(targetUrl);
+      final cleanTitle = NotificationInboxItem.cleanReminderText(title);
+      final cleanBody = NotificationInboxItem.cleanReminderText(body);
       await inbox.insertIfNew(
         NotificationInboxItem(
           id: NotificationInboxItem.makeId(siteId, extId),
@@ -749,12 +906,15 @@ class AcademicReminderEvaluator {
               : NotificationCategory.task,
           externalId: extId,
           cmid: cmid,
-          title: title,
-          body: body,
+          courseId: courseId,
+          courseName: courseName,
+          title: cleanTitle,
+          body: NotificationInboxItem.capBodyText(cleanBody),
           targetUrl: targetUrl,
           isRead: false,
           createdAt: nowMs,
           receivedAt: nowMs,
+          expiresAt: NotificationInboxItem.computeOneMonthExpiryMs(nowMs),
         ),
       );
     } catch (_) {}
@@ -769,7 +929,26 @@ class AcademicReminderEvaluator {
     required String body,
     required String siteId,
     String? targetUrl,
+    String? courseId,
+    String? courseName,
   }) async {
+    try {
+      await _inbox?.upsertPendingBackupAlarm(
+        alarmId: id,
+        siteId: siteId,
+        category: kind == 'attendance'
+            ? NotificationCategory.attendance
+            : NotificationCategory.task,
+        courseId: courseId,
+        courseName: courseName,
+        title: NotificationInboxItem.cleanReminderText(title),
+        body: NotificationInboxItem.capBodyText(
+          NotificationInboxItem.cleanReminderText(body),
+        ),
+        targetUrl: targetUrl,
+        triggerAtMs: triggerAtMs,
+      );
+    } catch (_) {}
     if (_onSchedule != null) {
       await _onSchedule(
         id: id,
@@ -800,6 +979,9 @@ class AcademicReminderEvaluator {
   }
 
   Future<void> _cancel(int id) async {
+    try {
+      await _inbox?.removePendingBackupAlarm(id);
+    } catch (_) {}
     if (_onCancel != null) {
       await _onCancel(id);
       return;

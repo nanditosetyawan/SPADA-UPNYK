@@ -620,13 +620,19 @@ class SpadaSyncService {
       if (isFullScanDue) {
         coursesToSync = activeMonitored;
       } else {
-        final knownTaskCmids = <String>{
+        final knownTaskDueByCmid = <String, int?>{
           for (final t in await _academic.getAllTasksForSite(site.id))
-            t.item.remoteCmid,
+            t.item.remoteCmid: t.item.dueAt,
         };
         final coursesWithNewCalendarTask = <String>{};
         for (final entry in calendarEventsByCourse.entries) {
-          if (entry.value.keys.any((cmid) => !knownTaskCmids.contains(cmid))) {
+          final needsSync = entry.value.values.any((ev) {
+            if (ev.category == CourseItemCategory.attendance) return true;
+            if (!knownTaskDueByCmid.containsKey(ev.remoteCmid)) return true;
+            return ev.dueAt != null &&
+                knownTaskDueByCmid[ev.remoteCmid] != ev.dueAt;
+          });
+          if (needsSync) {
             coursesWithNewCalendarTask.add(entry.key);
           }
         }
@@ -750,6 +756,18 @@ class SpadaSyncService {
           );
         }
         if (authExpiredHit) {
+          return const SpadaSyncOutcome(authExpired: true);
+        }
+      }
+
+      if (!isFullScanDue) {
+        final sweepExpired = await _sweepDeltaAttendanceSessions(
+          site: site,
+          activeMonitored: activeMonitored,
+          alreadySynced: coursesToSync,
+          nowMs: nowMs,
+        );
+        if (sweepExpired) {
           return const SpadaSyncOutcome(authExpired: true);
         }
       }
@@ -989,6 +1007,7 @@ class SpadaSyncService {
       );
       try {
         await _evaluator.evaluateSite(site);
+        await _evaluator.syncBackupDeadlineAlarms(site);
       } catch (_) {}
       return (ok: true, authExpired: false, errorMessage: null);
     } catch (e) {
@@ -1046,6 +1065,7 @@ class SpadaSyncService {
           if (wsCourseOk.ok) {
             try {
               await _evaluator.evaluateSite(site);
+              await _evaluator.syncBackupDeadlineAlarms(site);
             } catch (_) {}
           }
           return wsCourseOk;
@@ -1068,6 +1088,7 @@ class SpadaSyncService {
       }
       try {
         await _evaluator.evaluateSite(site);
+        await _evaluator.syncBackupDeadlineAlarms(site);
       } catch (_) {}
       return (ok: true, authExpired: false, errorMessage: null);
     } catch (e) {
@@ -1304,7 +1325,17 @@ class SpadaSyncService {
               it.dueAt != null &&
               it.dueAt! > nowMs) ||
           recheckLegacyClosedAssign;
-      if (!it.isSubmitted && cached != null && cached.isSubmitted && !mayHaveReopened) {
+      final assignRevertedToUnsubmitted = cached != null &&
+          cached.isSubmitted &&
+          cached.submissionStatus != 'Ditutup' &&
+          it.moduleType == 'assign' &&
+          !it.isSubmitted &&
+          it.submissionStatus != null;
+      if (!it.isSubmitted &&
+          cached != null &&
+          cached.isSubmitted &&
+          !mayHaveReopened &&
+          !assignRevertedToUnsubmitted) {
         mergedByCmid[entry.key] = it.copyWith(
           isSubmitted: true,
           submissionStatus: cached.submissionStatus ??
@@ -1324,6 +1355,7 @@ class SpadaSyncService {
 
       if (it.moduleType == 'assign' &&
           !mayHaveReopened &&
+          !assignRevertedToUnsubmitted &&
           (it.dueAt == null || it.dueAt! > nowMs)) {
         // Tugas masih dalam masa tenggat (belum lewat) dan sudah punya URL buka.
         continue;
@@ -1379,7 +1411,7 @@ class SpadaSyncService {
             isSubmitted: true,
             submissionStatus: parsedAssign.statusLabel ?? 'Ditutup',
           );
-        } else if (mayHaveReopened) {
+        } else if (mayHaveReopened || assignRevertedToUnsubmitted) {
           mergedByCmid[entry.key] = it.copyWith(
             isSubmitted: false,
             submissionStatus: parsedAssign.statusLabel ?? 'Belum dikumpulkan',
@@ -1393,6 +1425,19 @@ class SpadaSyncService {
       mergedByCmid.values.toList(growable: false),
       nowMs,
     );
+    if (SpadaParser.hasCourseStructureHtml(courseResp.html!)) {
+      try {
+        final keepCmids = <String>{
+          ...mergedByCmid.keys,
+          ...parsedCourse.closedTaskCmids,
+        };
+        final deletedIds =
+            await _academic.pruneMissingCourseItems(course.id, keepCmids);
+        if (deletedIds.isNotEmpty) {
+          await _evaluator.cancelAlarmsForItemIds(deletedIds);
+        }
+      } catch (_) {}
+    }
 
     final attUrl = parsedCourse.attendanceUrl ?? course.attendanceUrl;
     final attCmid = parsedCourse.attendanceCmid ?? course.attendanceCmid;
@@ -1553,7 +1598,7 @@ class SpadaSyncService {
     return (authExpired: false, updated: false);
   }
 
-  Future<void> _refreshAttendanceSessions({
+  Future<bool> _refreshAttendanceSessions({
     required SiteProfile site,
     required SiteCourse course,
     required String attUrl,
@@ -1561,12 +1606,14 @@ class SpadaSyncService {
     required int nowMs,
   }) async {
     final allViewUri = Uri.tryParse(attUrl);
-    if (allViewUri == null) return;
+    if (allViewUri == null) return false;
     final params = Map<String, String>.from(allViewUri.queryParameters);
     params['view'] = '5';
     final fullAttUrl = allViewUri.replace(queryParameters: params).toString();
     final attResp = await _getHtml(site, fullAttUrl, nowMs);
-    if (attResp.html != null && !attResp.authExpired) {
+    if (attResp.authExpired) return true;
+    if (attResp.html != null &&
+        SpadaParser.isValidAttendancePageHtml(attResp.html!)) {
       final sessions = SpadaParser.parseAttendanceSessionsHtml(
         course,
         cmid: (attCmid ?? '').toString(),
@@ -1575,6 +1622,70 @@ class SpadaSyncService {
       );
       await _academic.replaceAttendanceSessionsForCourse(course, sessions);
     }
+    return false;
+  }
+
+  /// Penyapuan ringan khusus sesi presensi untuk matkul yang tidak terkena
+  /// pindai penuh pada siklus delta, agar penambahan/penghapusan sesi acak
+  /// oleh dosen pada hari lain ikut terdeteksi dalam 1 siklus latar.
+  Future<bool> _sweepDeltaAttendanceSessions({
+    required SiteProfile site,
+    required List<SiteCourse> activeMonitored,
+    required List<SiteCourse> alreadySynced,
+    required int nowMs,
+  }) async {
+    final syncedIds = alreadySynced.map((c) => c.id).toSet();
+    final minAgeMs = const Duration(minutes: 4).inMilliseconds;
+    final targets = activeMonitored
+        .where(
+          (c) =>
+              !syncedIds.contains(c.id) &&
+              c.baselineSyncedAt != null &&
+              c.attendanceUrl != null &&
+              c.attendanceUrl!.isNotEmpty &&
+              (c.lastSyncedAt == null ||
+                  (nowMs - c.lastSyncedAt!) >= minAgeMs),
+        )
+        .toList(growable: false);
+    if (targets.isEmpty) return false;
+
+    var nextIdx = 0;
+    var authExpiredHit = false;
+    final workerCount = targets.length < 3 ? targets.length : 3;
+    Future<void> runSweepWorker() async {
+      while (true) {
+        if (authExpiredHit ||
+            _isCancelled(site.id) ||
+            nextIdx >= targets.length) {
+          return;
+        }
+        final course = targets[nextIdx++];
+        try {
+          final expired = await _refreshAttendanceSessions(
+            site: site,
+            course: course,
+            attUrl: course.attendanceUrl!,
+            attCmid: course.attendanceCmid,
+            nowMs: nowMs,
+          );
+          if (expired) {
+            authExpiredHit = true;
+            return;
+          }
+          await _academic.updateCourseSyncMetadata(
+            course.id,
+            attendanceCmid: course.attendanceCmid,
+            attendanceUrl: course.attendanceUrl,
+            lastSyncedAt: nowMs,
+          );
+        } catch (_) {}
+      }
+    }
+
+    await Future.wait<void>(
+      List<Future<void>>.generate(workerCount, (_) => runSweepWorker()),
+    );
+    return authExpiredHit;
   }
 
   static String _computeCourseHtmlHash(
@@ -1610,7 +1721,7 @@ class SpadaSyncService {
   }) async {
     if (!course.isCurrentSemester || !course.monitorEnabled) return;
     final dueText = isTask && item.dueAt != null
-        ? ' • Deadline ${_formatReadableDue(item.dueAt!)}'
+        ? ', deadline ${_formatReadableDue(item.dueAt!)}'
         : '';
     final title = isTask
         ? 'Tugas baru · ${course.fullname}'
@@ -2171,11 +2282,27 @@ class SpadaSyncService {
     }
 
     final sessions = await _academic.getMonitorableAttendanceSessions(siteId);
+    final endOfTodayMs = DateTime(
+      nowDt.year,
+      nowDt.month,
+      nowDt.day,
+      23,
+      59,
+      59,
+      999,
+    ).millisecondsSinceEpoch;
     for (final entry in sessions) {
       final s = entry.session;
       if (s.isRecordedPresent) continue;
-      if (nowMs >= s.startAt - const Duration(minutes: 90).inMilliseconds &&
-          nowMs <= s.endAt + const Duration(minutes: 15).inMilliseconds) {
+      // Sertakan sesi terjadwal hari ini (termasuk bila masih beberapa jam lagi)
+      // agar penghapusan sesi oleh dosen (mis. tgl 18 Des dihapus) segera
+      // terdeteksi pada sinkronisasi latar belakang berikutnya.
+      final inTodayWindow =
+          s.startAt <= endOfTodayMs && s.endAt >= nowMs - 15 * 60000;
+      final nearNow =
+          nowMs >= s.startAt - const Duration(minutes: 90).inMilliseconds &&
+              nowMs <= s.endAt + const Duration(minutes: 15).inMilliseconds;
+      if (inTodayWindow || nearNow) {
         result.add(entry.course.id);
       }
     }
@@ -2391,13 +2518,19 @@ class SpadaSyncService {
     if (isFullScanDue) {
       coursesToSync = activeMonitored;
     } else {
-      final knownTaskCmids = <String>{
+      final knownTaskDueByCmid = <String, int?>{
         for (final t in await _academic.getAllTasksForSite(site.id))
-          t.item.remoteCmid,
+          t.item.remoteCmid: t.item.dueAt,
       };
       final coursesWithNewCalendarTask = <String>{};
       for (final entry in calendarEventsByCourse.entries) {
-        if (entry.value.keys.any((cmid) => !knownTaskCmids.contains(cmid))) {
+        final needsSync = entry.value.values.any((ev) {
+          if (ev.category == CourseItemCategory.attendance) return true;
+          if (!knownTaskDueByCmid.containsKey(ev.remoteCmid)) return true;
+          return ev.dueAt != null &&
+              knownTaskDueByCmid[ev.remoteCmid] != ev.dueAt;
+        });
+        if (needsSync) {
           coursesWithNewCalendarTask.add(entry.key);
         }
       }
@@ -2589,6 +2722,15 @@ class SpadaSyncService {
           errorMessage: _networkInterruptedMsg,
         );
       }
+    }
+
+    if (!isFullScanDue) {
+      await _sweepDeltaAttendanceSessions(
+        site: site,
+        activeMonitored: activeMonitored,
+        alreadySynced: coursesToSync,
+        nowMs: nowMs,
+      );
     }
 
     if (isFullScanDue || hashesChanged) {
@@ -3094,6 +3236,17 @@ class SpadaSyncService {
       mergedByCmid.values.toList(growable: false),
       nowMs,
     );
+    try {
+      final keepCmids = <String>{
+        ...mergedByCmid.keys,
+        ...parsedCourse.closedTaskCmids,
+      };
+      final deletedIds =
+          await _academic.pruneMissingCourseItems(course.id, keepCmids);
+      if (deletedIds.isNotEmpty) {
+        await _evaluator.cancelAlarmsForItemIds(deletedIds);
+      }
+    } catch (_) {}
 
     final attUrl = parsedCourse.attendanceUrl ?? course.attendanceUrl;
     final attCmid = parsedCourse.attendanceCmid ?? course.attendanceCmid;
@@ -3677,9 +3830,10 @@ class SpadaSyncService {
     }
     final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
     final nowMs = _clock();
+    final safeForumUrl = normalizeForumUrl(baseOrigin, forumUrl);
     try {
       final res =
-          await _getHtml(site, forumUrl, nowMs, respectSiteCancel: false);
+          await _getHtml(site, safeForumUrl, nowMs, respectSiteCancel: false);
       if (res.authExpired) {
         return const CourseForumDiscussionsFetchResult(
           ok: false,
@@ -3714,6 +3868,24 @@ class SpadaSyncService {
         errorMessage: LogSanitizer.sanitizeError(e),
       );
     }
+  }
+
+  /// Memastikan URL relatif `/view.php?f=...` yang sempat tersimpan tanpa segmen
+  /// `/mod/forum/` diarahkan ke `/mod/forum/view.php?...` agar tidak HTTP 404.
+  static String normalizeForumUrl(String baseOrigin, String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null) return trimmed;
+    if (parsed.path == '/view.php' || parsed.path == 'view.php') {
+      return parsed
+          .replace(path: '/mod/forum/view.php')
+          .toString();
+    }
+    if (!parsed.hasScheme && trimmed.startsWith('view.php')) {
+      return '$baseOrigin/mod/forum/$trimmed';
+    }
+    return trimmed;
   }
 
   /// Mengambil utas lengkap & balasan satu topik forum (`/mod/forum/discuss.php?d=...`).

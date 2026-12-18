@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/academic_provider.dart';
 import '../providers/app_providers.dart';
 import '../providers/spada_session_provider.dart';
 import '../widgets/app_icon.dart';
@@ -11,11 +12,38 @@ import 'profile_screen.dart';
 import 'services_hub_screen.dart';
 
 /// Kerangka navigasi utama dengan 4 tab SPADA UPNYK dan `FloatingDynamicIslandNavbar`.
-class AppShell extends ConsumerWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    final siteId = ref.read(spadaAccountProvider).asData?.value.site.id;
+    if (siteId != null && siteId.isNotEmpty) {
+      ref.invalidate(unreadInboxCountProvider(siteId));
+      ref.invalidate(notificationInboxProvider(siteId));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     ref.watch(powerSnapshotLifecycleProvider);
     final currentTab = ref.watch(spadaTabProvider);
     final account = ref.watch(spadaAccountProvider).asData?.value;

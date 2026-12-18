@@ -103,6 +103,40 @@ class _MemAcademicRepo extends AcademicRepository {
       <String, List<AttendanceSchedule>>{};
 
   @override
+  Future<SiteCourse?> getCourseById(String courseId) async => courses[courseId];
+
+  @override
+  Future<void> setItemManualCompleted(
+    String itemId, {
+    required bool completed,
+    required int nowMs,
+  }) async {
+    final prev = items[itemId];
+    if (prev == null) return;
+    items[itemId] = prev.copyWith(
+      manualCompleted: completed,
+      canToggleCompletion: true,
+      updatedAt: nowMs,
+    );
+  }
+
+  @override
+  Future<List<String>> pruneMissingCourseItems(
+    String courseId,
+    Set<String> keepCmids,
+  ) async {
+    final deleted = <String>[];
+    items.removeWhere((id, it) {
+      if (it.courseId == courseId && !keepCmids.contains(it.remoteCmid)) {
+        deleted.add(id);
+        return true;
+      }
+      return false;
+    });
+    return deleted;
+  }
+
+  @override
   Future<CourseSemesterDiff> upsertEnrolledCourses(
     String siteId,
     List<SiteCourse> incoming,
@@ -744,4 +778,405 @@ void main() {
       expect(academicRepo.courses['spada-batch:70001'], isNotNull);
     },
   );
+
+  test(
+    'QA E2E: penambahan sesi acak (9->10), pengurangan (11->7->hapus4), error HTML presensi aman, dan cancel backup alarm usai Mark as Done',
+    () async {
+      final now = DateTime(2026, 12, 18, 9, 0).millisecondsSinceEpoch;
+      var sessionCountMode = 1; // 1: 9 sesi, 2: 10 sesi, 3: 7 sesi, 4: error page
+      var includeTask = true;
+
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            final u = options.uri.toString();
+            if (u.contains('/mod/attendance/view.php')) {
+              if (sessionCountMode == 4) {
+                return handler.resolve(
+                  Response<String>(
+                    requestOptions: options,
+                    statusCode: 200,
+                    data: '<html><body><div class="alert alert-danger">Server sibuk</div></body></html>',
+                  ),
+                );
+              }
+              final targetTotal = switch (sessionCountMode) {
+                1 => 9,
+                2 => 10,
+                3 => 7,
+                _ => 7,
+              };
+              final buf = StringBuffer(
+                '<div class="attfiltercontrols">All sessions</div>'
+                '<table class="generaltable"><thead><tr><th>Date</th><th>Description</th><th>Status</th></tr></thead><tbody>',
+              );
+              for (var i = 0; i < targetTotal; i++) {
+                final day = 1 + i * 7;
+                final mo = day <= 31 ? 'Aug' : 'Sep';
+                final dom = day <= 31 ? day : (day - 31);
+                buf.write(
+                  '<tr><td>Mon $dom $mo 2026 8AM - 9AM</td><td>Sesi ${i + 1}</td><td>Present</td></tr>',
+                );
+              }
+              buf.write('</tbody></table>');
+              return handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: buf.toString(),
+                ),
+              );
+            }
+            if (u.contains('/course/view.php')) {
+              final taskLi = includeTask
+                  ? '''
+                        <li id="module-9001" class="activity assign modtype_assign">
+                          <a class="aalink" href="/mod/assign/view.php?id=9001">
+                            <span class="instancename">Tugas Kelompok 1</span>
+                          </a>
+                        </li>'''
+                  : '';
+              return handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: '''
+                  <div id="region-main">
+                    <div class="section main">
+                      <h3 class="sectionname">Pertemuan</h3>
+                      <ul>
+                        <li id="module-799209" class="activity attendance modtype_attendance">
+                          <a class="aalink" href="/mod/attendance/view.php?id=799209">
+                            <span class="instancename">Presensi</span>
+                          </a>
+                        </li>
+                        $taskLi
+                      </ul>
+                    </div>
+                  </div>
+                  ''',
+                ),
+              );
+            }
+            if (u.contains('/mod/assign/index.php')) {
+              final row = includeTask
+                  ? '<tr><td>Pertemuan</td><td><a href="/mod/assign/view.php?id=9001">Tugas Kelompok 1</a></td><td>Saturday, 19 December 2026, 9:00 AM</td><td>No submission</td><td>-</td></tr>'
+                  : '';
+              return handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: '<table class="generaltable"><tbody>$row</tbody></table>',
+                ),
+              );
+            }
+            if (u.contains('core_completion_update_activity_completion_status_manually')) {
+              return handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: jsonEncode([
+                    {'error': false, 'data': {'status': true, 'warnings': []}}
+                  ]),
+                ),
+              );
+            }
+            return handler.resolve(
+              Response<String>(
+                requestOptions: options,
+                statusCode: 200,
+                data: '<div id="region-main"></div>',
+              ),
+            );
+          },
+        ),
+      );
+
+      final siteRepo = _MemSiteRepo()
+        ..meta = <String, dynamic>{'sesskey': 'sess123', 'userid': '1'};
+      final academicRepo = _MemAcademicRepo();
+      final course = SiteCourse(
+        id: 'spada-qa:51365',
+        siteId: 'spada-qa',
+        remoteCourseId: 51365,
+        shortname: 'IAK',
+        fullname: 'Integrasi Aplikasi Korporasi SI-A (20261)',
+        semesterCode: '20261',
+        viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=51365',
+        attendanceCmid: 799209,
+        attendanceUrl: 'https://spada.upnyk.ac.id/mod/attendance/view.php?id=799209',
+        baselineSyncedAt: now - 60000,
+      );
+      academicRepo.courses[course.id] = course;
+      final taskItem = CourseItem(
+        id: CourseItem.makeId('spada-qa', '9001'),
+        siteId: 'spada-qa',
+        courseId: course.id,
+        remoteCmid: '9001',
+        moduleType: 'assign',
+        category: CourseItemCategory.task,
+        title: 'Tugas Kelompok 1',
+        dueAt: now + const Duration(hours: 12).inMilliseconds,
+        canToggleCompletion: true,
+        firstSeenAt: now - 60000,
+        updatedAt: now - 60000,
+      );
+      academicRepo.items[taskItem.id] = taskItem;
+
+      final cancelledAlarms = <int>[];
+      final evaluator = _TrackingEval(
+        academicRepo: academicRepo,
+        clock: () => now,
+        onCancel: (id) async => cancelledAlarms.add(id),
+      );
+      final sync = SpadaSyncService(
+        sites: siteRepo,
+        academicRepo: academicRepo,
+        evaluator: evaluator,
+        dio: dio,
+        clock: () => now,
+      );
+      final site = SiteProfile(
+        id: 'spada-qa',
+        name: 'SPADA UPNYK',
+        baseUrl: 'https://spada.upnyk.ac.id',
+        loginUrlPattern: '/login/index.php',
+        usernameSelector: '#username',
+        passwordSelector: '#password',
+        submitSelector: '#loginbtn',
+        userAgent: 'Mozilla/5.0',
+        keepAliveUrl: 'https://spada.upnyk.ac.id/my/',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      // 1. Awal: 9 sesi tercatat -> tambah sesi ke-10 -> jadi 10 sesi!
+      await sync.syncCourseOnDemand(site, course.id);
+      expect(academicRepo.sessions[course.id], hasLength(9));
+      expect(evaluator.backupSyncCount, 1);
+
+      sessionCountMode = 2;
+      await sync.syncCourseOnDemand(site, course.id);
+      expect(academicRepo.sessions[course.id], hasLength(10));
+
+      // 2. Dosen hapus 3 sesi (10 -> 7 sesi): hanya 7 tersisa di HP.
+      sessionCountMode = 3;
+      await sync.syncCourseOnDemand(site, course.id);
+      expect(academicRepo.sessions[course.id], hasLength(7));
+
+      // 3. Guard halaman error sementara: sesi tidak boleh terhapus menjadi 0!
+      sessionCountMode = 4;
+      await sync.syncCourseOnDemand(site, course.id);
+      expect(academicRepo.sessions[course.id], hasLength(7));
+
+      // 4. Mark as done langsung menjalankan syncBackupDeadlineAlarms & membatalkan alarm tugas.
+      final beforeBackupCount = evaluator.backupSyncCount;
+      final toggleRes = await sync.toggleTaskManualCompletion(
+        site,
+        taskItem,
+        completed: true,
+      );
+      expect(toggleRes.ok, isTrue);
+      expect(academicRepo.items[taskItem.id]!.isCompleted, isTrue);
+      expect(academicRepo.items[taskItem.id]!.isSubmitted, isFalse);
+      expect(evaluator.backupSyncCount, greaterThan(beforeBackupCount));
+      expect(
+        cancelledAlarms,
+        containsAll(<int>[
+          AcademicReminderEvaluator.deadline5hId(taskItem.id),
+          AcademicReminderEvaluator.deadlineClosedId(taskItem.id),
+        ]),
+      );
+
+      // 5. Dosen menghapus tugas dari SPADA -> item ikut dipangkas & alarm dibatalkan.
+      cancelledAlarms.clear();
+      includeTask = false;
+      await sync.syncCourseOnDemand(site, course.id);
+      expect(academicRepo.items.containsKey(taskItem.id), isFalse);
+      expect(
+        cancelledAlarms,
+        containsAll(<int>[
+          AcademicReminderEvaluator.deadline5hId(taskItem.id),
+          AcademicReminderEvaluator.deadlineClosedId(taskItem.id),
+        ]),
+      );
+    },
+  );
+
+  test(
+    'delta sync (mode Hemat 30m) tetap menyapu sesi presensi hari lain tanpa menunggu full scan 2 jam',
+    () async {
+      final t0 = DateTime(2026, 12, 18, 9, 0).millisecondsSinceEpoch;
+      var currentClockMs = t0;
+      var hasDec24Session = false;
+      var courseViewHits = 0;
+      var attendanceViewHits = 0;
+
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            final u = options.uri.toString();
+            if (u.contains('core_course_get_enrolled_courses_by_timeline')) {
+              return handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: jsonEncode([
+                    {
+                      'error': false,
+                      'data': {
+                        'courses': [
+                          {
+                            'id': 52490,
+                            'fullname': 'Integrasi Aplikasi Korporasi SI-A (20261)',
+                            'shortname': 'IAK',
+                            'startdate': 1755000000,
+                            'viewurl': 'https://spada.upnyk.ac.id/course/view.php?id=52490',
+                            'hidden': false,
+                          },
+                        ],
+                      },
+                    }
+                  ]),
+                ),
+              );
+            }
+            if (u.contains('core_calendar_get_action_events_by_timesort')) {
+              return handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: jsonEncode([
+                    {'error': false, 'data': {'events': []}}
+                  ]),
+                ),
+              );
+            }
+            if (u.contains('/course/view.php')) {
+              courseViewHits++;
+              return handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: '''
+                  <div id="region-main">
+                    <div class="section main">
+                      <h3 class="sectionname">Presensi</h3>
+                      <ul>
+                        <li id="module-794674" class="activity attendance modtype_attendance">
+                          <a class="aalink" href="/mod/attendance/view.php?id=794674">
+                            <span class="instancename">Presensi</span>
+                          </a>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                  ''',
+                ),
+              );
+            }
+            if (u.contains('/mod/attendance/view.php')) {
+              attendanceViewHits++;
+              final extraRow = hasDec24Session
+                  ? '<tr><td>Thu 24 Dec 2026 10AM - 11AM</td><td>Pertemuan Tambahan</td><td>?</td></tr>'
+                  : '';
+              return handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: '''
+                  <div class="attfiltercontrols">All sessions</div>
+                  <table class="generaltable">
+                    <thead><tr><th>Date</th><th>Description</th><th>Status</th></tr></thead>
+                    <tbody>
+                      <tr><td>Fri 11 Dec 2026 1PM - 2PM</td><td>Pertemuan 16</td><td>Present</td></tr>
+                      $extraRow
+                    </tbody>
+                  </table>
+                  ''',
+                ),
+              );
+            }
+            return handler.resolve(
+              Response<String>(
+                requestOptions: options,
+                statusCode: 200,
+                data: '<div id="region-main"></div>',
+              ),
+            );
+          },
+        ),
+      );
+
+      final siteRepo = _MemSiteRepo()
+        ..meta = <String, dynamic>{'sesskey': 'sess123', 'userid': '1'};
+      final academicRepo = _MemAcademicRepo();
+      final evaluator = _TrackingEval(
+        academicRepo: academicRepo,
+        clock: () => currentClockMs,
+      );
+      final sync = SpadaSyncService(
+        sites: siteRepo,
+        academicRepo: academicRepo,
+        evaluator: evaluator,
+        dio: dio,
+        clock: () => currentClockMs,
+      );
+      final site = SiteProfile(
+        id: 'spada-sweep',
+        name: 'SPADA UPNYK',
+        baseUrl: 'https://spada.upnyk.ac.id',
+        loginUrlPattern: '/login/index.php',
+        usernameSelector: '#username',
+        passwordSelector: '#password',
+        submitSelector: '#loginbtn',
+        userAgent: 'Mozilla/5.0',
+        keepAliveUrl: 'https://spada.upnyk.ac.id/my/',
+        createdAt: t0,
+        updatedAt: t0,
+      );
+
+      // Sinkron awal.
+      await sync.syncSite(site, forceFullScan: true);
+      expect(academicRepo.sessions['spada-sweep:52490'], hasLength(1));
+
+      // 30 menit kemudian (mode Hemat): dosen menambah sesi tgl 24 Des tanpa kalender.
+      // Delta sync tetap menyapu attendance/view.php tanpa mengulang course/view!
+      currentClockMs += const Duration(minutes: 30).inMilliseconds;
+      hasDec24Session = true;
+      courseViewHits = 0;
+      attendanceViewHits = 0;
+
+      final deltaRes = await sync.syncSite(
+        site,
+        forceFullScan: false,
+        fullScanMinAge: const Duration(minutes: 60),
+      );
+      expect(deltaRes.ok, isTrue);
+      expect(courseViewHits, 0);
+      expect(attendanceViewHits, 1);
+      expect(academicRepo.sessions['spada-sweep:52490'], hasLength(2));
+    },
+  );
+}
+
+class _TrackingEval extends AcademicReminderEvaluator {
+  _TrackingEval({
+    required super.academicRepo,
+    super.clock,
+    super.onCancel,
+  });
+
+  int backupSyncCount = 0;
+
+  @override
+  Future<int> evaluateSite(SiteProfile site) async => 0;
+
+  @override
+  Future<void> syncBackupDeadlineAlarms(SiteProfile site) async {
+    backupSyncCount++;
+    await super.syncBackupDeadlineAlarms(site);
+  }
 }

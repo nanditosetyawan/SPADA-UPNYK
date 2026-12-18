@@ -448,6 +448,44 @@ class AcademicRepository {
     return rows.map(CourseItem.fromMap).toList(growable: false);
   }
 
+  /// Menghapus item mata kuliah (`course_items`) yang sudah benar-benar
+  /// dihapus dosen dari SPADA (tidak ada lagi di daftar aktif maupun tertutup)
+  /// dan mengembalikan daftar `id` item terhapus agar alarm OS-nya dibatalkan.
+  Future<List<String>> pruneMissingCourseItems(
+    String courseId,
+    Set<String> keepCmids,
+  ) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      AppDatabase.tableCourseItems,
+      columns: const <String>['id', 'remote_cmid'],
+      where: 'course_id = ?',
+      whereArgs: <Object?>[courseId],
+    );
+    final toDeleteIds = <String>[];
+    for (final row in rows) {
+      final id = row['id'] as String?;
+      final cmid = row['remote_cmid'] as String?;
+      if (id != null && cmid != null && !keepCmids.contains(cmid)) {
+        toDeleteIds.add(id);
+      }
+    }
+    if (toDeleteIds.isNotEmpty) {
+      await db.transaction((txn) async {
+        for (var i = 0; i < toDeleteIds.length; i += 200) {
+          final chunk = toDeleteIds.skip(i).take(200).toList(growable: false);
+          final placeholders = List<String>.filled(chunk.length, '?').join(',');
+          await txn.delete(
+            AppDatabase.tableCourseItems,
+            where: 'id IN ($placeholders)',
+            whereArgs: chunk,
+          );
+        }
+      });
+    }
+    return toDeleteIds;
+  }
+
   Future<List<CourseTaskWithCourse>> getAllTasksForSite(
     String siteId, {
     bool currentSemesterOnly = true,
@@ -1141,6 +1179,11 @@ class AcademicRepository {
       );
       await txn.delete(
         AppDatabase.tableNotificationInbox,
+        where: 'site_id = ?',
+        whereArgs: [siteId],
+      );
+      await txn.delete(
+        AppDatabase.tablePendingBackupAlarms,
         where: 'site_id = ?',
         whereArgs: [siteId],
       );

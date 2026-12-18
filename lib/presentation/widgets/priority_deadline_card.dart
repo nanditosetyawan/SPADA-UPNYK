@@ -250,7 +250,7 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                   Positioned.fill(
                     child: IgnorePointer(
                       child: CustomPaint(
-                        painter: _PriorityCornerBeaconPainter(
+                        painter: PriorityCornerBeaconPainter(
                           primaryWash: cornerWashPrimary,
                           secondaryWash: cornerWashSecondary,
                           arcTint: accentColor,
@@ -815,8 +815,9 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
   }
 }
 
-class _PriorityCornerBeaconPainter extends CustomPainter {
-  const _PriorityCornerBeaconPainter({
+/// Pelukis kanopi sudut kanan atas untuk kartu agenda & deadline prioritas.
+class PriorityCornerBeaconPainter extends CustomPainter {
+  const PriorityCornerBeaconPainter({
     required this.primaryWash,
     required this.secondaryWash,
     required this.arcTint,
@@ -890,7 +891,7 @@ class _PriorityCornerBeaconPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _PriorityCornerBeaconPainter oldDelegate) {
+  bool shouldRepaint(covariant PriorityCornerBeaconPainter oldDelegate) {
     return oldDelegate.primaryWash != primaryWash ||
         oldDelegate.secondaryWash != secondaryWash ||
         oldDelegate.arcTint != arcTint;

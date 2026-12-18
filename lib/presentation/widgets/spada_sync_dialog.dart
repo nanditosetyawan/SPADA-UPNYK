@@ -23,7 +23,11 @@ import 'spada_auth_dialogs.dart';
 
 /// Menginvalidasi seluruh provider akademik & akun SPADA setelah sinkronisasi
 /// selesai atau setiap kali satu mata kuliah selesai dipindai secara live.
-void invalidateSpadaAcademicProviders(WidgetRef ref, String siteId) {
+void invalidateSpadaAcademicProviders(
+  WidgetRef ref,
+  String siteId, {
+  bool includeCalendarRemote = true,
+}) {
   ref.invalidate(
     courseSummariesProvider((siteId: siteId, currentOnly: true)),
   );
@@ -34,7 +38,9 @@ void invalidateSpadaAcademicProviders(WidgetRef ref, String siteId) {
   ref.invalidate(siteTasksProvider((siteId: siteId, currentOnly: false)));
   ref.invalidate(siteSchedulesProvider(siteId));
   ref.invalidate(siteAttendanceSessionsProvider(siteId));
-  ref.invalidate(calendarMonthEventsProvider);
+  if (includeCalendarRemote) {
+    ref.invalidate(calendarMonthEventsProvider);
+  }
   ref.invalidate(notificationInboxProvider(siteId));
   ref.invalidate(unreadInboxCountProvider(siteId));
   ref.invalidate(spadaAccountProvider);
@@ -47,6 +53,7 @@ void invalidateSpadaAcademicProvidersWithContainer(
   ProviderContainer container,
   String siteId, {
   bool includeAccount = true,
+  bool includeCalendarRemote = true,
 }) {
   try {
     container.invalidate(
@@ -63,7 +70,9 @@ void invalidateSpadaAcademicProvidersWithContainer(
     );
     container.invalidate(siteSchedulesProvider(siteId));
     container.invalidate(siteAttendanceSessionsProvider(siteId));
-    container.invalidate(calendarMonthEventsProvider);
+    if (includeCalendarRemote) {
+      container.invalidate(calendarMonthEventsProvider);
+    }
     container.invalidate(notificationInboxProvider(siteId));
     container.invalidate(unreadInboxCountProvider(siteId));
     if (includeAccount) {
@@ -584,6 +593,7 @@ Future<SpadaSyncOutcome?> runSpadaSyncWithDialog({
               container,
               site.id,
               includeAccount: false,
+              includeCalendarRemote: false,
             );
             SpadaSyncSessionManager.notifyDataChanged();
           }

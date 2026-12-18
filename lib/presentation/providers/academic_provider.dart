@@ -230,16 +230,26 @@ final forumThreadProvider = FutureProvider.autoDispose.family<
 });
 
 final notificationInboxProvider = FutureProvider.autoDispose
-    .family<List<NotificationInboxItem>, String>((ref, siteId) {
-  return ref.watch(notificationInboxRepositoryProvider).getForSite(siteId);
+    .family<List<NotificationInboxItem>, String>((ref, siteId) async {
+  final repo = ref.watch(notificationInboxRepositoryProvider);
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
+  try {
+    await repo.purgeExpired(siteId, nowMs);
+    await repo.reconcileDueBackupAlarms(siteId, nowMs);
+  } catch (_) {}
+  return repo.getForSite(siteId);
 });
 
 final unreadInboxCountProvider =
     FutureProvider.autoDispose.family<int, String>((ref, siteId) async {
   try {
-    return await ref
-        .watch(notificationInboxRepositoryProvider)
-        .unreadCountForSite(siteId);
+    final repo = ref.watch(notificationInboxRepositoryProvider);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    try {
+      await repo.purgeExpired(siteId, nowMs);
+      await repo.reconcileDueBackupAlarms(siteId, nowMs);
+    } catch (_) {}
+    return await repo.unreadCountForSite(siteId);
   } catch (_) {
     // Fallback aman bila DB belum diinisialisasi di environment pengujian widget.
     return 0;

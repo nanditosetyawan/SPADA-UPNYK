@@ -163,12 +163,26 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
         builder: (_) => BrowserScreen(site: widget.site, initialUrl: url),
       ),
     );
-    BrowserScreen.takeLastVisitedUrls(widget.site.id);
+    final visited = BrowserScreen.takeLastVisitedUrls(widget.site.id);
     if (!mounted) return;
     ref.read(secureVaultProvider).invalidateSiteCache(widget.site.id);
-    if ((authenticated ?? false) ||
-        widget.site.authStatus == AuthStatus.active) {
-      await _syncCourse(silentOnAuthError: true);
+    SiteProfile latestSite = widget.site;
+    try {
+      latestSite = await ref.read(siteRepositoryProvider).getById(widget.site.id) ??
+          widget.site;
+    } catch (_) {}
+    if (!mounted) return;
+    await syncIfMissingAfterBrowserReturn(
+      context: context,
+      ref: ref,
+      site: latestSite,
+      authenticated: authenticated ?? false,
+      targetCourseId: widget.courseId,
+      visitedUrls: visited,
+    );
+    if (mounted) {
+      ref.invalidate(courseDetailProvider(widget.courseId));
+      invalidateSpadaAcademicProviders(ref, widget.site.id);
     }
   }
 
