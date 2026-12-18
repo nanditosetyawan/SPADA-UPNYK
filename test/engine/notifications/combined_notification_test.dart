@@ -9,6 +9,7 @@ import 'package:webvault/core/constants/spada_preset.dart';
 import 'package:webvault/core/database/app_database.dart';
 import 'package:webvault/core/security/secure_vault_service.dart';
 import 'package:webvault/core/theme/app_tokens.dart';
+import 'package:webvault/data/models/course_forum.dart';
 import 'package:webvault/data/models/course_item.dart';
 import 'package:webvault/data/models/course_summary.dart';
 import 'package:webvault/data/models/notification_inbox_item.dart';
@@ -33,6 +34,8 @@ import 'package:webvault/presentation/providers/academic_provider.dart';
 import 'package:webvault/presentation/providers/app_providers.dart';
 import 'package:webvault/presentation/providers/service_status_provider.dart';
 import 'package:webvault/presentation/providers/spada_session_provider.dart';
+import 'package:webvault/presentation/screens/course_detail_screen.dart';
+import 'package:webvault/presentation/screens/course_forum_screen.dart';
 import 'package:webvault/presentation/screens/home_screen.dart';
 import 'package:webvault/presentation/screens/notification_inbox_screen.dart';
 import 'package:webvault/presentation/screens/settings_screen.dart';
@@ -89,6 +92,15 @@ class _MemAcademicRepo extends AcademicRepository {
     bool currentSemesterOnly = true,
   }) async =>
       cleared ? const <SiteCourse>[] : courses;
+
+  @override
+  Future<SiteCourse?> getCourseById(String id) async {
+    if (cleared) return null;
+    for (final c in courses) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
 
   @override
   Future<void> clearAllAcademicDataForSite(String siteId) async {
@@ -857,7 +869,7 @@ void main() {
     );
 
     testWidgets(
-      'Skenario 12: Card panjang di Kotak Notifikasi bersifat expandable halus (<=2400 karakter disimpan penuh, tap toggle tanpa lompat web)',
+      'Skenario 12: Card pendek langsung direct, card panjang 1x expand tanpa tombol -> 1x klik lagi direct, close halaman mereset expand, & empty state centered tanpa tombol',
       (tester) async {
         final fullAnnouncement = List<String>.filled(
           18,
@@ -866,7 +878,6 @@ void main() {
         expect(fullAnnouncement.length, greaterThan(600));
         expect(fullAnnouncement.length, lessThan(2400));
 
-        // 1. Parser menarik fullmessage saat smallmessage terpotong "..." dan batas simpan baru 2400 tidak memotong di 320.
         final parsedLong = SpadaParser.parsePopupNotificationsJson(
           jsonEncode([
             {
@@ -909,7 +920,9 @@ void main() {
         );
 
         final inboxRepo = _MemInboxRepo();
+        final academicRepo = _MemAcademicRepo(<SiteCourse>[course]);
         await inboxRepo.insertIfNew(inboxItem);
+        // Notifikasi pendek khas receipt -> 1x tap langsung direct ke detail matkul tanpa expand.
         await inboxRepo.insertIfNew(
           NotificationInboxItem(
             id: NotificationInboxItem.makeId(site.id, 'spada:9202'),
@@ -919,9 +932,9 @@ void main() {
             externalId: 'spada:9202',
             courseId: course.id,
             courseName: course.fullname,
-            title: 'Tugas 2',
-            body: 'Terkumpul.',
-            targetUrl: 'https://spada.upnyk.ac.id/mod/assign/view.php?id=800',
+            title: 'Tugas Evaluasi Akhir terkumpul',
+            body: 'Pengumpulan tugas berhasil tercatat.',
+            targetUrl: course.viewUrl,
             isRead: true,
             createdAt: DateTime.now().millisecondsSinceEpoch - 60000,
             receivedAt: DateTime.now().millisecondsSinceEpoch - 60000,
@@ -933,39 +946,84 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              notificationInboxRepositoryProvider.overrideWithValue(inboxRepo),
-              notificationInboxProvider.overrideWith(
-                (ref, id) => inboxRepo.getForSite(id),
+        Widget buildScopedInboxHost() => ProviderScope(
+              overrides: [
+                secureVaultProvider.overrideWithValue(_MemVault()),
+                academicRepositoryProvider.overrideWithValue(academicRepo),
+                notificationInboxRepositoryProvider.overrideWithValue(inboxRepo),
+                notificationInboxProvider.overrideWith(
+                  (ref, id) => inboxRepo.getForSite(id),
+                ),
+                unreadInboxCountProvider.overrideWith(
+                  (ref, id) => inboxRepo.unreadCountForSite(id),
+                ),
+                courseForumsProvider.overrideWith(
+                  (ref, arg) async => const CourseForumIndexFetchResult(ok: true),
+                ),
+                courseSummariesProvider.overrideWith((ref, arg) async => const []),
+                courseDetailProvider(course.id).overrideWith(
+                  (ref) async => CourseDetailData(
+                    course: course,
+                    items: const [],
+                    sessions: const [],
+                    schedules: const [],
+                  ),
+                ),
+              ],
+              child: MaterialApp(
+                theme: AppTheme.light(),
+                home: Builder(
+                  builder: (ctx) => Scaffold(
+                    body: Center(
+                      child: ElevatedButton(
+                        key: const ValueKey<String>('open_inbox_host'),
+                        onPressed: () {
+                          Navigator.of(ctx).push<void>(
+                            MaterialPageRoute<void>(
+                              builder: (_) => NotificationInboxScreen(site: site),
+                            ),
+                          );
+                        },
+                        child: const Text('Buka Inbox'),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-              unreadInboxCountProvider.overrideWith(
-                (ref, id) => inboxRepo.unreadCountForSite(id),
-              ),
-            ],
-            child: MaterialApp(
-              theme: AppTheme.light(),
-              home: NotificationInboxScreen(site: site),
-            ),
-          ),
-        );
+            );
+
+        await tester.pumpWidget(buildScopedInboxHost());
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('open_inbox_host')));
         await tester.pumpAndSettle();
 
         final longCardFinder =
             find.byKey(const ValueKey<String>('inbox_item_spada:9201'));
-        final shortOpenFinder =
-            find.byKey(const ValueKey<String>('inbox_open_spada:9202'));
-        final longOpenFinder =
-            find.byKey(const ValueKey<String>('inbox_open_spada:9201'));
+        final shortCardFinder =
+            find.byKey(const ValueKey<String>('inbox_item_spada:9202'));
 
         expect(longCardFinder, findsOneWidget);
-        expect(shortOpenFinder, findsNothing);
-        expect(longOpenFinder, findsNothing);
+        expect(shortCardFinder, findsOneWidget);
+        expect(find.text('Buka Forum'), findsNothing);
+        expect(find.text('Buka Aktivitas'), findsNothing);
+        expect(find.text('Tutup'), findsNothing);
         expect(find.text('1 belum dibaca'), findsOneWidget);
 
+        // Card pendek (spada:9202): tap 1x langsung direct ke halaman tujuan tanpa expand.
+        await tester.tap(shortCardFinder);
+        await tester.pumpAndSettle();
+        expect(find.byType(CourseDetailScreen), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(CourseDetailScreen),
+            matching: find.byTooltip('Kembali'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(NotificationInboxScreen), findsOneWidget);
+
         final collapsedSize = tester.getSize(longCardFinder);
-        // Tap pertama: card membesar mulus tanpa pindah halaman & menandai dibaca.
+        // Card panjang: tap 1 -> expand mulus tanpa memunculkan tombol apa pun & tandai dibaca.
         await tester.tap(longCardFinder);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 140));
@@ -976,19 +1034,79 @@ void main() {
         final expandedSize = tester.getSize(longCardFinder);
         expect(expandedSize.height, greaterThan(midSize.height));
         expect(find.byType(NotificationInboxScreen), findsOneWidget);
-        expect(longOpenFinder, findsOneWidget);
-        expect(find.text('Buka Forum'), findsOneWidget);
-        expect(find.text('Tutup'), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('inbox_open_spada:9201')),
+            findsNothing);
+        expect(find.text('Buka Forum'), findsNothing);
+        expect(find.text('Tutup'), findsNothing);
         expect(find.text('1 belum dibaca'), findsNothing);
 
-        // Tap kedua di area atas card yg masih terlihat di viewport: kembali menguncup ke tinggi semula.
+        // Close halaman Notifikasi -> buka kembali -> expand otomatis tertutup.
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NotificationInboxScreen),
+            matching: find.byTooltip('Kembali'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('open_inbox_host')));
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(longCardFinder).height,
+          closeTo(collapsedSize.height, 1.5),
+        );
+
+        // Expand lalu tap ke-2 -> langsung direct ke CourseForumScreen tujuan!
+        await tester.tap(longCardFinder);
+        await tester.pumpAndSettle();
         await tester.tapAt(
           tester.getTopLeft(longCardFinder) + const Offset(48, 28),
         );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(find.byType(CourseForumScreen), findsOneWidget);
+
+        // Empty state di semua tab (Pengingat, Resmi SPADA, Semua) tanpa tombol Periksa Notifikasi & rata tengah vertikal.
+        final emptyRepo = _MemInboxRepo();
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              secureVaultProvider.overrideWithValue(_MemVault()),
+              notificationInboxRepositoryProvider.overrideWithValue(emptyRepo),
+              notificationInboxProvider.overrideWith(
+                (ref, id) => emptyRepo.getForSite(id),
+              ),
+              unreadInboxCountProvider.overrideWith(
+                (ref, id) => emptyRepo.unreadCountForSite(id),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: NotificationInboxScreen(site: site),
+            ),
+          ),
+        );
         await tester.pumpAndSettle();
-        final reCollapsedSize = tester.getSize(longCardFinder);
-        expect(reCollapsedSize.height, closeTo(collapsedSize.height, 1.5));
-        expect(longOpenFinder, findsNothing);
+
+        for (final tab in <String>['Semua', 'Resmi SPADA', 'Pengingat']) {
+          await tester.tap(find.text(tab));
+          await tester.pumpAndSettle();
+          expect(find.text('Periksa Notifikasi'), findsNothing);
+        }
+
+        // Cek posisi rata tengah vertikal dinamis di tab Pengingat pada tinggi 760.
+        final emptyMsg = find.text(
+          'Belum ada riwayat pengingat deadline, materi baru, atau presensi dari aplikasi.',
+        );
+        expect(emptyMsg, findsOneWidget);
+        final msgCenterY = tester.getCenter(emptyMsg).dy;
+        expect(msgCenterY, inInclusiveRange(360.0, 560.0));
+
+        // Pastikan tetap dinamis rata tengah pada layar kecil 300x640 tanpa overflow.
+        tester.view.physicalSize = const Size(300, 640);
+        await tester.pumpAndSettle();
+        final smallCenterY = tester.getCenter(emptyMsg).dy;
+        expect(smallCenterY, inInclusiveRange(290.0, 470.0));
         expect(tester.takeException(), isNull);
       },
     );

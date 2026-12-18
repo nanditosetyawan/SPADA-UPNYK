@@ -15,6 +15,7 @@ import '../providers/app_providers.dart';
 import '../providers/service_status_provider.dart';
 import '../providers/site_list_provider.dart';
 import '../providers/spada_session_provider.dart';
+import '../providers/tutorial_provider.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_auth_dialogs.dart';
@@ -58,6 +59,9 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
         _book = book;
         _loading = false;
       });
+      ref
+          .read(tutorialProvider.notifier)
+          .updateCredentialsContext(hasSavedCredential: book.items.isNotEmpty);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -95,6 +99,12 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
 
     final config = await vault.readSecurityConfig();
     await screenSec.enable();
+    final tutorial = ref.read(tutorialProvider.notifier);
+    final wasAddTutorialStep = _book.items.isEmpty &&
+        ref.read(tutorialProvider).step == TutorialStep.postCredLongPress;
+    if (wasAddTutorialStep) {
+      tutorial.setPausedForModal(true);
+    }
 
     SiteCredentials? created;
     try {
@@ -105,6 +115,10 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
       );
     } finally {
       await screenSec.restore(globalFlagSecure: config.globalFlagSecure);
+      if (mounted && wasAddTutorialStep) {
+        tutorial.setPausedForModal(false);
+        tutorial.completeStep(TutorialStep.postCredLongPress);
+      }
     }
 
     if (created == null || !mounted) return;
@@ -202,6 +216,12 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
       return (status: BiometricResult.success, credentials: freshTarget);
     }
 
+    final wasCredLongPressStep =
+        ref.read(tutorialProvider).step == TutorialStep.postCredLongPress;
+    final tutorial = ref.read(tutorialProvider.notifier);
+    if (wasCredLongPressStep) {
+      tutorial.setPausedForModal(true);
+    }
     SiteCredentials? edited;
     try {
       if (!mounted) return;
@@ -227,6 +247,10 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
       );
     } finally {
       await screenSec.restore(globalFlagSecure: config.globalFlagSecure);
+      if (mounted && wasCredLongPressStep) {
+        tutorial.setPausedForModal(false);
+        tutorial.completeStep(TutorialStep.postCredLongPress);
+      }
     }
 
     if (!editAuthorized || edited == null || !mounted) return;
@@ -330,9 +354,18 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
       backgroundColor: AppColors.bgCanvas,
       body: Column(
         children: [
-          const SoftSubPageHeader(
+          SoftSubPageHeader(
             title: 'Kredensial',
             subtitle: 'Pilih akun default untuk anti logout',
+            backButtonKey: TutorialTargets.keyOf(
+              TutorialTargetId.credentialsBackBtn,
+            ),
+            onBack: () {
+              ref
+                  .read(tutorialProvider.notifier)
+                  .completeStep(TutorialStep.postBackFromCredentials);
+              Navigator.of(context).maybePop();
+            },
           ),
           Expanded(
             child: ListView(
@@ -343,8 +376,15 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
                 AppSpacing.subPageBottomPadding(context),
               ),
               children: [
-                _DashedAddCredentialCard(
-                  onTap: _busy ? null : _openAddDialog,
+                KeyedSubtree(
+                  key: (!_loading && _book.items.isEmpty)
+                      ? TutorialTargets.keyOf(
+                          TutorialTargetId.credentialsItemTarget,
+                        )
+                      : null,
+                  child: _DashedAddCredentialCard(
+                    onTap: _busy ? null : _openAddDialog,
+                  ),
                 ),
                 const SizedBox(height: 18),
                 if (_loading)
@@ -377,11 +417,29 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
                   for (var i = 0; i < _book.items.length; i++) ...[
                     if (i > 0) const SizedBox(height: 12),
                     _CredentialAccountTile(
+                      key: i == 0
+                          ? TutorialTargets.keyOf(
+                              TutorialTargetId.credentialsItemTarget,
+                            )
+                          : null,
                       creds: _book.items[i],
                       selected:
                           _book.defaultUsername == _book.items[i].username,
-                      onSelect: () =>
-                          unawaited(_selectDefault(_book.items[i].username)),
+                      onSelect: () {
+                        if (i == 0 &&
+                            ref.read(tutorialProvider).step ==
+                                TutorialStep.postCredLongPress) {
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Tekan & tahan kartu ini untuk membuka menu edit.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        unawaited(_selectDefault(_book.items[i].username));
+                      },
                       onDelete: () =>
                           unawaited(_removeAccount(_book.items[i].username)),
                       onLongPress: (rect) => unawaited(
@@ -500,6 +558,7 @@ class _DashedRRectPainter extends CustomPainter {
 
 class _CredentialAccountTile extends StatelessWidget {
   const _CredentialAccountTile({
+    super.key,
     required this.creds,
     required this.selected,
     required this.onSelect,

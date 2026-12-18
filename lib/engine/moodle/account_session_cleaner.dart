@@ -80,8 +80,9 @@ class AccountSessionCleaner {
 
     // 4. Batalkan seluruh alarm/notifikasi terjadwal akun lama di OS.
     try {
-      await (localNotifications ?? LocalNotificationService.instance)
-          .cancelAllNotifications();
+      final notif = localNotifications ?? LocalNotificationService.instance;
+      await notif.cancelManualActionRequired(site.id);
+      await notif.cancelAllNotifications();
     } catch (_) {}
 
     // 5. Hapus cookie brankas & WebView bila diminta.
@@ -95,9 +96,23 @@ class AccountSessionCleaner {
     }
     if (clearWebViewCookies) {
       try {
-        await CookieManager.instance().deleteCookies(
-          url: WebUri(site.baseUrl),
-        );
+        final cm = CookieManager.instance();
+        final baseUri = Uri.parse(site.baseUrl);
+        final webUri = WebUri(site.baseUrl);
+        final list = await cm.getCookies(url: webUri);
+        for (final c in list) {
+          await cm.deleteCookie(
+            url: webUri,
+            name: c.name,
+            path: c.path ?? '/',
+            domain: c.domain,
+          );
+        }
+        await cm.deleteCookies(url: webUri);
+        if (baseUri.host.isNotEmpty) {
+          await cm.deleteCookies(url: webUri, domain: baseUri.host);
+          await cm.deleteCookies(url: webUri, domain: '.${baseUri.host}');
+        }
       } catch (_) {}
     }
 

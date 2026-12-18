@@ -13,9 +13,11 @@ import '../../engine/background/keep_alive_worker.dart';
 import '../../engine/moodle/account_session_cleaner.dart';
 import '../../engine/moodle/spada_avatar_helper.dart';
 import '../../engine/moodle/spada_sync_service.dart';
+import '../../engine/notifications/local_notification_service.dart';
 import '../providers/app_providers.dart';
 import '../providers/service_status_provider.dart';
 import '../providers/site_list_provider.dart';
+import '../providers/spada_session_provider.dart';
 import '../screens/browser_screen.dart';
 import 'app_icon.dart';
 import 'soft_components.dart';
@@ -34,6 +36,7 @@ final spadaAutoLoginRunnerProvider = Provider<HttpFormReauthRunner>((ref) {
     circuitBreaker: BrowserScreen.sharedBreaker,
     dio: dio,
     logs: ref.watch(sessionLogRepositoryProvider),
+    freshClientPerAttempt: true,
   );
 });
 
@@ -234,7 +237,7 @@ Future<void> startSpadaLoginFlow({
     ref: ref,
     site: latestSite,
     forceFullScan: true,
-    onBeforeSync: (setStage) async {
+    onBeforeSyncCancellable: (setStage, cancelToken) async {
       setStage(
         SpadaSyncProgress(
           stage: SpadaSyncStage.connecting,
@@ -242,16 +245,25 @@ Future<void> startSpadaLoginFlow({
           detail: 'Akun ${updatedBook.defaultUsername ?? choice.username}',
         ),
       );
-      final authRes = await runner.reauthenticate(latestSite);
+      final authRes = await runner.reauthenticate(
+        latestSite,
+        cancelToken: cancelToken,
+      );
+      if (cancelToken.isCancelled) return false;
       if (authRes.isSuccess) {
         await _syncAfterHttpAutoLogin(
           repo: repo,
           site: latestSite,
           username: chosenUser,
         );
+        unawaited(
+          LocalNotificationService.instance
+              .cancelManualActionRequired(latestSite.id),
+        );
         await siteListNotifier.refresh();
+        ref.invalidate(spadaSiteProvider);
+        ref.invalidate(spadaAccountProvider);
         await statusNotifier.refresh();
-        await statusNotifier.reloadSitesIfRunning();
         return true;
       }
       if (authRes.status == HttpFormReauthStatus.captchaRequired ||
@@ -291,7 +303,9 @@ Future<void> startSpadaLoginFlow({
       targetUrl: targetUrl,
     );
   } else if (outcome != null && outcome.ok && context.mounted) {
+    await siteListNotifier.refresh();
     invalidateSpadaAcademicProviders(ref, latestSite.id);
+    unawaited(statusNotifier.reloadSitesIfRunning());
   }
 }
 
@@ -305,6 +319,7 @@ Future<void> _syncAfterHttpAutoLogin({
     ...meta,
     'username': username,
     'manualLogout': false,
+    'reauthAttempts': <int>[],
     'lastKeepAliveAt': DateTime.now().millisecondsSinceEpoch,
     'updatedAt': DateTime.now().millisecondsSinceEpoch,
   });
@@ -314,32 +329,34 @@ Future<void> _syncAfterHttpAutoLogin({
     await repo.attachDisplayNameToCredential(site.id, username, freshName);
   }
 
-  // Bila halaman /my/ belum diambil saat reauth, pastikan nama & avatar
-  // ikut segar lewat Dio keep-alive.
-  if ((freshName == null || freshName.isEmpty) ||
-      (meta['avatarUrl']?.toString().trim().isEmpty ?? true)) {
-    final dio = TlsTrustHelper.createConfiguredDio();
-    try {
-      final ka = KeepAliveWorker(repo, dio: dio);
-      await ka.ping(site);
-      final refreshedMeta = await repo.readSessionMeta(site.id);
-      final name = refreshedMeta?['displayName']?.toString().trim();
-      if (name != null && name.isNotEmpty) {
-        await repo.attachDisplayNameToCredential(site.id, username, name);
+  // Bila halaman /my/ belum memuat nama/avatar saat reauth, segarkan secara
+  // non-blocking di latar agar sinkronisasi utama langsung berjalan tanpa jeda.
+  if (freshName == null || freshName.isEmpty) {
+    unawaited(() async {
+      final dio = TlsTrustHelper.createConfiguredDio()
+        ..options.connectTimeout = const Duration(seconds: 6)
+        ..options.receiveTimeout = const Duration(seconds: 8);
+      try {
+        final ka = KeepAliveWorker(repo, dio: dio);
+        await ka.ping(site);
+        final refreshedMeta = await repo.readSessionMeta(site.id);
+        final name = refreshedMeta?['displayName']?.toString().trim();
+        if (name != null && name.isNotEmpty) {
+          await repo.attachDisplayNameToCredential(site.id, username, name);
+        }
+        final avatarUrl = refreshedMeta?['avatarUrl']?.toString().trim();
+        if (avatarUrl != null && avatarUrl.isNotEmpty) {
+          await SpadaAvatarHelper.syncAvatarToLocalCache(
+            site: site,
+            sites: repo,
+            avatarUrl: avatarUrl,
+          );
+        }
+      } catch (_) {
+      } finally {
+        dio.close(force: true);
       }
-      final avatarUrl = refreshedMeta?['avatarUrl']?.toString().trim();
-      if (avatarUrl != null && avatarUrl.isNotEmpty) {
-        await SpadaAvatarHelper.syncAvatarToLocalCache(
-          site: site,
-          sites: repo,
-          avatarUrl: avatarUrl,
-          dio: dio,
-        );
-      }
-    } catch (_) {
-    } finally {
-      dio.close(force: true);
-    }
+    }());
   }
 }
 
@@ -359,12 +376,18 @@ Future<void> _openWebLoginAndSync({
     ),
   );
   if (!context.mounted) return;
+  await ref.read(siteListProvider.notifier).refresh();
+  final freshSite = await ref.read(siteRepositoryProvider).getById(site.id) ?? site;
+  if (!context.mounted) return;
   await syncIfMissingAfterBrowserReturn(
     context: context,
     ref: ref,
-    site: site,
+    site: freshSite,
     authenticated: authenticated ?? false,
   );
+  if ((authenticated ?? false) && context.mounted) {
+    unawaited(ref.read(serviceStatusProvider.notifier).reloadSitesIfRunning());
+  }
 }
 
 class _AntSavedLoginDialog extends StatefulWidget {

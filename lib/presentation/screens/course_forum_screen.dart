@@ -339,29 +339,6 @@ class _ForumDiscussionListBody extends ConsumerWidget {
               ),
               const SizedBox(height: 12),
             ],
-            if (report.introText.isNotEmpty) ...[
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: AppColors.infoBg.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(AppRadii.card),
-                  border: Border.all(
-                    color: AppColors.portalIconRing,
-                    width: 1,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Text(
-                    report.introText,
-                    style: AppTextStyles.body.copyWith(
-                      fontSize: 13,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
             if (discussions.isEmpty)
               _ForumEmptyTopicsCard(
                 forumName: report.forumName,
@@ -1053,7 +1030,7 @@ class _ForumEmptyTopicsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 48, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 108, 16, 24),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 300),

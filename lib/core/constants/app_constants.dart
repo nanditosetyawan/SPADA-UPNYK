@@ -51,7 +51,7 @@ abstract final class AppConstants {
 
   // Keamanan aplikasi & profil baterai Watchdog.
   static const int defaultAutoLockTimeoutSec = 600;
-  static const bool defaultBiometricEnabled = true;
+  static const bool defaultBiometricEnabled = false;
   static const bool defaultGlobalFlagSecure = false;
   static const String defaultBatteryMode = 'saver';
 }

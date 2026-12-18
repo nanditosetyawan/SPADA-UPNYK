@@ -9,7 +9,9 @@ import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
 import '../../engine/moodle/spada_sync_service.dart';
 import '../providers/academic_provider.dart';
+import '../providers/app_providers.dart';
 import '../widgets/app_icon.dart';
+import '../widgets/course_banner_card.dart';
 import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_skeleton.dart';
@@ -24,10 +26,12 @@ class CourseGradesScreen extends ConsumerStatefulWidget {
     super.key,
     required this.site,
     required this.course,
+    this.accentColor,
   });
 
   final SiteProfile site;
   final SiteCourse course;
+  final Color? accentColor;
 
   @override
   ConsumerState<CourseGradesScreen> createState() => _CourseGradesScreenState();
@@ -181,6 +185,33 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
                   );
                 }
 
+                final showAllSemesters =
+                    ref.watch(appSecurityConfigProvider).value?.showAllSemesters ??
+                        false;
+                final summaries = widget.accentColor != null
+                    ? null
+                    : (ref
+                            .watch(
+                              courseSummariesProvider(
+                                (
+                                  siteId: widget.site.id,
+                                  currentOnly: !showAllSemesters,
+                                ),
+                              ),
+                            )
+                            .asData
+                            ?.value ??
+                        ref
+                            .watch(
+                              courseSummariesProvider(
+                                (siteId: widget.site.id, currentOnly: false),
+                              ),
+                            )
+                            .asData
+                            ?.value);
+                final resolvedAccent = widget.accentColor ??
+                    resolveCourseAccentFromSummaries(widget.course, summaries);
+
                 return SoftBounceRefreshScrollView(
                   handoffToHeaderSpinner: true,
                   onRefresh: _refresh,
@@ -195,6 +226,7 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
                       site: widget.site,
                       course: widget.course,
                       report: report,
+                      accentColor: resolvedAccent,
                     ),
                     const SizedBox(height: 18),
                     SectionHeadingRow(
@@ -229,6 +261,7 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
                             child: _GradeItemCard(
                               site: widget.site,
                               row: row,
+                              accentColor: resolvedAccent,
                               onTap: () => _openGradeDetail(row),
                             ),
                           ),
@@ -285,11 +318,13 @@ class _CourseTotalHeroCard extends StatelessWidget {
     required this.site,
     required this.course,
     required this.report,
+    required this.accentColor,
   });
 
   final SiteProfile site;
   final SiteCourse course;
   final CourseGradeReport report;
+  final Color accentColor;
 
   @override
   Widget build(BuildContext context) {
@@ -301,7 +336,8 @@ class _CourseTotalHeroCard extends StatelessWidget {
     final itemCount = report.gradeItems.length;
     final gradedCount = report.gradedItemCount;
     final feedbackCount = report.feedbackCount;
-    final accent = AppColors.categoryAt(course.remoteCourseId);
+    final accent = accentColor;
+    final pctTextColor = AppColors.categoryTextFor(accent);
 
     return _GradeSurfaceCard(
       padding: EdgeInsets.zero,
@@ -395,22 +431,13 @@ class _CourseTotalHeroCard extends StatelessWidget {
                         totalPct.isNotEmpty &&
                         totalPct != '-') ...[
                       const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.infoBg,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          totalPct,
-                          style: AppTextStyles.sectionMetaTag.copyWith(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.infoFg,
-                          ),
+                      Text(
+                        totalPct,
+                        key: const ValueKey<String>('grade_total_percentage_text'),
+                        style: AppTextStyles.sectionMetaTag.copyWith(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: pctTextColor,
                         ),
                       ),
                     ],
@@ -452,10 +479,10 @@ class _CourseTotalHeroCard extends StatelessWidget {
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      const AppSvgIcon(
+                      AppSvgIcon(
                         AppIcons.feedback,
                         size: 15,
-                        color: AppColors.accentBlue,
+                        color: pctTextColor,
                       ),
                       const SizedBox(width: 7),
                       Expanded(
@@ -488,11 +515,13 @@ class _GradeItemCard extends StatelessWidget {
   const _GradeItemCard({
     required this.site,
     required this.row,
+    required this.accentColor,
     this.onTap,
   });
 
   final SiteProfile site;
   final CourseGradeRow row;
+  final Color accentColor;
   final VoidCallback? onTap;
 
   @override
@@ -590,7 +619,7 @@ class _GradeItemCard extends StatelessWidget {
                     style: AppTextStyles.sectionMetaTag.copyWith(
                       fontSize: 11,
                       color: (pctDisplay != '-')
-                          ? AppColors.accentBlue
+                          ? AppColors.categoryTextFor(accentColor)
                           : AppColors.textMuted,
                     ),
                   ),

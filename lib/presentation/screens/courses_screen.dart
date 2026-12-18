@@ -166,11 +166,37 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
     }
   }
 
+  SiteProfile get _liveSite =>
+      ref.read(spadaAccountProvider).asData?.value.site ?? widget.site;
+
+  bool get _isLoggedIn {
+    final account = ref.read(spadaAccountProvider).asData?.value;
+    if (account != null) return account.isLoggedIn;
+    return _liveSite.authStatus == AuthStatus.active;
+  }
+
+  bool _canInteractiveNavigate(SpadaAccountSnapshot? account, SiteProfile site) {
+    if (account != null) return account.isLoggedIn;
+    return site.authStatus != AuthStatus.expired &&
+        site.authStatus != AuthStatus.manualActionRequired;
+  }
+
   Future<void> _syncNow({
     bool silentOnAuthError = false,
     bool forceFullScan = true,
     bool? includePastSemesters,
   }) async {
+    final site = _liveSite;
+    if (!_isLoggedIn) {
+      if (!silentOnAuthError) {
+        await showSpadaLoginRequiredDialog(
+          context: context,
+          ref: ref,
+          site: site,
+        );
+      }
+      return;
+    }
     if (SpadaSyncSessionManager.hasActiveSync) {
       await reopenActiveSpadaSyncDialog(context);
       return;
@@ -182,7 +208,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
       await runSpadaSyncWithDialog(
         context: context,
         ref: ref,
-        site: widget.site,
+        site: site,
         forceFullScan: forceFullScan,
         includePastSemesters: fetchPast,
         silentOnAuthError: silentOnAuthError,
@@ -192,9 +218,9 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
         onLoginPressed: () => startSpadaLoginFlow(
           context: context,
           ref: ref,
-          site: widget.site,
+          site: site,
         ),
-        onOpenBrowser: () => _openUrl(widget.site.baseUrl),
+        onOpenBrowser: () => _openUrl(site.baseUrl),
       );
     } finally {
       if (mounted) setState(() => _syncing = false);
@@ -202,20 +228,31 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
   }
 
   void _invalidateProviders() {
-    invalidateSpadaAcademicProviders(ref, widget.site.id);
+    invalidateSpadaAcademicProviders(ref, _liveSite.id);
   }
 
   Future<void> _openUrl(String url, {String? courseId}) async {
+    final account = ref.read(spadaAccountProvider).asData?.value;
+    final site = account?.site ?? _liveSite;
+    if (!_canInteractiveNavigate(account, site)) {
+      await showSpadaLoginRequiredDialog(
+        context: context,
+        ref: ref,
+        site: site,
+        targetUrl: url,
+      );
+      return;
+    }
     final authenticated = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => BrowserScreen(site: widget.site, initialUrl: url),
+        builder: (_) => BrowserScreen(site: site, initialUrl: url),
       ),
     );
     if (!mounted) return;
     await syncIfMissingAfterBrowserReturn(
       context: context,
       ref: ref,
-      site: widget.site,
+      site: site,
       authenticated: authenticated ?? false,
       targetCourseId: courseId,
     );
@@ -368,10 +405,13 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final account = ref.watch(spadaAccountProvider).asData?.value;
+    final activeSite = account?.site ?? widget.site;
+    final isLoggedIn = _canInteractiveNavigate(account, activeSite);
     // Daftar deadline selalu khusus semester aktif agar tugas semester lampau
     // atau yang sudah diarsipkan saat ganti semester tidak bocor.
     final tasksAsync = ref.watch(
-      siteTasksProvider((siteId: widget.site.id, currentOnly: true)),
+      siteTasksProvider((siteId: activeSite.id, currentOnly: true)),
     );
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
@@ -414,18 +454,26 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                     .toList(growable: false);
                 if (_viewMode == _DeadlineViewMode.calendar) {
                   return AcademicCalendarView(
-                    site: widget.site,
+                    site: activeSite,
                     tasks: filteredRaw,
                     nowMs: nowMs,
                     onRefreshAll: _syncNow,
                     onOpenUrl: _openUrl,
-                    onLongPressTask: (entry, cardRect) => unawaited(
-                      _openDeadlineFocusOverlay(
-                        entry,
-                        nowMs: nowMs,
-                        cardRect: cardRect,
-                      ),
-                    ),
+                    onLongPressTask: (entry, cardRect) => isLoggedIn
+                        ? unawaited(
+                            _openDeadlineFocusOverlay(
+                              entry,
+                              nowMs: nowMs,
+                              cardRect: cardRect,
+                            ),
+                          )
+                        : unawaited(
+                            showSpadaLoginRequiredDialog(
+                              context: context,
+                              ref: ref,
+                              site: activeSite,
+                            ),
+                          ),
                   );
                 }
                 final sorted = _applySort(filteredRaw, nowMs);
@@ -504,13 +552,21 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                                 courseId: entry.course.id,
                               ),
                               onLongPress: canShowManualDoneToggle(entry.item)
-                                  ? (cardRect) => unawaited(
-                                        _openDeadlineFocusOverlay(
-                                          entry,
-                                          nowMs: nowMs,
-                                          cardRect: cardRect,
-                                        ),
-                                      )
+                                  ? (cardRect) => isLoggedIn
+                                      ? unawaited(
+                                          _openDeadlineFocusOverlay(
+                                            entry,
+                                            nowMs: nowMs,
+                                            cardRect: cardRect,
+                                          ),
+                                        )
+                                      : unawaited(
+                                          showSpadaLoginRequiredDialog(
+                                            context: context,
+                                            ref: ref,
+                                            site: activeSite,
+                                          ),
+                                        )
                                   : null,
                             ),
                           ),

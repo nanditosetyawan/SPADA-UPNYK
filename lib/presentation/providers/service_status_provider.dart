@@ -166,11 +166,11 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
     } catch (_) {}
 
     // Migrasi halus dari Foreground Service lama ke Mode Hening default, atau
-    // aktifkan otomatis Mode Hening bila ada situs aktif & user belum menonaktifkan.
+    // aktifkan kembali Mode Hening bila situs aktif & user sudah men-setelnya.
     if (cfg.engineMode == WatchdogEngineMode.ecoSleep && fgRunning) {
       await WatchdogService.stop();
       await _waitUntilForegroundStopped();
-      if (activeCount > 0) {
+      if (cfg.autoSyncConfigured && activeCount > 0) {
         final intervalMin = WatchdogService.resolveEcoJobIntervalMinutes(
           cfg.batteryMode,
         );
@@ -182,6 +182,7 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
       fgRunning = await WatchdogService.isRunning();
       ecoStatus = await _scheduler.getStatus();
     } else if (cfg.engineMode == WatchdogEngineMode.ecoSleep &&
+        cfg.autoSyncConfigured &&
         activeCount > 0 &&
         !ecoStatus.scheduled &&
         !ecoStatus.explicitlyStopped) {
@@ -215,18 +216,33 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
     );
   }
 
-  Future<bool> start() async {
-    state = state.copyWith(isBusy: true);
-    final notif = await _isGranted(Permission.notification);
-    if (!notif) {
-      await requestNotificationPermission();
+  Future<bool> start() => _startInternal(requestPermission: true);
+
+  /// Menyalakan layanan latar tanpa memicu prompt izin baru ketika user
+  /// menekan tombol Skip di tutorial pasca-login.
+  Future<bool> startFromTutorialSkip() =>
+      _startInternal(requestPermission: false);
+
+  Future<bool> _startInternal({required bool requestPermission}) async {
+    final prevRunning = state.isRunning;
+    state = state.copyWith(isBusy: true, isRunning: true);
+    if (requestPermission) {
+      final notif = await _isGranted(Permission.notification);
+      if (!notif) {
+        await requestNotificationPermission();
+      }
     }
     AppSecurityConfig cfg = const AppSecurityConfig();
     try {
-      cfg = await _vault.readSecurityConfig();
+      cfg = await _vault.updateSecurityConfig(
+        (cur) => cur.autoSyncConfigured
+            ? cur
+            : cur.copyWith(autoSyncConfigured: true),
+      );
+      ref.invalidate(appSecurityConfigProvider);
     } catch (_) {}
 
-    bool running;
+    bool running = prevRunning;
     EcoSchedulerStatus ecoStatus = const EcoSchedulerStatus();
     if (cfg.engineMode == WatchdogEngineMode.ecoSleep) {
       await WatchdogService.stop();
@@ -234,13 +250,13 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
       final intervalMin = WatchdogService.resolveEcoJobIntervalMinutes(
         cfg.batteryMode,
       );
-      await _scheduler.schedulePeriodic(
+      final scheduledOk = await _scheduler.schedulePeriodic(
         intervalMinutes: intervalMin,
         wifiOnly: false,
       );
       await _scheduler.triggerImmediate();
       ecoStatus = await _scheduler.getStatus();
-      running = ecoStatus.isActive;
+      running = ecoStatus.isActive || scheduledOk;
     } else {
       await _scheduler.cancelPeriodic();
       await WatchdogService.configure();
@@ -267,10 +283,18 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
   }
 
   Future<void> stop() async {
-    state = state.copyWith(isBusy: true);
+    state = state.copyWith(isBusy: true, isRunning: false);
     await _scheduler.cancelPeriodic();
     await WatchdogService.stop();
     await _waitUntilForegroundStopped();
+    try {
+      await _vault.updateSecurityConfig(
+        (cfg) => cfg.autoSyncConfigured
+            ? cfg
+            : cfg.copyWith(autoSyncConfigured: true),
+      );
+      ref.invalidate(appSecurityConfigProvider);
+    } catch (_) {}
     final ecoStatus = await _scheduler.getStatus();
     final fgRunning = await WatchdogService.isRunning();
     state = state.copyWith(
@@ -353,6 +377,7 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
         engineMode: preset.engineMode,
         batteryMode: preset.batteryMode,
         wifiOnlySync: false,
+        autoSyncConfigured: true,
       );
       await _vault.writeSecurityConfig(updated);
       ref.invalidate(appSecurityConfigProvider);

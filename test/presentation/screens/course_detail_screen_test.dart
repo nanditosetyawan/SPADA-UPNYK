@@ -15,6 +15,7 @@ import 'package:webvault/presentation/screens/course_grades_screen.dart';
 import 'package:webvault/presentation/screens/course_participants_screen.dart';
 import 'package:webvault/presentation/screens/home_screen.dart';
 import 'package:webvault/presentation/widgets/app_icon.dart';
+import 'package:webvault/presentation/widgets/course_banner_card.dart';
 import 'package:webvault/presentation/widgets/priority_deadline_card.dart';
 import 'package:webvault/presentation/widgets/soft_components.dart';
 import 'package:webvault/presentation/widgets/task_manual_done_button.dart';
@@ -244,6 +245,17 @@ void main() {
         find.byKey(const ValueKey<String>('detail_material_card_m2')),
         findsOneWidget,
       );
+      final matGap = tester
+              .getTopLeft(
+                find.byKey(const ValueKey<String>('detail_material_card_m2')),
+              )
+              .dy -
+          tester
+              .getBottomLeft(
+                find.byKey(const ValueKey<String>('detail_material_card_m1')),
+              )
+              .dy;
+      expect(matGap, closeTo(6.0, 0.5));
       expect(
         find.ancestor(
           of: find.text('Materi Kuliah (2)'),
@@ -479,6 +491,161 @@ void main() {
       expect(find.text('ETS'), findsOneWidget);
       expect(find.textContaining('0 belum selesai'), findsNothing);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'CourseDetailScreen dan CourseGradesScreen mempertahankan warna ungu matkul dari Home & menghapus latar persen total nilai',
+    (tester) async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final site = SpadaPreset.createProfile(id: 'spada-color-test');
+      final course0 = SiteCourse(
+        id: 'spada-color-test:100',
+        siteId: site.id,
+        remoteCourseId: 100,
+        shortname: 'IF-100',
+        fullname: 'Audit TI SI-A (20261)',
+        semesterCode: '20261',
+        viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=100',
+        baselineSyncedAt: now,
+      );
+      // remoteCourseId = 105 (% 5 == 0 -> biru bila pakai modulo ID, harus ungu sesuai index 1 di Home!)
+      final course1Purple = SiteCourse(
+        id: 'spada-color-test:105',
+        siteId: site.id,
+        remoteCourseId: 105,
+        shortname: 'IF-105',
+        fullname: 'Desain Pengalaman Pengguna SI-B (20261)',
+        semesterCode: '20261',
+        viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=105',
+        baselineSyncedAt: now,
+      );
+      final summaries = <CourseSummary>[
+        CourseSummary(
+          course: course0,
+          totalTasks: 1,
+          pendingTasks: 0,
+          materialCount: 1,
+          scheduleCount: 0,
+        ),
+        CourseSummary(
+          course: course1Purple,
+          totalTasks: 0,
+          pendingTasks: 0,
+          materialCount: 13,
+          scheduleCount: 0,
+        ),
+      ];
+      final detail = CourseDetailData(
+        course: course1Purple,
+        items: const <CourseItem>[],
+        sessions: const <AttendanceSession>[],
+        schedules: const <AttendanceSchedule>[],
+      );
+      final gradeReport = CourseGradeReport(
+        courseId: course1Purple.remoteCourseId,
+        courseName: course1Purple.fullname,
+        fetchedAt: now,
+        courseTotal: const CourseGradeRow(
+          id: 'total',
+          title: 'Course total',
+          kind: CourseGradeRowKind.courseTotal,
+          level: 1,
+          grade: '100.00',
+          range: '0 - 100',
+          percentage: '100.00 %',
+        ),
+        rows: const <CourseGradeRow>[
+          CourseGradeRow(
+            id: 'r1',
+            title: 'Presensi Kuliah',
+            kind: CourseGradeRowKind.item,
+            level: 2,
+            moduleType: 'attendance',
+            calculatedWeight: '100.00 %',
+            grade: '100.00',
+            range: '0 - 100',
+            percentage: '100.00 %',
+            contributionToCourseTotal: '100.00 %',
+          ),
+        ],
+      );
+
+      final activeSite = site.copyWith(authStatus: AuthStatus.active);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            secureVaultProvider.overrideWithValue(_MemVault()),
+            spadaAccountProvider.overrideWith(
+              (ref) async => SpadaAccountSnapshot(
+                site: activeSite,
+                isLoggedIn: true,
+              ),
+            ),
+            courseSummariesProvider(
+              (siteId: site.id, currentOnly: true),
+            ).overrideWith((ref) async => summaries),
+            courseDetailProvider(course1Purple.id)
+                .overrideWith((ref) async => detail),
+            courseGradesProvider((
+              site: activeSite,
+              remoteCourseId: course1Purple.remoteCourseId,
+              courseName: course1Purple.fullname,
+            )).overrideWith(
+              (ref) async => CourseGradeFetchResult(
+                ok: true,
+                report: gradeReport,
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: CourseDetailScreen(
+              site: site,
+              courseId: course1Purple.id,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final canopy = tester.widget<CourseCoverCanopy>(
+        find.byType(CourseCoverCanopy),
+      );
+      expect(canopy.accentColor, AppColors.accentPurple);
+
+      // Buka Nilai -> hero card total nilai ikut ungu tanpa latar kotak di 100.00 %.
+      await tester.tap(find.byKey(const ValueKey('course_detail_grades_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CourseGradesScreen), findsOneWidget);
+
+      final progress = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(
+        (progress.valueColor as AlwaysStoppedAnimation<Color>).value,
+        AppColors.accentPurple,
+      );
+
+      final pctFinder = find.byKey(
+        const ValueKey<String>('grade_total_percentage_text'),
+      );
+      expect(pctFinder, findsOneWidget);
+      final pctText = tester.widget<Text>(pctFinder);
+      expect(pctText.style?.color, AppColors.accentPurpleFg);
+      // Pastikan tidak ada Container ber-background infoBg membungkus angka persen total nilai.
+      expect(
+        find.ancestor(
+          of: pctFinder,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).color == AppColors.infoBg,
+          ),
+        ),
+        findsNothing,
+      );
     },
   );
 }

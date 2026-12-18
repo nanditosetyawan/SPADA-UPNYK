@@ -37,6 +37,8 @@ abstract final class AppIcons {
   static const String cpu = '$_dir/ic_cpu.svg';
   static const String document = '$_dir/ic_document.svg';
   static const String feedback = '$_dir/ic_feedback.svg';
+  static const String fileShield = '$_dir/ic_file_shield.svg';
+  static const String github = '$_dir/ic_github.svg';
   static const String globe = '$_dir/ic_globe.svg';
   static const String info = '$_dir/ic_info.svg';
   static const String key = '$_dir/ic_key.svg';
@@ -46,6 +48,7 @@ abstract final class AppIcons {
   static const String music = '$_dir/ic_music.svg';
   static const String quiz = '$_dir/ic_quiz.svg';
   static const String shield = '$_dir/ic_shield.svg';
+  static const String shieldCheck = '$_dir/ic_shield_check.svg';
   static const String shieldLock = '$_dir/ic_shield_lock.svg';
   static const String shieldPlain = '$_dir/ic_shield_plain.svg';
   static const String sound = '$_dir/ic_sound.svg';

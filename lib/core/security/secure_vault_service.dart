@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -131,6 +132,11 @@ class AppSecurityConfig {
     this.attendanceNotifSound,
     this.urgentForceMaxVolume = true,
     this.urgentDndPolicyGrantedCached = false,
+    this.termsAccepted = false,
+    this.termsAcceptedAt = 0,
+    this.preLoginTutorialDone = false,
+    this.postLoginTutorialDone = false,
+    this.autoSyncConfigured = false,
   });
 
   final bool biometricEnabled;
@@ -165,6 +171,22 @@ class AppSecurityConfig {
   /// Cache lokal status izin DND OS (`ACCESS_NOTIFICATION_POLICY`) untuk isolate
   /// latar tanpa MethodChannel (`WatchdogService`).
   final bool urgentDndPolicyGrantedCached;
+
+  /// Persetujuan S&K wajib pada peluncuran pertama (tidak dapat di-uncheck).
+  final bool termsAccepted;
+
+  /// Timestamp milidetik saat user menyetujui S&K pertama kali.
+  final int termsAcceptedAt;
+
+  /// Status tutorial interaktif fase sebelum login (4 navbar + portal home).
+  final bool preLoginTutorialDone;
+
+  /// Status tutorial interaktif fase sesudah login (Profil -> Presensi -> Home).
+  final bool postLoginTutorialDone;
+
+  /// Menandai apakah Auto-Cek Latar sudah dikonfigurasi oleh user/tutorial
+  /// sehingga aplikasi baru selalu memulai sakelar dalam keadaan OFF.
+  final bool autoSyncConfigured;
 
   static String? _validSoundOrNull(Object? raw) {
     final s = raw?.toString().trim();
@@ -234,6 +256,12 @@ class AppSecurityConfig {
       urgentForceMaxVolume: map['urgentForceMaxVolume'] as bool? ?? true,
       urgentDndPolicyGrantedCached:
           map['urgentDndPolicyGrantedCached'] as bool? ?? false,
+      termsAccepted: map['termsAccepted'] as bool? ?? false,
+      termsAcceptedAt: (map['termsAcceptedAt'] as num?)?.toInt() ?? 0,
+      preLoginTutorialDone: map['preLoginTutorialDone'] as bool? ?? false,
+      postLoginTutorialDone: map['postLoginTutorialDone'] as bool? ?? false,
+      autoSyncConfigured: map['autoSyncConfigured'] as bool? ??
+          (map['postLoginTutorialDone'] as bool? ?? false),
     );
   }
 
@@ -259,6 +287,11 @@ class AppSecurityConfig {
         'urgentForceMaxVolume': urgentForceMaxVolume,
         if (urgentDndPolicyGrantedCached)
           'urgentDndPolicyGrantedCached': true,
+        'termsAccepted': termsAccepted,
+        if (termsAcceptedAt > 0) 'termsAcceptedAt': termsAcceptedAt,
+        'preLoginTutorialDone': preLoginTutorialDone,
+        'postLoginTutorialDone': postLoginTutorialDone,
+        'autoSyncConfigured': autoSyncConfigured,
       };
 
   AppSecurityConfig copyWith({
@@ -279,6 +312,11 @@ class AppSecurityConfig {
     Object? attendanceNotifSound = _unset,
     bool? urgentForceMaxVolume,
     bool? urgentDndPolicyGrantedCached,
+    bool? termsAccepted,
+    int? termsAcceptedAt,
+    bool? preLoginTutorialDone,
+    bool? postLoginTutorialDone,
+    bool? autoSyncConfigured,
   }) {
     return AppSecurityConfig(
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
@@ -313,6 +351,12 @@ class AppSecurityConfig {
       urgentForceMaxVolume: urgentForceMaxVolume ?? this.urgentForceMaxVolume,
       urgentDndPolicyGrantedCached:
           urgentDndPolicyGrantedCached ?? this.urgentDndPolicyGrantedCached,
+      termsAccepted: termsAccepted ?? this.termsAccepted,
+      termsAcceptedAt: termsAcceptedAt ?? this.termsAcceptedAt,
+      preLoginTutorialDone: preLoginTutorialDone ?? this.preLoginTutorialDone,
+      postLoginTutorialDone:
+          postLoginTutorialDone ?? this.postLoginTutorialDone,
+      autoSyncConfigured: autoSyncConfigured ?? this.autoSyncConfigured,
     );
   }
 
@@ -445,6 +489,8 @@ class SecureVaultService {
 
   // --- Konfigurasi keamanan aplikasi ---
 
+  Future<void> _securityConfigQueue = Future<void>.value();
+
   Future<AppSecurityConfig> readSecurityConfig() async {
     final map = await _readJson(_securityConfigKey);
     return map == null ? const AppSecurityConfig() : AppSecurityConfig.fromMap(map);
@@ -452,6 +498,25 @@ class SecureVaultService {
 
   Future<void> writeSecurityConfig(AppSecurityConfig config) =>
       _writeJson(_securityConfigKey, config.toMap());
+
+  /// Memperbarui [AppSecurityConfig] secara berurutan (serialized read-modify-write)
+  /// agar penulisan bersamaan seperti tutorial dan Auto-Cek Latar tidak saling menimpa.
+  Future<AppSecurityConfig> updateSecurityConfig(
+    AppSecurityConfig Function(AppSecurityConfig current) transform,
+  ) {
+    final completer = Completer<AppSecurityConfig>();
+    _securityConfigQueue = _securityConfigQueue.catchError((_) {}).then((_) async {
+      try {
+        final cur = await readSecurityConfig();
+        final next = transform(cur);
+        await writeSecurityConfig(next);
+        completer.complete(next);
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   // --- Timestamp aktivitas terakhir saat aplikasi tidak terkunci ---
 

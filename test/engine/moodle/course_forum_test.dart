@@ -436,5 +436,70 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'Skenario 12: Card intro "Berita dan pengumuman" dihilangkan tanpa menggeser posisi vertikal empty state',
+      (tester) async {
+        final site = _demoSite();
+        final course = _demoCourse();
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              courseForumsProvider.overrideWith(
+                (ref, arg) async => CourseForumIndexFetchResult(
+                  ok: true,
+                  report: CourseForumIndexReport(
+                    remoteCourseId: course.remoteCourseId,
+                    courseName: course.fullname,
+                    forums: const [
+                      CourseForumInfo(
+                        forumId: 77827,
+                        name: 'Pengumuman',
+                        url: 'https://spada.upnyk.ac.id/mod/forum/view.php?f=77827',
+                        isAnnouncementForum: true,
+                      ),
+                    ],
+                    fetchedAt: 1000,
+                  ),
+                ),
+              ),
+              forumDiscussionsProvider.overrideWith(
+                (ref, arg) async => const CourseForumDiscussionsFetchResult(
+                  ok: true,
+                  report: CourseForumDiscussionsReport(
+                    forumId: 77827,
+                    forumName: 'Pengumuman',
+                    introText: 'Berita dan pengumuman',
+                    discussions: [],
+                    fetchedAt: 1000,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: CourseForumScreen(site: site, course: course),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Berita dan pengumuman'), findsNothing);
+        final titleFinder = find.text('Belum ada topik di Pengumuman');
+        final btnFinder = find.text('Buka di SPADA Web');
+        expect(titleFinder, findsOneWidget);
+        expect(btnFinder, findsOneWidget);
+
+        // Posisi vertikal blok kosong tetap terjaga (tidak naik mepet header):
+        // jarak dari bagian atas area scroll ke judul >= 180dp (~8dp + 108dp padding + 60dp ikon + 16dp spasi).
+        final scrollTop = tester.getTopLeft(find.byType(Scrollable)).dy;
+        final titleTop = tester.getTopLeft(titleFinder).dy;
+        expect(titleTop - scrollTop, greaterThanOrEqualTo(180.0));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

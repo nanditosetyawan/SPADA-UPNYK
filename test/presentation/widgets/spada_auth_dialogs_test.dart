@@ -97,7 +97,10 @@ class _FakeReauthRunner extends HttpFormReauthRunner {
   final Future<HttpFormReauthResult> Function(SiteProfile site) onReauth;
 
   @override
-  Future<HttpFormReauthResult> reauthenticate(SiteProfile site) =>
+  Future<HttpFormReauthResult> reauthenticate(
+    SiteProfile site, {
+    CancelToken? cancelToken,
+  }) =>
       onReauth(site);
 }
 

@@ -21,12 +21,14 @@ class ProfileRefreshOutcome {
   const ProfileRefreshOutcome({
     required this.sessionActive,
     this.reauthenticated = false,
+    this.isNetworkError = false,
     this.profile,
     this.message = '',
   });
 
   final bool sessionActive;
   final bool reauthenticated;
+  final bool isNetworkError;
   final SpadaUserProfile? profile;
   final String message;
 }
@@ -57,6 +59,27 @@ class SpadaProfileService {
   final MoodleMobileWsClient? _wsClient;
   final Dio _dio;
   final int Function() _clock;
+  CancelToken? _boundCancelToken;
+
+  /// Menjalankan [refreshSessionAndProfile] sambil meneruskan [cancelToken] ke
+  /// ping keep-alive maupun HTTP reauth tanpa mengubah kontrak virtual test.
+  Future<ProfileRefreshOutcome> runCancellableRefresh(
+    SiteProfile site, {
+    bool waitForProfile = false,
+    CancelToken? cancelToken,
+  }) async {
+    _boundCancelToken = cancelToken;
+    try {
+      return await refreshSessionAndProfile(
+        site,
+        waitForProfile: waitForProfile,
+      );
+    } finally {
+      if (identical(_boundCancelToken, cancelToken)) {
+        _boundCancelToken = null;
+      }
+    }
+  }
 
   /// Menjalankan ping keep-alive (anti-logout) dan pemulihan sesi otomatis
   /// jika sesi sempat berakhir. Secara default pembaruan Data Diri dijalankan
@@ -65,16 +88,36 @@ class SpadaProfileService {
     SiteProfile site, {
     bool waitForProfile = false,
   }) async {
-    final ping = await _keepAlive.ping(site);
+    final cancelToken = _boundCancelToken;
+    final initMeta = await _sites.readSessionMeta(site.id);
+    if (initMeta?['manualLogout'] == true) {
+      return const ProfileRefreshOutcome(
+        sessionActive: false,
+        message: 'Belum login SPADA.',
+      );
+    }
+
+    final ping = await _keepAlive.ping(site, cancelToken: cancelToken);
+    if (cancelToken?.isCancelled ?? false) {
+      return const ProfileRefreshOutcome(
+        sessionActive: false,
+        isNetworkError: true,
+        message: 'Sinkronisasi dibatalkan.',
+      );
+    }
     var active = ping.status == KeepAliveStatus.ok;
     var reauthenticated = false;
+    var reauthNetworkFailed = false;
 
     if (ping.status == KeepAliveStatus.expired) {
       final creds = await _sites.readCredentials(site.id);
       if (creds != null &&
           creds.username.trim().isNotEmpty &&
           creds.password.isNotEmpty) {
-        final reauth = await _reauthRunner.reauthenticate(site);
+        final reauth = await _reauthRunner.reauthenticate(
+          site,
+          cancelToken: cancelToken,
+        );
         if (reauth.isSuccess) {
           active = true;
           reauthenticated = true;
@@ -86,15 +129,21 @@ class SpadaProfileService {
             'lastKeepAliveAt': nowMs,
             'updatedAt': nowMs,
             'manualLogout': false,
+            'reauthAttempts': <int>[],
           });
+        } else if (reauth.message.contains('Koneksi')) {
+          reauthNetworkFailed = true;
         }
       }
     }
 
     if (!active) {
+      final networkIssue =
+          ping.status == KeepAliveStatus.networkError || reauthNetworkFailed;
       return ProfileRefreshOutcome(
         sessionActive: false,
-        message: ping.status == KeepAliveStatus.networkError
+        isNetworkError: networkIssue,
+        message: networkIssue
             ? 'Gagal menghubungi server SPADA.'
             : 'Sesi SPADA berakhir. Silakan login kembali.',
       );
@@ -148,6 +197,7 @@ class SpadaProfileService {
     final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
     final nowMs = _clock();
     final meta = await _sites.readSessionMeta(site.id) ?? <String, dynamic>{};
+    if (meta['manualLogout'] == true) return null;
     final cached = await readCachedProfile(site.id);
     var userid = meta['userid']?.toString().trim();
     var username = meta['username']?.toString().trim();

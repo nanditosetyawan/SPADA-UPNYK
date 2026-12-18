@@ -9,6 +9,7 @@ import '../../core/theme/app_tokens.dart';
 import '../../data/models/custom_sound.dart';
 import '../providers/academic_provider.dart';
 import '../providers/app_providers.dart';
+import '../providers/tutorial_provider.dart';
 import 'app_icon.dart';
 
 /// Hasil pemilihan audio pada [showCategorySoundPickerSheet].
@@ -180,6 +181,9 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
   Widget build(BuildContext context) {
     final customAsync = ref.watch(customSoundsProvider);
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final inTutorialPeek = ref.watch(
+      tutorialProvider.select((s) => s.step == TutorialStep.postNotifPickSound),
+    );
 
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -190,7 +194,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+            padding: const EdgeInsets.fromLTRB(20, 14, 14, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -204,13 +208,39 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 18),
-                Text(
-                  widget.title,
-                  textAlign: TextAlign.left,
-                  style: AppTextStyles.sectionHeading,
-                ),
                 const SizedBox(height: 14),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        textAlign: TextAlign.left,
+                        style: AppTextStyles.sectionHeading,
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey<String>('tutorial_sound_sheet_close'),
+                      tooltip: 'Tutup',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const AppSvgIcon(
+                        AppIcons.close,
+                        size: 18,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+                if (inTutorialPeek) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Lihat opsi audio di sini atau tutup untuk melanjutkan tutorial.',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textOnInput,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
                 Wrap(
                   alignment: WrapAlignment.start,
                   spacing: 10,
@@ -354,10 +384,15 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                             subtitle: 'File audio kustom',
                             selected: widget.currentSound == s.uri,
                             playing: _playingSound == s.uri,
-                            onSelect: () => Navigator.pop(
-                              context,
-                              SoundPickOutcome.sound(s.uri),
-                            ),
+                            onSelect: () {
+                              ref
+                                  .read(tutorialProvider.notifier)
+                                  .completeStep(TutorialStep.postNotifPickSound);
+                              Navigator.pop(
+                                context,
+                                SoundPickOutcome.sound(s.uri),
+                              );
+                            },
                             onTogglePlay: () => _togglePreview(s.uri),
                             onDelete: () => _deleteCustom(s),
                           ),
@@ -376,18 +411,31 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                for (final s in NotificationChannels.builtInSounds)
-                  _AudioChoiceTile(
-                    title: NotificationChannels.displaySoundLabel(s),
-                    subtitle: _builtInDescription(s),
-                    selected: widget.currentSound == s,
-                    playing: _playingSound == s,
-                    onSelect: () => Navigator.pop(
-                      context,
-                      SoundPickOutcome.sound(s),
-                    ),
-                    onTogglePlay: () => _togglePreview(s),
+                Column(
+                  key: TutorialTargets.keyOf(
+                    TutorialTargetId.soundPickerExampleItem,
                   ),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final s in NotificationChannels.builtInSounds)
+                      _AudioChoiceTile(
+                        title: NotificationChannels.displaySoundLabel(s),
+                        subtitle: _builtInDescription(s),
+                        selected: widget.currentSound == s,
+                        playing: _playingSound == s,
+                        onSelect: () {
+                          ref
+                              .read(tutorialProvider.notifier)
+                              .completeStep(TutorialStep.postNotifPickSound);
+                          Navigator.pop(
+                            context,
+                            SoundPickOutcome.sound(s),
+                          );
+                        },
+                        onTogglePlay: () => _togglePreview(s),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),

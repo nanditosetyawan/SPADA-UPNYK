@@ -202,13 +202,38 @@ class BackgroundSyncRunner {
         // Helper pemulihan sesi dengan CircuitBreaker persisten di sessionMeta
         // agar batas maks 2 upaya tetap dipatuhi lintas wake JobService.
         Future<bool> tryRecoverSession(SiteProfile targetSite) async {
-          if (targetSite.authStatus == AuthStatus.manualActionRequired) {
+          final latestSite = await sitesRepo.getById(targetSite.id) ?? targetSite;
+          final curMeta =
+              await sitesRepo.readSessionMeta(latestSite.id) ??
+              <String, dynamic>{};
+          if (curMeta['manualLogout'] == true) {
+            return false;
+          }
+          if (latestSite.authStatus == AuthStatus.manualActionRequired) {
             return false;
           }
           final nowCheck = DateTime.now().millisecondsSinceEpoch;
-          final curMeta =
-              await sitesRepo.readSessionMeta(targetSite.id) ??
-              <String, dynamic>{};
+          // Bila sesi sebenarnya aktif (mis. baru login di foreground), jangan
+          // pernah memicu reauth gagal atau notifikasi mendesak palsu.
+          if (latestSite.authStatus == AuthStatus.active) {
+            final probe = await keepAlive.ping(latestSite);
+            totalReqs++;
+            if (probe.status == KeepAliveStatus.ok) {
+              final freshMeta =
+                  await sitesRepo.readSessionMeta(latestSite.id) ??
+                  <String, dynamic>{};
+              await sitesRepo.saveSessionMeta(latestSite.id, <String, dynamic>{
+                ...freshMeta,
+                'reauthAttempts': <int>[],
+                'lastKeepAliveAt': DateTime.now().millisecondsSinceEpoch,
+              });
+              try {
+                await notifService.cancelManualActionRequired(latestSite.id);
+              } catch (_) {}
+              return true;
+            }
+          }
+
           final rawAttempts =
               (curMeta['reauthAttempts'] as List<dynamic>?) ??
               const <dynamic>[];
@@ -222,27 +247,36 @@ class BackgroundSyncRunner {
               .toList();
 
           if (recentAttempts.length >= 2) {
+            final latestCheck =
+                await sitesRepo.readSessionMeta(latestSite.id) ??
+                <String, dynamic>{};
+            final fgLoginUpdated =
+                ((latestCheck['lastKeepAliveAt'] as num?)?.toInt() ?? 0) >
+                    nowCheck;
+            if (latestCheck['manualLogout'] == true || fgLoginUpdated) {
+              return false;
+            }
             await sitesRepo.updateAuthStatus(
-              targetSite.id,
+              latestSite.id,
               AuthStatus.manualActionRequired,
             );
             await notifService.showManualActionRequired(
-              siteId: targetSite.id,
-              siteName: targetSite.name,
+              siteId: latestSite.id,
+              siteName: latestSite.name,
               reason: 'Batas percobaan auto-login tercapai; butuh login manual.',
-              targetUrl: targetSite.baseUrl,
+              targetUrl: latestSite.baseUrl,
             );
             return false;
           }
 
           recentAttempts.add(nowCheck);
-          await sitesRepo.saveSessionMeta(targetSite.id, <String, dynamic>{
+          await sitesRepo.saveSessionMeta(latestSite.id, <String, dynamic>{
             ...curMeta,
             'reauthAttempts': recentAttempts,
           });
 
           final authSw = Stopwatch()..start();
-          final reauthRes = await httpReauth.reauthenticate(targetSite);
+          final reauthRes = await httpReauth.reauthenticate(latestSite);
           authSw.stop();
           totalReqs += 2;
           try {
@@ -257,25 +291,36 @@ class BackgroundSyncRunner {
 
           if (reauthRes.isSuccess) {
             final okMeta =
-                await sitesRepo.readSessionMeta(targetSite.id) ??
+                await sitesRepo.readSessionMeta(latestSite.id) ??
                 <String, dynamic>{};
-            await sitesRepo.saveSessionMeta(targetSite.id, <String, dynamic>{
+            await sitesRepo.saveSessionMeta(latestSite.id, <String, dynamic>{
               ...okMeta,
               'reauthAttempts': <int>[],
+              'manualLogout': false,
               'lastKeepAliveAt': DateTime.now().millisecondsSinceEpoch,
             });
+            try {
+              await notifService.cancelManualActionRequired(latestSite.id);
+            } catch (_) {}
             return true;
           }
 
-          if (reauthRes.status == HttpFormReauthStatus.circuitOpen ||
-              reauthRes.status == HttpFormReauthStatus.captchaRequired ||
-              reauthRes.status == HttpFormReauthStatus.noCredentials ||
-              reauthRes.status == HttpFormReauthStatus.unsupportedForm) {
+          final postMeta = await sitesRepo.readSessionMeta(latestSite.id);
+          final postSite = await sitesRepo.getById(latestSite.id);
+          final loggedOutNow = postMeta?['manualLogout'] == true;
+          final activeElsewhere = postSite?.authStatus == AuthStatus.active &&
+              ((postMeta?['lastKeepAliveAt'] as num?)?.toInt() ?? 0) >= nowCheck;
+          if (!loggedOutNow &&
+              !activeElsewhere &&
+              (reauthRes.status == HttpFormReauthStatus.circuitOpen ||
+                  reauthRes.status == HttpFormReauthStatus.captchaRequired ||
+                  reauthRes.status == HttpFormReauthStatus.noCredentials ||
+                  reauthRes.status == HttpFormReauthStatus.unsupportedForm)) {
             await notifService.showManualActionRequired(
-              siteId: targetSite.id,
-              siteName: targetSite.name,
+              siteId: latestSite.id,
+              siteName: latestSite.name,
               reason: reauthRes.message,
-              targetUrl: targetSite.baseUrl,
+              targetUrl: latestSite.baseUrl,
             );
           }
           return false;
@@ -294,10 +339,11 @@ class BackgroundSyncRunner {
             initCreds.username.trim().isNotEmpty &&
             initCreds.password.isNotEmpty;
         final isManualLogout = initMeta?['manualLogout'] == true;
-        final canRunNetwork = hasInitCookies ||
-            hasInitWsToken ||
-            site.authStatus == AuthStatus.active ||
-            (hasInitCreds && !isManualLogout);
+        final canRunNetwork = !isManualLogout &&
+            (hasInitCookies ||
+                hasInitWsToken ||
+                site.authStatus == AuthStatus.active ||
+                hasInitCreds);
         if (!canRunNetwork) {
           await runLocalEvalAndWake(evaluateNow: true);
           continue;

@@ -43,6 +43,7 @@ void invalidateSpadaAcademicProviders(
   }
   ref.invalidate(notificationInboxProvider(siteId));
   ref.invalidate(unreadInboxCountProvider(siteId));
+  ref.invalidate(spadaSiteProvider);
   ref.invalidate(spadaAccountProvider);
 }
 
@@ -76,6 +77,7 @@ void invalidateSpadaAcademicProvidersWithContainer(
     container.invalidate(notificationInboxProvider(siteId));
     container.invalidate(unreadInboxCountProvider(siteId));
     if (includeAccount) {
+      container.invalidate(spadaSiteProvider);
       container.invalidate(spadaAccountProvider);
     }
   } catch (_) {
@@ -97,7 +99,14 @@ abstract final class SpadaSyncSessionManager {
   static _ActiveSpadaSyncHandle? _active;
 
   static bool get hasActiveSync =>
-      _active != null && !_active!.completed && !_active!.disposed;
+      _active != null &&
+      !_active!.completed &&
+      !_active!.disposed &&
+      !_active!.userCancelled;
+
+  static void cancelActiveSync() {
+    _active?.cancelSync();
+  }
 
   static void notifyDataChanged() {
     dataRevision.value = dataRevision.value + 1;
@@ -200,6 +209,10 @@ class _ActiveSpadaSyncHandle {
     userCancelled = true;
     abortedSilently = true;
     modalDismissedToBackground = true;
+    if (identical(SpadaSyncSessionManager._active, this)) {
+      SpadaSyncSessionManager._active = null;
+      SpadaSyncSessionManager.isRunning.value = false;
+    }
     if (!cancelToken.isCancelled) {
       cancelToken.cancel('user_cancelled');
     }
@@ -482,6 +495,10 @@ Future<SpadaSyncOutcome?> runSpadaSyncWithDialog({
   String? triggerReason,
   Future<bool> Function(void Function(SpadaSyncProgress) updateProgress)?
       onBeforeSync,
+  Future<bool> Function(
+    void Function(SpadaSyncProgress) updateProgress,
+    CancelToken cancelToken,
+  )? onBeforeSyncCancellable,
   String? Function()? preSyncErrorMessage,
   bool Function()? suppressModalOnBeforeSyncAbort,
   VoidCallback? onLoginPressed,
@@ -489,7 +506,10 @@ Future<SpadaSyncOutcome?> runSpadaSyncWithDialog({
   Future<void> Function()? onExitToApp,
 }) async {
   final existing = SpadaSyncSessionManager._active;
-  if (existing != null && !existing.completed && !existing.disposed) {
+  if (existing != null &&
+      !existing.completed &&
+      !existing.disposed &&
+      !existing.userCancelled) {
     await reopenActiveSpadaSyncDialog(context);
     final res = await existing.future;
     if (res == null ||
@@ -546,12 +566,22 @@ Future<SpadaSyncOutcome?> runSpadaSyncWithDialog({
 
   Future<SpadaSyncOutcome> executeAll() async {
     try {
-      if (onBeforeSync != null) {
-        final canContinue = await onBeforeSync((p) {
+      if (onBeforeSyncCancellable != null || onBeforeSync != null) {
+        void pushBeforeProgress(SpadaSyncProgress p) {
           if (handle.disposed) return;
           progressNotifier.value = p;
           handle.pushProgressNotification(p);
-        });
+        }
+
+        final canContinue = onBeforeSyncCancellable != null
+            ? await onBeforeSyncCancellable(pushBeforeProgress, cancelToken)
+            : await onBeforeSync!(pushBeforeProgress);
+        if (cancelToken.isCancelled || handle.userCancelled) {
+          sw.stop();
+          const cancelledOutcome = SpadaSyncOutcome(cancelled: true);
+          if (!handle.disposed) outcomeNotifier.value = cancelledOutcome;
+          return cancelledOutcome;
+        }
         if (!canContinue) {
           sw.stop();
           if (suppressModalOnBeforeSyncAbort?.call() ?? false) {

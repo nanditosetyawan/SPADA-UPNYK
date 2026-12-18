@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/spada_user_profile.dart';
 import '../providers/spada_session_provider.dart';
+import '../providers/tutorial_provider.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/soft_components.dart';
 
@@ -31,15 +32,50 @@ class _ProfileDetailScreenState extends ConsumerState<ProfileDetailScreen> {
   bool _loading = false;
   String? _error;
   String? _syncNotice;
+  Timer? _tutorialRevealTimer;
+  bool _initialRevealScheduled = false;
 
   @override
   void initState() {
     super.initState();
     _profile = widget.initialAccount.profileDetails;
-    unawaited(_loadFromSpada(silentIfCached: _profile != null));
+    unawaited(
+      _loadFromSpada(silentIfCached: _profile != null, isInitialLoad: true),
+    );
   }
 
-  Future<void> _loadFromSpada({bool silentIfCached = false}) async {
+  @override
+  void dispose() {
+    _tutorialRevealTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleTutorialRevealIfReady() {
+    if (_initialRevealScheduled || !mounted) return;
+    _initialRevealScheduled = true;
+    final cur = ref.read(tutorialProvider);
+    if (cur.step != TutorialStep.postBackFromProfileDetail ||
+        !cur.pausedForModal) {
+      return;
+    }
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final settle = reduceMotion
+        ? const Duration(milliseconds: 30)
+        : const Duration(milliseconds: 320);
+    _tutorialRevealTimer = Timer(settle, () {
+      if (!mounted) return;
+      final latest = ref.read(tutorialProvider);
+      if (latest.step == TutorialStep.postBackFromProfileDetail &&
+          latest.pausedForModal) {
+        ref.read(tutorialProvider.notifier).setPausedForModal(false);
+      }
+    });
+  }
+
+  Future<void> _loadFromSpada({
+    bool silentIfCached = false,
+    bool isInitialLoad = false,
+  }) async {
     if (!silentIfCached && mounted) {
       setState(() {
         _loading = true;
@@ -84,6 +120,9 @@ class _ProfileDetailScreenState extends ConsumerState<ProfileDetailScreen> {
     } finally {
       if (mounted) {
         setState(() => _loading = false);
+        if (isInitialLoad) {
+          _scheduleTutorialRevealIfReady();
+        }
       }
     }
   }
@@ -172,9 +211,18 @@ class _ProfileDetailScreenState extends ConsumerState<ProfileDetailScreen> {
       backgroundColor: AppColors.bgCanvas,
       body: Column(
         children: [
-          const SoftSubPageHeader(
+          SoftSubPageHeader(
             title: 'Data Diri',
             subtitle: 'Informasi akun SPADA',
+            backButtonKey: TutorialTargets.keyOf(
+              TutorialTargetId.profileDetailBackBtn,
+            ),
+            onBack: () {
+              ref
+                  .read(tutorialProvider.notifier)
+                  .completeStep(TutorialStep.postBackFromProfileDetail);
+              Navigator.of(context).maybePop();
+            },
           ),
           Expanded(
             child: RefreshIndicator(

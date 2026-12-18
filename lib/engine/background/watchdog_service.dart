@@ -416,11 +416,26 @@ class WatchdogService {
     Future<void> recoverSession(SiteProfile site) async {
       if (disposed || !recovering.add(site.id)) return;
       try {
+        vault.clearMemoryCache();
         final latest = await sitesRepo.getById(site.id);
         if (latest == null || !latest.isActive) return;
+        final initMeta = await sitesRepo.readSessionMeta(site.id);
+        if (initMeta?['manualLogout'] == true) return;
         if (latest.authStatus == AuthStatus.manualActionRequired &&
             breaker.stateOf(site.id) == CircuitState.open) {
           return;
+        }
+
+        final startedAtMs = DateTime.now().millisecondsSinceEpoch;
+        if (latest.authStatus == AuthStatus.active) {
+          final pingCheck = await keepAlive.ping(latest);
+          if (pingCheck.status == KeepAliveStatus.ok) {
+            breaker.reset(site.id);
+            try {
+              await notifService.cancelManualActionRequired(site.id);
+            } catch (_) {}
+            return;
+          }
         }
 
         emitStatus('${latest.name}: memulihkan sesi...');
@@ -437,11 +452,25 @@ class WatchdogService {
               workMs: sw.elapsedMilliseconds,
             ),
           );
+          try {
+            await notifService.cancelManualActionRequired(latest.id);
+          } catch (_) {}
           emitStatus('${latest.name}: sesi dipulihkan');
           if (latest.notificationMode == NotificationMode.websocket) {
             poller.startWebSocket(latest);
           }
           return;
+        }
+
+        Future<bool> shouldSuppressManualAlert() async {
+          vault.clearMemoryCache();
+          final postMeta = await sitesRepo.readSessionMeta(latest.id);
+          if (postMeta?['manualLogout'] == true) return true;
+          final postSite = await sitesRepo.getById(latest.id);
+          final fgRecovered = postSite?.authStatus == AuthStatus.active &&
+              ((postMeta?['lastKeepAliveAt'] as num?)?.toInt() ?? 0) >=
+                  startedAtMs;
+          return fgRecovered;
         }
 
         // Fallback ke HeadlessWebView hanya jika form bukan HTML statis (SPA).
@@ -456,12 +485,16 @@ class WatchdogService {
             ),
           );
           if (webRes.isSuccess) {
+            try {
+              await notifService.cancelManualActionRequired(latest.id);
+            } catch (_) {}
             emitStatus('${latest.name}: sesi dipulihkan');
             if (latest.notificationMode == NotificationMode.websocket) {
               poller.startWebSocket(latest);
             }
             return;
           }
+          if (await shouldSuppressManualAlert()) return;
           await notifService.showManualActionRequired(
             siteId: latest.id,
             siteName: latest.name,
@@ -474,6 +507,7 @@ class WatchdogService {
           return;
         }
 
+        if (await shouldSuppressManualAlert()) return;
         await notifService.showManualActionRequired(
           siteId: latest.id,
           siteName: latest.name,

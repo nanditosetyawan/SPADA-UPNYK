@@ -18,6 +18,7 @@ import 'package:webvault/presentation/providers/spada_session_provider.dart';
 import 'package:webvault/presentation/screens/app_icon_picker_screen.dart';
 import 'package:webvault/presentation/screens/home_screen.dart';
 import 'package:webvault/presentation/screens/settings_screen.dart';
+import 'package:webvault/presentation/screens/terms_screen.dart';
 
 class _MemVaultService extends SecureVaultService {
   _MemVaultService({AppSecurityConfig? initial})
@@ -264,6 +265,72 @@ void main() {
       expect(find.byKey(const ValueKey('app_icon_selected_default')),
           findsNothing);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TermsScreen di Setting S&K menampilkan logo SPADA secara dinamis mengikuti pilihan icon aplikasi',
+    (tester) async {
+      final vault = _MemVaultService(
+        initial: const AppSecurityConfig(
+          termsAccepted: true,
+          termsAcceptedAt: 1700000000000,
+          appIconId: 'default',
+        ),
+      );
+      final channel = _FakeAppIconChannel();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            secureVaultProvider.overrideWithValue(vault),
+            appIconChannelProvider.overrideWithValue(channel),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const TermsScreen(isOnboardingGate: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      String displayedAsset() {
+        final img = tester.widget<Image>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Image &&
+                w.image is AssetImage &&
+                (w.image as AssetImage)
+                    .assetName
+                    .startsWith('assets/images/app_icons/'),
+          ),
+        );
+        return (img.image as AssetImage).assetName;
+      }
+
+      expect(
+        displayedAsset(),
+        'assets/images/app_icons/app_icon_default.png',
+      );
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TermsScreen)),
+      );
+      await container.read(activeAppIconProvider.notifier).selectIcon('imlek_dark');
+      await tester.pumpAndSettle();
+
+      expect(
+        displayedAsset(),
+        'assets/images/app_icons/app_icon_imlek_dark.png',
+      );
+
+      await container.read(activeAppIconProvider.notifier).selectIcon('christmas');
+      await tester.pumpAndSettle();
+
+      expect(
+        displayedAsset(),
+        'assets/images/app_icons/app_icon_christmas.png',
+      );
     },
   );
 }

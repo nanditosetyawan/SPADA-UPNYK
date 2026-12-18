@@ -11,6 +11,7 @@ import '../../data/models/site_profile.dart';
 import '../../engine/notifications/local_notification_service.dart';
 import '../providers/academic_provider.dart';
 import '../providers/app_providers.dart';
+import '../providers/tutorial_provider.dart';
 import 'app_icon.dart';
 import 'sound_picker_sheet.dart';
 
@@ -176,6 +177,11 @@ class _NotificationSoundSettingsSheetState
   Future<void> _pickCategorySound(_NotifCategoryKind kind) async {
     await _stopAnyPreview();
     if (!mounted) return;
+    if (kind == _NotifCategoryKind.material) {
+      ref
+          .read(tutorialProvider.notifier)
+          .completeStep(TutorialStep.postNotifPickCategory);
+    }
     final override = _overrideOf(kind);
     final effective = _resolvedOf(kind);
     final title = switch (kind) {
@@ -192,7 +198,20 @@ class _NotificationSoundSettingsSheetState
       allowReset: override != null,
       resetLabel: 'Ikuti Setel Suara',
     );
-    if (res == null || !mounted) return;
+    if (res == null) {
+      if (mounted &&
+          kind == _NotifCategoryKind.material &&
+          ref.read(tutorialProvider).step == TutorialStep.postNotifPickSound) {
+        final tut = ref.read(tutorialProvider.notifier);
+        tut.completeStep(TutorialStep.postNotifPickSound);
+        if (ref.read(tutorialProvider).step ==
+            TutorialStep.postBackFromSetting) {
+          unawaited(Navigator.of(context).maybePop());
+        }
+      }
+      return;
+    }
+    if (!mounted) return;
     await _refreshLabels();
     if (!mounted) return;
     final val = res.resetToDefault ? null : res.sound;
@@ -206,6 +225,10 @@ class _NotificationSoundSettingsSheetState
         _config.copyWith(attendanceNotifSound: val),
     };
     await _saveConfig(updated);
+    if (mounted &&
+        ref.read(tutorialProvider).step == TutorialStep.postBackFromSetting) {
+      unawaited(Navigator.of(context).maybePop());
+    }
   }
 
   String? _overrideOf(_NotifCategoryKind kind) => switch (kind) {
@@ -383,16 +406,19 @@ class _NotificationSoundSettingsSheetState
             ),
           ),
           const SizedBox(height: 10),
-          _CategorySoundRow(
-            icon: AppIcons.document,
-            badgeColor: AppColors.accentBlue,
-            title: 'Materi Baru Masuk',
-            subtitle: _subtitleOf(_NotifCategoryKind.material),
-            hasOwnSound: _overrideOf(_NotifCategoryKind.material) != null,
-            playing: _playingKey == _NotifCategoryKind.material.name,
-            onTap: () => _pickCategorySound(_NotifCategoryKind.material),
-            onTogglePlay: () =>
-                _toggleCategoryPreview(_NotifCategoryKind.material),
+          KeyedSubtree(
+            key: TutorialTargets.keyOf(TutorialTargetId.notifCategoryExample),
+            child: _CategorySoundRow(
+              icon: AppIcons.document,
+              badgeColor: AppColors.accentBlue,
+              title: 'Materi Baru Masuk',
+              subtitle: _subtitleOf(_NotifCategoryKind.material),
+              hasOwnSound: _overrideOf(_NotifCategoryKind.material) != null,
+              playing: _playingKey == _NotifCategoryKind.material.name,
+              onTap: () => _pickCategorySound(_NotifCategoryKind.material),
+              onTogglePlay: () =>
+                  _toggleCategoryPreview(_NotifCategoryKind.material),
+            ),
           ),
           _CategorySoundRow(
             icon: AppIcons.clock,
@@ -437,17 +463,17 @@ class _NotificationSoundSettingsSheetState
               iconSize: 17,
             ),
             title: const Text(
-              'Volume 100% saat Mendesak',
+              'Volume 100%',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.cardTitle,
             ),
             subtitle: Text(
               !_config.urgentForceMaxVolume
-                  ? 'Nonaktif · mengikuti volume HP saat ini'
+                  ? 'Nonaktif · mengikuti volume HP'
                   : (_canOverrideUrgentVolume
                       ? 'Aktif · volume 100% & tembus Jangan Ganggu'
-                      : 'Mode normal 100% · ketuk untuk izin DND'),
+                      : 'Mode 100% saat mendesak'),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.caption.copyWith(
@@ -479,7 +505,7 @@ class _NotificationSoundSettingsSheetState
               style: AppTextStyles.cardTitle,
             ),
             subtitle: const Text(
-              'Tutup atau kunci layar setelah menekan tombol ini',
+              'Tekan untuk uji coba',
               style: AppTextStyles.caption,
             ),
             onTap: _triggerDelayedTest,

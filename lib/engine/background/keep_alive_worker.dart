@@ -41,6 +41,7 @@ class KeepAliveWorker {
     Dio? dio,
     SessionLogRepository? logs,
     int Function()? clock,
+    this.freshClientPerPing = false,
   })  : _dio = dio ?? TlsTrustHelper.createConfiguredDio(),
         _logs = logs,
         _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -49,8 +50,12 @@ class KeepAliveWorker {
   final Dio _dio;
   final SessionLogRepository? _logs;
   final int Function() _clock;
+  final bool freshClientPerPing;
 
-  Future<KeepAliveOutcome> ping(SiteProfile site) async {
+  Future<KeepAliveOutcome> ping(
+    SiteProfile site, {
+    CancelToken? cancelToken,
+  }) async {
     final target = Uri.tryParse(site.keepAliveUrl);
     if (target == null || !target.hasAuthority) {
       return const KeepAliveOutcome(
@@ -70,9 +75,17 @@ class KeepAliveWorker {
           );
     final userAgent = UserAgentHelper.ensureValid(site.userAgent);
 
+    final client = freshClientPerPing
+        ? (TlsTrustHelper.createConfiguredDio()
+          ..options.connectTimeout = const Duration(seconds: 8)
+          ..options.receiveTimeout = const Duration(seconds: 12)
+          ..options.sendTimeout = const Duration(seconds: 8))
+        : _dio;
+
     try {
-      final response = await _dio.getUri<String>(
+      final response = await client.getUri<String>(
         target,
+        cancelToken: cancelToken,
         options: Options(
           followRedirects: false,
           responseType: ResponseType.plain,
@@ -175,6 +188,12 @@ class KeepAliveWorker {
         txBytes: txBytes,
       );
     } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) {
+        return const KeepAliveOutcome(
+          status: KeepAliveStatus.networkError,
+          message: 'Permintaan dibatalkan.',
+        );
+      }
       final msg = LogSanitizer.sanitizeError(e.message ?? e.type.name);
       await _log(
         site.id,
@@ -188,6 +207,10 @@ class KeepAliveWorker {
         message: msg,
         txBytes: 320 + target.toString().length + cookieHeader.length,
       );
+    } finally {
+      if (freshClientPerPing) {
+        client.close(force: true);
+      }
     }
   }
 
