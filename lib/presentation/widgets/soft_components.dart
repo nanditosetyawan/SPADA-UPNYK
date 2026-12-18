@@ -579,12 +579,14 @@ class SoftSubPageHeader extends StatelessWidget {
     this.subtitle,
     this.trailing,
     this.onBack,
+    this.backButtonKey,
   });
 
   final String title;
   final String? subtitle;
   final Widget? trailing;
   final VoidCallback? onBack;
+  final Key? backButtonKey;
 
   @override
   Widget build(BuildContext context) {
@@ -595,6 +597,7 @@ class SoftSubPageHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SoftCircleIconButton(
+            key: backButtonKey,
             icon: AppIcons.back,
             tooltip: 'Kembali',
             onPressed: onBack ?? () => Navigator.of(context).maybePop(),

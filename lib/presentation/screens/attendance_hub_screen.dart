@@ -106,6 +106,7 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
     SiteProfile site,
     String courseId, {
     required bool isLoggedIn,
+    Color? accentColor,
   }) async {
     if (!isLoggedIn) {
       await showSpadaLoginRequiredDialog(
@@ -117,7 +118,11 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => CourseDetailScreen(site: site, courseId: courseId),
+        builder: (_) => CourseDetailScreen(
+          site: site,
+          courseId: courseId,
+          accentColor: accentColor,
+        ),
       ),
     );
     if (mounted) _invalidateAll(site.id);
@@ -516,6 +521,9 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                 }
 
                 Widget buildEntryCard(_UnifiedScheduleEntry entry, int index) {
+                  final cardAccent = entry.hasOpenSession
+                      ? AppColors.accentPink
+                      : AppColors.categoryAt(index);
                   return LiveRevealItem(
                     key: ValueKey<String>(
                       'attendance_sched_reveal_${entry.course.id}',
@@ -524,13 +532,12 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                     child: _UnifiedAttendanceCard(
                       entry: entry,
                       nowMs: nowMs,
-                      accentColor: entry.hasOpenSession
-                          ? AppColors.accentPink
-                          : AppColors.categoryAt(index),
+                      accentColor: cardAccent,
                       onTap: () => _openCourseDetail(
                         site,
                         entry.course.id,
                         isLoggedIn: isLoggedIn,
+                        accentColor: cardAccent,
                       ),
                       onOpenWeb: () => isLoggedIn
                           ? _openUrl(

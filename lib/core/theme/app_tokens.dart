@@ -31,8 +31,12 @@ abstract final class AppColors {
   static const Color accentOrangeLight = Color(0xFFFF8E1C);
   static const Color accentOrangeDark = Color(0xFFFF6B00);
   static const Color accentPurple = Color(0xFF9D50FF);
+  static const Color accentPurpleFg = Color(0xFF7E22CE);
   static const Color accentPink = Color(0xFFFF3B7F);
+  static const Color accentPinkFg = Color(0xFFC2185B);
+  static const Color accentOrangeFg = Color(0xFFC2410C);
   static const Color accentSky = Color(0xFF0084FF);
+  static const Color accentSkyFg = Color(0xFF0369A1);
 
   // Pasangan Semantik Lencana Status (terverifikasi >= 4.5:1)
   static const Color successBg = Color(0xFFECFDF5);
@@ -109,6 +113,9 @@ abstract final class AppColors {
   static const Color skeletonSoft = Color(0xFFF1F5FB);
   static const Color skeletonHighlight = Color(0xFFFAFDFE);
 
+  // Scrim tutorial interaktif (putih lembut semi-transparan mengecualikan area klik)
+  static const Color tutorialScrim = Color(0xDCF7F9FC);
+
   static const LinearGradient primaryButtonGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -131,6 +138,16 @@ abstract final class AppColors {
 
   static Color categoryAt(int index) =>
       categoryPalette[index.abs() % categoryPalette.length];
+
+  /// Mengembalikan versi kontras AA (minimal 4.8:1 pada permukaan putih
+  /// `#FFFFFF`) dari warna kategori mata kuliah untuk teks persentase tanpa latar.
+  static Color categoryTextFor(Color accent) {
+    if (accent == accentPurple) return accentPurpleFg;
+    if (accent == accentPink) return accentPinkFg;
+    if (accent == accentOrange) return accentOrangeFg;
+    if (accent == accentSky) return accentSkyFg;
+    return accentBlue;
+  }
 }
 
 /// Master Color Palette terpusat untuk Search Bar "05 GLOW" hasil ekstraksi

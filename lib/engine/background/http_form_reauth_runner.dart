@@ -45,6 +45,7 @@ class HttpFormReauthRunner {
     Dio? dio,
     SessionLogRepository? logs,
     int Function()? clock,
+    this.freshClientPerAttempt = false,
   })  : _sites = sites,
         _breaker = circuitBreaker,
         _dio = dio ?? TlsTrustHelper.createConfiguredDio(),
@@ -56,8 +57,26 @@ class HttpFormReauthRunner {
   final Dio _dio;
   final SessionLogRepository? _logs;
   final int Function() _clock;
+  final bool freshClientPerAttempt;
 
-  Future<HttpFormReauthResult> reauthenticate(SiteProfile site) async {
+  static Dio _createInteractiveDio() {
+    final dio = TlsTrustHelper.createConfiguredDio();
+    dio.options.connectTimeout = const Duration(seconds: 8);
+    dio.options.receiveTimeout = const Duration(seconds: 12);
+    dio.options.sendTimeout = const Duration(seconds: 8);
+    return dio;
+  }
+
+  Future<HttpFormReauthResult> reauthenticate(
+    SiteProfile site, {
+    CancelToken? cancelToken,
+  }) async {
+    if (cancelToken?.isCancelled ?? false) {
+      return const HttpFormReauthResult(
+        status: HttpFormReauthStatus.failed,
+        message: 'Proses login dibatalkan.',
+      );
+    }
     if (_breaker.stateOf(site.id) == CircuitState.open) {
       await _sites.updateAuthStatus(site.id, AuthStatus.manualActionRequired);
       return const HttpFormReauthResult(
@@ -89,6 +108,7 @@ class HttpFormReauthRunner {
       }
     }
 
+    final client = freshClientPerAttempt ? _createInteractiveDio() : _dio;
     try {
       // 1. Muat halaman login lewat GET (ikuti redirect awal).
       final loginPage = await _getFollowingRedirects(
@@ -96,7 +116,15 @@ class HttpFormReauthRunner {
         ua: ua,
         jar: jar,
         nowMs: nowMs,
+        cancelToken: cancelToken,
+        client: client,
       );
+      if (cancelToken?.isCancelled ?? false) {
+        return const HttpFormReauthResult(
+          status: HttpFormReauthStatus.failed,
+          message: 'Proses login dibatalkan.',
+        );
+      }
       if (loginPage == null) {
         await _markFailed(site.id, 'Halaman login tidak merespons.');
         return const HttpFormReauthResult(
@@ -163,7 +191,15 @@ class HttpFormReauthRunner {
         jar: jar,
         fields: payload,
         nowMs: nowMs,
+        cancelToken: cancelToken,
+        client: client,
       );
+      if (cancelToken?.isCancelled ?? false) {
+        return const HttpFormReauthResult(
+          status: HttpFormReauthStatus.failed,
+          message: 'Proses login dibatalkan.',
+        );
+      }
       if (landed == null) {
         await _markFailed(site.id, 'Pengiriman form login gagal.');
         return const HttpFormReauthResult(
@@ -226,6 +262,9 @@ class HttpFormReauthRunner {
           ..remove('lastFullScanAt');
       }
       nextMeta['username'] = creds.username.trim();
+      nextMeta['manualLogout'] = false;
+      nextMeta['reauthAttempts'] = <int>[];
+      nextMeta['lastKeepAliveAt'] = _clock();
       if (sesskey != null) nextMeta['sesskey'] = sesskey;
       if (userid != null) nextMeta['userid'] = userid;
       if (displayName != null && displayName.isNotEmpty) {
@@ -260,6 +299,18 @@ class HttpFormReauthRunner {
         message: 'Sesi dipulihkan via HTTP.',
       );
     } on DioException catch (e) {
+      if (CancelToken.isCancel(e) || (cancelToken?.isCancelled ?? false)) {
+        final revertStatus = site.authStatus == AuthStatus.active
+            ? AuthStatus.active
+            : AuthStatus.unknown;
+        if (site.authStatus == AuthStatus.reauthInProgress) {
+          await _sites.updateAuthStatus(site.id, revertStatus);
+        }
+        return const HttpFormReauthResult(
+          status: HttpFormReauthStatus.failed,
+          message: 'Proses login dibatalkan.',
+        );
+      }
       final revertStatus = site.authStatus == AuthStatus.active
           ? AuthStatus.expired
           : site.authStatus;
@@ -282,6 +333,10 @@ class HttpFormReauthRunner {
         status: HttpFormReauthStatus.failed,
         message: 'Gagal memulihkan sesi.',
       );
+    } finally {
+      if (freshClientPerAttempt) {
+        client.close(force: true);
+      }
     }
   }
 
@@ -291,17 +346,22 @@ class HttpFormReauthRunner {
     required Map<String, SyncedCookie> jar,
     required int nowMs,
     int maxHops = 5,
+    CancelToken? cancelToken,
+    Dio? client,
   }) async {
+    final dio = client ?? _dio;
     var uri = startUri;
+    var retried5xx = false;
     for (var hop = 0; hop <= maxHops; hop++) {
       final cookieHeader =
           SyncedCookie.buildCookieHeader(jar.values, uri: uri, nowMs: nowMs);
-      final resp = await _dio.getUri<String>(
+      final resp = await dio.getUri<String>(
         uri,
+        cancelToken: cancelToken,
         options: Options(
           followRedirects: false,
           responseType: ResponseType.plain,
-          validateStatus: (s) => s != null && s < 500,
+          validateStatus: (s) => s != null && s < 600,
           headers: <String, Object>{
             'User-Agent': ua,
             'Accept': 'text/html,application/xhtml+xml,*/*',
@@ -311,6 +371,13 @@ class HttpFormReauthRunner {
       );
       _absorbSetCookies(jar, resp.headers['set-cookie'], uri, nowMs);
       final code = resp.statusCode ?? 0;
+      if (code >= 500 && !retried5xx && hop == 0) {
+        retried5xx = true;
+        jar.clear();
+        hop = -1;
+        continue;
+      }
+      if (code >= 500) return null;
       if (code >= 300 && code < 400) {
         final loc = resp.headers.value('location');
         if (loc == null || loc.isEmpty) return null;
@@ -331,7 +398,10 @@ class HttpFormReauthRunner {
     required Map<String, String> fields,
     required int nowMs,
     int maxHops = 6,
+    CancelToken? cancelToken,
+    Dio? client,
   }) async {
+    final dio = client ?? _dio;
     var uri = actionUri;
     var currentMethod = method.toUpperCase() == 'GET' ? 'GET' : 'POST';
     Object? body = currentMethod == 'POST' ? fields : null;
@@ -345,9 +415,10 @@ class HttpFormReauthRunner {
       final cookieHeader =
           SyncedCookie.buildCookieHeader(jar.values, uri: uri, nowMs: nowMs);
       final origin = '${refererUri.scheme}://${refererUri.authority}';
-      final resp = await _dio.requestUri<String>(
+      final resp = await dio.requestUri<String>(
         uri,
         data: body,
+        cancelToken: cancelToken,
         options: Options(
           method: currentMethod,
           contentType: currentMethod == 'POST'
@@ -355,7 +426,7 @@ class HttpFormReauthRunner {
               : null,
           followRedirects: false,
           responseType: ResponseType.plain,
-          validateStatus: (s) => s != null && s < 500,
+          validateStatus: (s) => s != null && s < 600,
           headers: <String, Object>{
             'User-Agent': ua,
             'Accept': 'text/html,application/xhtml+xml,*/*',

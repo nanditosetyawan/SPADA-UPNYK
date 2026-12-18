@@ -44,6 +44,7 @@ class SoftBounceRefreshScrollView extends StatefulWidget {
     required this.onRefresh,
     required this.padding,
     required this.children,
+    this.fillRemaining,
     this.handoffToHeaderSpinner = true,
     this.triggerDistance = 52.0,
     this.controller,
@@ -52,6 +53,7 @@ class SoftBounceRefreshScrollView extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final EdgeInsets padding;
   final List<Widget> children;
+  final Widget? fillRemaining;
   final bool handoffToHeaderSpinner;
   final double triggerDistance;
   final ScrollController? controller;
@@ -186,11 +188,31 @@ class _SoftBounceRefreshScrollViewState
             physics: physics,
             slivers: [
               SliverPadding(
-                padding: widget.padding,
+                padding: widget.fillRemaining == null
+                    ? widget.padding
+                    : EdgeInsets.fromLTRB(
+                        widget.padding.left,
+                        widget.padding.top,
+                        widget.padding.right,
+                        0,
+                      ),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate(widget.children),
                 ),
               ),
+              if (widget.fillRemaining != null)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    widget.padding.left,
+                    0,
+                    widget.padding.right,
+                    widget.padding.bottom,
+                  ),
+                  sliver: SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: widget.fillRemaining),
+                  ),
+                ),
             ],
           ),
         ),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +11,7 @@ import '../../data/models/site_profile.dart';
 import '../providers/app_providers.dart';
 import '../providers/service_status_provider.dart';
 import '../providers/spada_session_provider.dart';
+import '../providers/tutorial_provider.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/notification_sound_sheet.dart';
 import '../widgets/soft_components.dart';
@@ -17,6 +20,7 @@ import '../widgets/spada_sync_dialog.dart';
 import 'app_icon_picker_screen.dart';
 import 'permissions_onboarding_screen.dart';
 import 'session_logs_screen.dart';
+import 'terms_screen.dart';
 
 /// Halaman `Setting` terpisah (tanpa navbar bawah) untuk mengatur
 /// mesin auto-cek, tampilan akademik, suara notifikasi, izin sistem, dan log sesi.
@@ -134,12 +138,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       backgroundColor: AppColors.bgCanvas,
       body: Column(
         children: [
-          const SoftSubPageHeader(
+          SoftSubPageHeader(
             title: 'Setting',
             subtitle: 'Mesin, tampilan & notifikasi',
+            backButtonKey: TutorialTargets.keyOf(
+              TutorialTargetId.settingsBackBtn,
+            ),
+            onBack: () {
+              ref
+                  .read(tutorialProvider.notifier)
+                  .completeStep(TutorialStep.postBackFromSetting);
+              Navigator.of(context).maybePop();
+            },
           ),
           Expanded(
             child: ListView(
+              cacheExtent: 1400,
               padding: EdgeInsets.fromLTRB(
                 AppSpacing.lg,
                 AppSpacing.xs,
@@ -153,38 +167,103 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text(
-                          'Auto-Cek Latar',
-                          style: AppTextStyles.cardTitle,
+                      KeyedSubtree(
+                        key: TutorialTargets.keyOf(
+                          TutorialTargetId.settingsAutoSyncSwitch,
                         ),
-                        value: serviceStatus.isRunning,
-                        activeThumbColor: Colors.white,
-                        activeTrackColor: AppColors.accentBlue,
-                        onChanged: serviceStatus.isBusy
-                            ? null
-                            : (_) => serviceNotifier.toggle(),
-                      ),
-                      const SizedBox(height: 6),
-                      const Divider(
-                        height: 1,
-                        color: AppColors.dividerSoft,
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Mesin',
-                        style: AppTextStyles.cardTitle,
-                      ),
-                      const SizedBox(height: 10),
-                      for (final opt in BackgroundCheckPreset.values)
-                        _SettingOptionTile(
-                          label: _engineShortLabel(opt),
-                          subtitle: _engineShortDesc(opt),
-                          selected: opt == activePreset,
-                          enabled: !serviceStatus.isBusy,
-                          onTap: () => serviceNotifier.applyCheckPreset(opt),
+                        child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Auto-Cek Latar',
+                            style: AppTextStyles.cardTitle,
+                          ),
+                          value: serviceStatus.isRunning,
+                          activeThumbColor: Colors.white,
+                          activeTrackColor: AppColors.accentBlue,
+                          onChanged: serviceStatus.isBusy
+                              ? null
+                              : (_) {
+                                  final nextActive = !serviceStatus.isRunning;
+                                  unawaited(serviceNotifier.toggle());
+                                  ref
+                                      .read(tutorialProvider.notifier)
+                                      .completeAutoSyncStep(
+                                        autoSyncActive: nextActive,
+                                      );
+                                },
                         ),
+                      ),
+                      TweenAnimationBuilder<double>(
+                        tween: Tween<double>(
+                          end: serviceStatus.isRunning ? 1.0 : 0.0,
+                        ),
+                        duration: animDuration,
+                        curve: Curves.easeOutCubic,
+                        builder: (context, factor, child) {
+                          if (factor <= 0.001 && !serviceStatus.isRunning) {
+                            return const SizedBox.shrink();
+                          }
+                          final t = factor.clamp(0.0, 1.0);
+                          return ClipRect(
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              heightFactor: t,
+                              child: Opacity(
+                                opacity: t,
+                                child: IgnorePointer(
+                                  ignoring: !serviceStatus.isRunning,
+                                  child: ExcludeFocus(
+                                    excluding: !serviceStatus.isRunning,
+                                    child: ExcludeSemantics(
+                                      excluding: !serviceStatus.isRunning,
+                                      child: child,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                        child: KeyedSubtree(
+                          key: TutorialTargets.keyOf(
+                            TutorialTargetId.settingsEngineSection,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 6),
+                              const Divider(
+                                height: 1,
+                                color: AppColors.dividerSoft,
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Mesin',
+                                style: AppTextStyles.cardTitle,
+                              ),
+                              const SizedBox(height: 10),
+                              for (final opt in BackgroundCheckPreset.values)
+                                _SettingOptionTile(
+                                  label: _engineShortLabel(opt),
+                                  subtitle: _engineShortDesc(opt),
+                                  selected: opt == activePreset,
+                                  enabled: !serviceStatus.isBusy &&
+                                      serviceStatus.isRunning,
+                                  onTap: () {
+                                    unawaited(
+                                      serviceNotifier.applyCheckPreset(opt),
+                                    );
+                                    ref
+                                        .read(tutorialProvider.notifier)
+                                        .completeStep(
+                                          TutorialStep.postEngineModes,
+                                        );
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -342,12 +421,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       ),
                       const Divider(height: 1, color: AppColors.dividerSoft),
-                      _SettingNavRow(
-                        title: 'Notifikasi',
-                        onTap: () => showNotificationSoundSettingsSheet(
-                          context,
-                          ref,
-                          widget.site,
+                      KeyedSubtree(
+                        key: TutorialTargets.keyOf(
+                          TutorialTargetId.settingsNotifRow,
+                        ),
+                        child: _SettingNavRow(
+                          title: 'Notifikasi',
+                          onTap: () async {
+                            final tutorial = ref.read(tutorialProvider.notifier);
+                            tutorial.completeStep(TutorialStep.postTapNotifRow);
+                            await showNotificationSoundSettingsSheet(
+                              context,
+                              ref,
+                              widget.site,
+                            );
+                            if (mounted) {
+                              tutorial.recoverAfterSubpagePopped(
+                                TutorialStep.postTapNotifRow,
+                                TutorialStep.postBackFromSetting,
+                              );
+                            }
+                          },
                         ),
                       ),
                       const Divider(height: 1, color: AppColors.dividerSoft),
@@ -366,6 +460,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => SessionLogsScreen(site: widget.site),
+                          ),
+                        ),
+                      ),
+                      const Divider(height: 1, color: AppColors.dividerSoft),
+                      _SettingNavRow(
+                        title: 'S&K',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const TermsScreen(),
                           ),
                         ),
                       ),

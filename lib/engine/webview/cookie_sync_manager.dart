@@ -44,10 +44,12 @@ class CookieSyncManager {
   final Map<String, int> _lastWebViewSyncAt = <String, int>{};
 
   Future<int> _readLastSyncAt(String siteId) async {
-    final cached = _lastWebViewSyncAt[siteId];
-    if (cached != null) return cached;
-    final persisted = await _vault.readWebViewSyncAt(siteId) ?? 0;
-    if (persisted > 0) _lastWebViewSyncAt[siteId] = persisted;
+    final persisted = await _vault.readWebViewSyncAt(siteId);
+    if (persisted == null || persisted <= 0) {
+      _lastWebViewSyncAt.remove(siteId);
+      return 0;
+    }
+    _lastWebViewSyncAt[siteId] = persisted;
     return persisted;
   }
 
@@ -119,7 +121,24 @@ class CookieSyncManager {
       if (set.cookies.isEmpty) return CookieSyncResult.nothingToSync;
 
       final lastWebView = await _readLastSyncAt(site.id);
-      if (set.syncedAt <= lastWebView) return CookieSyncResult.upToDate;
+      if (set.syncedAt <= lastWebView) {
+        final vaultSession = set.cookies
+            .where((c) => c.name.toLowerCase().contains('moodlesession'))
+            .map((c) => c.value)
+            .firstOrNull;
+        try {
+          final live = await _cookies.getCookies(url: WebUri(site.baseUrl));
+          final liveSession = live
+              .where((c) => c.name.toLowerCase().contains('moodlesession'))
+              .map((c) => c.value?.toString() ?? '')
+              .firstOrNull;
+          final webViewInSync = live.isNotEmpty &&
+              (vaultSession == null || liveSession == vaultSession);
+          if (webViewInSync) return CookieSyncResult.upToDate;
+        } catch (_) {
+          return CookieSyncResult.upToDate;
+        }
+      }
 
       final base = Uri.parse(site.baseUrl);
       final validator = OriginValidator.fromProfile(site);
@@ -153,14 +172,21 @@ class CookieSyncManager {
 
   /// Hapus cookie WebView untuk situs (mis. setelah logout manual).
   Future<void> clearWebViewCookies(SiteProfile site) async {
-    final list = await _cookies.getCookies(url: WebUri(site.baseUrl));
+    final baseUri = Uri.parse(site.baseUrl);
+    final webUri = WebUri(site.baseUrl);
+    final list = await _cookies.getCookies(url: webUri);
     for (final c in list) {
       await _cookies.deleteCookie(
-        url: WebUri(site.baseUrl),
+        url: webUri,
         name: c.name,
         path: c.path ?? '/',
         domain: c.domain,
       );
+    }
+    await _cookies.deleteCookies(url: webUri);
+    if (baseUri.host.isNotEmpty) {
+      await _cookies.deleteCookies(url: webUri, domain: baseUri.host);
+      await _cookies.deleteCookies(url: webUri, domain: '.${baseUri.host}');
     }
     _lastWebViewSyncAt.remove(site.id);
     await _vault.deleteWebViewSyncAt(site.id);

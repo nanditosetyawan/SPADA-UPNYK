@@ -829,6 +829,19 @@ class MoodleMobileWsClient {
     } catch (_) {}
   }
 
+  /// Menandai Mobile Web Service tidak tersedia untuk sementara (mis. saat
+  /// server mengembalikan `accessexception`) agar sinkronisasi berikutnya
+  /// langsung memakai jalur AJAX tanpa membuang permintaan `/login/token.php`.
+  Future<void> markWsUnavailable(String siteId, {int? nowMs}) async {
+    final now = nowMs ?? _clock();
+    final meta = await _safeReadMeta(siteId);
+    await _safeSaveMeta(siteId, <String, dynamic>{
+      ...meta,
+      'wsDisabledUntil': now + _wsDisabledCooldownMs,
+      'updatedAt': now,
+    }..remove('wsToken'));
+  }
+
   Future<void> _recordTokenFailure(
     String siteId,
     Map<String, dynamic> meta,

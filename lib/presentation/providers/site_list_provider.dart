@@ -20,7 +20,7 @@ class SiteListNotifier extends AsyncNotifier<List<SiteProfile>> {
     );
   }
 
-  Future<void> _reloadWatchdog({bool activateIfAdding = false}) async {
+  Future<void> _reloadWatchdog() async {
     try {
       final cfg = await ref.read(secureVaultProvider).readSecurityConfig();
       if (cfg.engineMode == WatchdogEngineMode.ecoSleep) {
@@ -30,7 +30,9 @@ class SiteListNotifier extends AsyncNotifier<List<SiteProfile>> {
           await scheduler.cancelPeriodic();
         } else {
           final status = await scheduler.getStatus();
-          if (activateIfAdding || !status.explicitlyStopped) {
+          // Jangan pernah menyalakan Auto-Cek Latar sebelum user menyalakannya
+          // sendiri di Setting atau menekan Skip pada tutorial.
+          if (cfg.autoSyncConfigured && !status.explicitlyStopped) {
             await scheduler.schedulePeriodic(
               intervalMinutes: WatchdogService.resolveEcoJobIntervalMinutes(
                 cfg.batteryMode,
@@ -53,7 +55,7 @@ class SiteListNotifier extends AsyncNotifier<List<SiteProfile>> {
   Future<void> add(SiteProfile profile, {SiteCredentials? credentials}) async {
     await ref.read(siteRepositoryProvider).create(profile, credentials: credentials);
     await refresh();
-    await _reloadWatchdog(activateIfAdding: profile.isActive);
+    await _reloadWatchdog();
   }
 
   Future<void> edit(SiteProfile profile, {SiteCredentials? credentials}) async {
@@ -76,7 +78,7 @@ class SiteListNotifier extends AsyncNotifier<List<SiteProfile>> {
   Future<void> setActive(String id, bool active) async {
     await ref.read(siteRepositoryProvider).setActive(id, active);
     await refresh();
-    await _reloadWatchdog(activateIfAdding: active);
+    await _reloadWatchdog();
   }
 }
 

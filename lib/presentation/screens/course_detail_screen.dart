@@ -11,11 +11,13 @@ import '../../data/models/site_profile.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../providers/academic_provider.dart';
 import '../providers/app_providers.dart';
+import '../providers/spada_session_provider.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/course_banner_card.dart';
 import '../widgets/priority_deadline_card.dart';
 import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
+import '../widgets/spada_auth_dialogs.dart';
 import '../widgets/spada_skeleton.dart';
 import '../widgets/spada_sync_dialog.dart';
 import '../widgets/task_manual_done_button.dart';
@@ -38,10 +40,12 @@ class CourseDetailScreen extends ConsumerStatefulWidget {
     super.key,
     required this.site,
     required this.courseId,
+    this.accentColor,
   });
 
   final SiteProfile site;
   final String courseId;
+  final Color? accentColor;
 
   @override
   ConsumerState<CourseDetailScreen> createState() => _CourseDetailScreenState();
@@ -75,14 +79,14 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
       final res = await ref
           .read(spadaSyncServiceProvider)
           .toggleTaskManualCompletion(
-            widget.site,
+            _liveSite,
             item,
             completed: completed,
           );
       if (!mounted) return res;
       if (res.ok) {
         ref.invalidate(courseDetailProvider(widget.courseId));
-        invalidateSpadaAcademicProviders(ref, widget.site.id);
+        invalidateSpadaAcademicProviders(ref, _liveSite.id);
       }
       return res;
     } finally {
@@ -130,22 +134,48 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
     );
   }
 
+  SiteProfile get _liveSite =>
+      ref.read(spadaAccountProvider).asData?.value.site ?? widget.site;
+
+  bool get _isLoggedIn {
+    final account = ref.read(spadaAccountProvider).asData?.value;
+    if (account != null) return account.isLoggedIn;
+    return _liveSite.authStatus == AuthStatus.active;
+  }
+
+  bool _canInteractiveNavigate(SpadaAccountSnapshot? account, SiteProfile site) {
+    if (account != null) return account.isLoggedIn;
+    return site.authStatus != AuthStatus.expired &&
+        site.authStatus != AuthStatus.manualActionRequired;
+  }
+
   Future<void> _syncCourse({bool silentOnAuthError = false}) async {
+    final site = _liveSite;
+    if (!_isLoggedIn) {
+      if (!silentOnAuthError && mounted) {
+        await showSpadaLoginRequiredDialog(
+          context: context,
+          ref: ref,
+          site: site,
+        );
+      }
+      return;
+    }
     if (_syncing) return;
     setState(() => _syncing = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
       final res = await ref
           .read(spadaSyncServiceProvider)
-          .syncCourseOnDemand(widget.site, widget.courseId);
+          .syncCourseOnDemand(site, widget.courseId);
       ref.invalidate(courseDetailProvider(widget.courseId));
-      invalidateSpadaAcademicProviders(ref, widget.site.id);
+      invalidateSpadaAcademicProviders(ref, site.id);
       if (!mounted) return;
       if (res.authExpired && !silentOnAuthError) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Sesi SPADA habis. Silakan buka SPADA untuk masuk.'),
-          ),
+        await showSpadaLoginRequiredDialog(
+          context: context,
+          ref: ref,
+          site: site,
         );
       } else if (!res.ok && !silentOnAuthError) {
         messenger.showSnackBar(
@@ -158,18 +188,29 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
   }
 
   Future<void> _openBrowser(BuildContext context, String url) async {
+    final account = ref.read(spadaAccountProvider).asData?.value;
+    final site = account?.site ?? _liveSite;
+    if (!_canInteractiveNavigate(account, site)) {
+      await showSpadaLoginRequiredDialog(
+        context: context,
+        ref: ref,
+        site: site,
+        targetUrl: url,
+      );
+      return;
+    }
     final authenticated = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => BrowserScreen(site: widget.site, initialUrl: url),
+        builder: (_) => BrowserScreen(site: site, initialUrl: url),
       ),
     );
-    final visited = BrowserScreen.takeLastVisitedUrls(widget.site.id);
+    final visited = BrowserScreen.takeLastVisitedUrls(site.id);
     if (!mounted) return;
-    ref.read(secureVaultProvider).invalidateSiteCache(widget.site.id);
-    SiteProfile latestSite = widget.site;
+    ref.read(secureVaultProvider).invalidateSiteCache(site.id);
+    SiteProfile latestSite = site;
     try {
-      latestSite = await ref.read(siteRepositoryProvider).getById(widget.site.id) ??
-          widget.site;
+      latestSite = await ref.read(siteRepositoryProvider).getById(site.id) ??
+          site;
     } catch (_) {}
     if (!mounted) return;
     await syncIfMissingAfterBrowserReturn(
@@ -182,12 +223,15 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
     );
     if (mounted) {
       ref.invalidate(courseDetailProvider(widget.courseId));
-      invalidateSpadaAcademicProviders(ref, widget.site.id);
+      invalidateSpadaAcademicProviders(ref, site.id);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final account = ref.watch(spadaAccountProvider).asData?.value;
+    final activeSite = account?.site ?? widget.site;
+    final isLoggedIn = _canInteractiveNavigate(account, activeSite);
     final detailAsync = ref.watch(courseDetailProvider(widget.courseId));
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
@@ -260,6 +304,32 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                 final materials = data.items
                     .where((i) => i.category == CourseItemCategory.material)
                     .toList(growable: false);
+                final showAllSemesters =
+                    ref.watch(appSecurityConfigProvider).value?.showAllSemesters ??
+                        false;
+                final summaries = widget.accentColor != null
+                    ? null
+                    : (ref
+                            .watch(
+                              courseSummariesProvider(
+                                (
+                                  siteId: activeSite.id,
+                                  currentOnly: !showAllSemesters,
+                                ),
+                              ),
+                            )
+                            .asData
+                            ?.value ??
+                        ref
+                            .watch(
+                              courseSummariesProvider(
+                                (siteId: activeSite.id, currentOnly: false),
+                              ),
+                            )
+                            .asData
+                            ?.value);
+                final resolvedAccent = widget.accentColor ??
+                    resolveCourseAccentFromSummaries(c, summaries);
 
                 return SoftBounceRefreshScrollView(
                   handoffToHeaderSpinner: true,
@@ -273,35 +343,67 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                   children: [
                     _CourseHeroCard(
                       course: c,
+                      accentColor: resolvedAccent,
                       onOpenCourse: () => _openBrowser(context, c.viewUrl),
                       onOpenAttendance: c.attendanceUrl == null
                           ? null
                           : () => _openBrowser(context, c.attendanceUrl!),
                       onOpenGrades: () {
+                        if (!isLoggedIn) {
+                          unawaited(
+                            showSpadaLoginRequiredDialog(
+                              context: context,
+                              ref: ref,
+                              site: activeSite,
+                            ),
+                          );
+                          return;
+                        }
                         Navigator.of(context).push<void>(
                           MaterialPageRoute<void>(
                             builder: (_) => CourseGradesScreen(
-                              site: widget.site,
+                              site: activeSite,
                               course: c,
+                              accentColor: resolvedAccent,
                             ),
                           ),
                         );
                       },
                       onOpenParticipants: () {
+                        if (!isLoggedIn) {
+                          unawaited(
+                            showSpadaLoginRequiredDialog(
+                              context: context,
+                              ref: ref,
+                              site: activeSite,
+                            ),
+                          );
+                          return;
+                        }
                         Navigator.of(context).push<void>(
                           MaterialPageRoute<void>(
                             builder: (_) => CourseParticipantsScreen(
-                              site: widget.site,
+                              site: activeSite,
                               course: c,
                             ),
                           ),
                         );
                       },
                       onOpenForum: () {
+                        if (!isLoggedIn) {
+                          unawaited(
+                            showSpadaLoginRequiredDialog(
+                              context: context,
+                              ref: ref,
+                              site: activeSite,
+                            ),
+                          );
+                          return;
+                        }
                         Navigator.of(context).push<void>(
                           MaterialPageRoute<void>(
                             builder: (_) => CourseForumScreen(
-                              site: widget.site,
+                              site: activeSite,
                               course: c,
                             ),
                           ),
@@ -351,15 +453,23 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                             onTap: () =>
                                 _openBrowser(context, t.itemUrl ?? c.viewUrl),
                             onLongPress: canShowManualDoneToggle(t)
-                                ? (cardRect) => unawaited(
-                                      _openTaskFocusOverlay(
-                                        c,
-                                        t,
-                                        pendingCount: pendingTasks,
-                                        nowMs: nowMs,
-                                        cardRect: cardRect,
-                                      ),
-                                    )
+                                ? (cardRect) => isLoggedIn
+                                    ? unawaited(
+                                        _openTaskFocusOverlay(
+                                          c,
+                                          t,
+                                          pendingCount: pendingTasks,
+                                          nowMs: nowMs,
+                                          cardRect: cardRect,
+                                        ),
+                                      )
+                                    : unawaited(
+                                        showSpadaLoginRequiredDialog(
+                                          context: context,
+                                          ref: ref,
+                                          site: activeSite,
+                                        ),
+                                      )
                                 : null,
                           ),
                       const SizedBox(height: 20),
@@ -424,6 +534,7 @@ class _EditorialSurfaceCard extends StatelessWidget {
 class _CourseHeroCard extends StatelessWidget {
   const _CourseHeroCard({
     required this.course,
+    required this.accentColor,
     required this.onOpenCourse,
     required this.onOpenGrades,
     required this.onOpenParticipants,
@@ -432,6 +543,7 @@ class _CourseHeroCard extends StatelessWidget {
   });
 
   final SiteCourse course;
+  final Color accentColor;
   final VoidCallback onOpenCourse;
   final VoidCallback onOpenGrades;
   final VoidCallback onOpenParticipants;
@@ -445,7 +557,6 @@ class _CourseHeroCard extends StatelessWidget {
             ? SiteCourse.formatSemesterYearLabel(course.semesterCode!)
             : null;
     final shortname = course.shortname.trim();
-    final accentColor = AppColors.categoryAt(course.remoteCourseId);
 
     return _EditorialSurfaceCard(
       child: Column(
@@ -1167,7 +1278,7 @@ class _MaterialsList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < materials.length; i++) ...[
-          if (i > 0) const SizedBox(height: 10),
+          if (i > 0) const SizedBox(height: 6),
           _MaterialItemCard(
             key: ValueKey<String>('detail_material_card_${materials[i].id}'),
             material: materials[i],

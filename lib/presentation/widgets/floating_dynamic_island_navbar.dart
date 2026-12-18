@@ -13,12 +13,14 @@ class DynamicIslandNavItem {
     required this.outlineIcon,
     required this.fillIcon,
     this.semanticLabel,
+    this.slotKey,
   });
 
   final String label;
   final String outlineIcon;
   final String fillIcon;
   final String? semanticLabel;
+  final Key? slotKey;
 }
 
 /// Bilah navigasi mengambang berbentuk kapsul dengan highlight oranye `#FF7A00`,
@@ -315,6 +317,7 @@ class _FloatingDynamicIslandNavbarState
                                 );
                               },
                               child: _NavSlotButton(
+                                key: widget.items[i].slotKey,
                                 item: widget.items[i],
                                 selected: i == widget.currentIndex,
                                 onTap: () {
@@ -341,6 +344,7 @@ class _FloatingDynamicIslandNavbarState
 
 class _NavSlotButton extends StatelessWidget {
   const _NavSlotButton({
+    super.key,
     required this.item,
     required this.selected,
     required this.onTap,

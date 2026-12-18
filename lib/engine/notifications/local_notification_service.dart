@@ -520,6 +520,16 @@ class LocalNotificationService implements NotificationDispatcher {
     }
   }
 
+  /// Menghapus notifikasi "Sesi perlu perhatian" ketika sesi sudah pulih/keluar.
+  Future<void> cancelManualActionRequired(String siteId) async {
+    if (!_initialized) return;
+    try {
+      await _plugin.cancel(
+        id: _nonReservedNotificationId(('manual_$siteId').hashCode),
+      );
+    } catch (_) {}
+  }
+
   /// Aksi payload khusus saat notifikasi progres sinkronisasi diketuk agar
   /// aplikasi langsung membuka kembali pop-up progres aktif.
   static const String syncProgressAction = 'open_sync_progress';

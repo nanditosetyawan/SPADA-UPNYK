@@ -203,12 +203,18 @@ final spadaProfileServiceProvider = Provider<SpadaProfileService>((ref) {
   final logs = ref.watch(sessionLogRepositoryProvider);
   return SpadaProfileService(
     sites: sites,
-    keepAlive: KeepAliveWorker(sites, dio: dio, logs: logs),
+    keepAlive: KeepAliveWorker(
+      sites,
+      dio: dio,
+      logs: logs,
+      freshClientPerPing: true,
+    ),
     reauthRunner: HttpFormReauthRunner(
       sites: sites,
       circuitBreaker: BrowserScreen.sharedBreaker,
       dio: dio,
       logs: logs,
+      freshClientPerAttempt: true,
     ),
     wsClient: MoodleMobileWsClient(sites: sites, sessionLogs: logs, dio: dio),
     dio: dio,

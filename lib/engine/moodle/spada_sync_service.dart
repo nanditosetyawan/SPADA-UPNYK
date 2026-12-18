@@ -254,6 +254,26 @@ class SpadaSyncService {
   bool _isCancelled(String siteId) =>
       _cancelTokensBySite[siteId]?.isCancelled ?? false;
 
+  /// Membatalkan paksa sinkronisasi yang sedang berjalan untuk [siteId].
+  void cancelSite(String siteId) {
+    final token = _cancelTokensBySite[siteId];
+    if (token != null && !token.isCancelled) {
+      token.cancel('site_cancelled');
+    }
+  }
+
+  Future<bool> _isCancelledOrLoggedOut(String siteId) async {
+    if (_isCancelled(siteId)) return true;
+    try {
+      final meta = await _sites.readSessionMeta(siteId);
+      if (meta?['manualLogout'] == true) {
+        cancelSite(siteId);
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   Future<int> _resolveReportedCourseCount(
     String siteId, {
     required bool includePastSemesters,
@@ -515,6 +535,15 @@ class SpadaSyncService {
         );
       }
 
+      if (await _isCancelledOrLoggedOut(site.id)) {
+        return SpadaSyncOutcome(
+          cancelled: true,
+          httpRequests: stats.requests,
+          rxBytes: stats.rxBytes,
+          txBytes: stats.txBytes,
+        );
+      }
+
       final semDiff =
           await _academic.upsertEnrolledCourses(site.id, parsedCourses.courses);
       if (semDiff.archivedCourses.isNotEmpty) {
@@ -696,7 +725,9 @@ class SpadaSyncService {
 
         Future<void> runWorker() async {
           while (true) {
-            if (authExpiredHit || cancelledHit || _isCancelled(site.id)) {
+            if (authExpiredHit ||
+                cancelledHit ||
+                await _isCancelledOrLoggedOut(site.id)) {
               if (_isCancelled(site.id)) cancelledHit = true;
               return;
             }
@@ -2364,9 +2395,11 @@ class SpadaSyncService {
           txBytes: stats.txBytes,
         );
       }
-      if (coursesRes.accessDenied ||
-          coursesRes.wsDisabled ||
-          coursesRes.tokenInvalid) {
+      if (coursesRes.accessDenied || coursesRes.wsDisabled) {
+        await ws.markWsUnavailable(site.id, nowMs: nowMs);
+        return null;
+      }
+      if (coursesRes.tokenInvalid) {
         return null;
       }
       return SpadaSyncOutcome(

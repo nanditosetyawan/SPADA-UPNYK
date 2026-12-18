@@ -691,3 +691,24 @@ class _CourseCoverFallbackPainter extends CustomPainter {
   bool shouldRepaint(covariant _CourseCoverFallbackPainter oldDelegate) =>
       oldDelegate.seed != seed || oldDelegate.accentColor != accentColor;
 }
+
+/// Menyelaraskan warna tema kartu mata kuliah di beranda, detail matkul, dan nilai.
+Color resolveCourseAccentColor(CourseSummary summary, int index) {
+  return summary.openAttendanceSession != null
+      ? AppColors.accentPink
+      : AppColors.categoryAt(index);
+}
+
+Color resolveCourseAccentFromSummaries(
+  SiteCourse course,
+  List<CourseSummary>? summaries,
+) {
+  if (summaries != null) {
+    for (var i = 0; i < summaries.length; i++) {
+      if (summaries[i].course.id == course.id) {
+        return resolveCourseAccentColor(summaries[i], i);
+      }
+    }
+  }
+  return AppColors.categoryAt(course.remoteCourseId);
+}

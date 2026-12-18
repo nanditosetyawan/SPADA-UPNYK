@@ -9,13 +9,17 @@ import '../../core/security/screen_security_channel.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/site_profile.dart';
+import '../../engine/background/watchdog_service.dart';
 import '../../engine/moodle/account_session_cleaner.dart';
 import '../../engine/moodle/spada_avatar_helper.dart';
 import '../../engine/moodle/spada_sync_service.dart';
+import '../../engine/notifications/local_notification_service.dart';
+import '../providers/academic_provider.dart';
 import '../providers/app_providers.dart';
 import '../providers/service_status_provider.dart';
 import '../providers/site_list_provider.dart';
 import '../providers/spada_session_provider.dart';
+import '../providers/tutorial_provider.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
@@ -163,6 +167,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _openProfileDetailScreen(SpadaAccountSnapshot account) async {
+    final tutorial = ref.read(tutorialProvider.notifier);
+    tutorial.completeStep(TutorialStep.postTapProfileCard);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ProfileDetailScreen(initialAccount: account),
@@ -170,6 +176,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
     if (mounted) {
       ref.invalidate(spadaAccountProvider);
+      tutorial.recoverAfterSubpagePopped(
+        TutorialStep.postBackFromProfileDetail,
+        TutorialStep.postGoAttendance,
+      );
     }
   }
 
@@ -189,7 +199,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _refreshProfileAndKeepAlive(SpadaAccountSnapshot account) async {
-    if (!account.isLoggedIn && !account.hasSavedCredentials) {
+    if (!account.isLoggedIn) {
       await showSpadaLoginRequiredDialog(
         context: context,
         ref: ref,
@@ -203,13 +213,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
     if (_syncing) return;
     setState(() => _syncing = true);
+    String? refreshFailureMessage;
     try {
       final res = await runSpadaSyncWithDialog(
         context: context,
         ref: ref,
         site: account.site,
         forceFullScan: true,
-        onBeforeSync: (setStage) async {
+        onBeforeSyncCancellable: (setStage, cancelToken) async {
+          refreshFailureMessage = null;
           final showAll =
               ref.read(appSecurityConfigProvider).value?.showAllSemesters ??
                   false;
@@ -224,11 +236,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           );
           final refreshRes = await ref
               .read(spadaProfileServiceProvider)
-              .refreshSessionAndProfile(account.site);
+              .runCancellableRefresh(
+                account.site,
+                cancelToken: cancelToken,
+              );
+          if (cancelToken.isCancelled) return false;
+          if (refreshRes.sessionActive) {
+            unawaited(
+              LocalNotificationService.instance
+                  .cancelManualActionRequired(account.site.id),
+            );
+          } else if (refreshRes.isNetworkError) {
+            refreshFailureMessage = refreshRes.message;
+          }
           await ref.read(siteListProvider.notifier).refresh();
+          ref.invalidate(spadaSiteProvider);
           ref.invalidate(spadaAccountProvider);
           return refreshRes.sessionActive;
         },
+        preSyncErrorMessage: () => refreshFailureMessage,
         onLoginPressed: () => startSpadaLoginFlow(
           context: context,
           ref: ref,
@@ -237,7 +263,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         onOpenBrowser: () => _openBrowser(account.site),
       );
       if (mounted && res != null && res.ok) {
+        await ref.read(siteListProvider.notifier).refresh();
+        ref.invalidate(spadaSiteProvider);
         ref.invalidate(spadaAccountProvider);
+        invalidateSpadaAcademicProviders(ref, account.site.id);
       }
     } finally {
       if (mounted) setState(() => _syncing = false);
@@ -245,6 +274,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _openCredentialsScreen(SiteProfile site) async {
+    final tutorial = ref.read(tutorialProvider.notifier);
+    tutorial.completeStep(TutorialStep.postTapCredentials);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => CredentialsScreen(site: site),
@@ -252,15 +283,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
     if (mounted) {
       ref.invalidate(spadaAccountProvider);
+      tutorial.recoverAfterSubpagePopped(
+        TutorialStep.postCredLongPress,
+        TutorialStep.postTapSetting,
+      );
     }
   }
 
   Future<void> _openSettingsScreen(SiteProfile site) async {
+    final tutorial = ref.read(tutorialProvider.notifier);
+    tutorial.completeStep(TutorialStep.postTapSetting);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => SettingsScreen(site: site),
       ),
     );
+    if (mounted) {
+      tutorial.recoverAfterSubpagePopped(
+        TutorialStep.postAutoSyncSwitch,
+        TutorialStep.postTapProfileCard,
+      );
+    }
   }
 
   Future<void> _logoutSession(SpadaAccountSnapshot account) async {
@@ -287,6 +330,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (ok != true || !mounted) return;
     setState(() => _loggingOut = true);
     try {
+      SpadaSyncSessionManager.cancelActiveSync();
+      ref.read(spadaSyncServiceProvider).cancelSite(account.site.id);
+      BrowserScreen.resetCircuitBreaker(account.site.id);
+      unawaited(WatchdogService.resetCircuitBreaker(account.site.id));
       final repo = ref.read(siteRepositoryProvider);
       await AccountSessionCleaner.clearAccountData(
         site: account.site,
@@ -304,6 +351,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       await repo.updateAuthStatus(account.site.id, AuthStatus.unknown);
       await ref.read(siteListProvider.notifier).refresh();
       await ref.read(serviceStatusProvider.notifier).reloadSitesIfRunning();
+      ref.invalidate(spadaSiteProvider);
       ref.invalidate(spadaAccountProvider);
       invalidateSpadaAcademicProviders(ref, account.site.id);
       if (!mounted) return;
@@ -415,6 +463,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     );
                   }
                   return SoftCard(
+                    key: TutorialTargets.keyOf(TutorialTargetId.profileDataCard),
                     elevated: true,
                     radius: AppRadii.cardExtraLarge,
                     padding: const EdgeInsets.fromLTRB(20, 26, 20, 24),
@@ -485,6 +534,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
             // Kartu Kredensial -> membuka halaman khusus multi-kredensial (tanpa navbar)
             SoftCard(
+              key: TutorialTargets.keyOf(
+                TutorialTargetId.profileCredentialsRow,
+              ),
               radius: AppRadii.cardRound,
               padding: const EdgeInsets.all(18),
               onTap: () => _openCredentialsScreen(site),
@@ -523,6 +575,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
             // Kartu Setting (di atas Keamanan) -> membuka halaman Setting terpisah (tanpa navbar)
             SoftCard(
+              key: TutorialTargets.keyOf(TutorialTargetId.profileSettingsRow),
               radius: AppRadii.cardRound,
               padding: const EdgeInsets.all(18),
               onTap: () => _openSettingsScreen(site),

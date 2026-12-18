@@ -115,6 +115,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
   String? _initialUserId;
   bool _authenticatedInVisit = false;
   bool _initialSyncTriggeredInVisit = false;
+  bool _syncAfterLoginInProgress = false;
+  String? _lastSubmittedUsername;
   bool _exiting = false;
   bool _hasFirstPaint = false;
   bool _slowServerWarning = false;
@@ -201,9 +203,23 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     if (widget.webContentBuilder == null) {
       if (widget.manualLoginMode || manualLogout) {
         try {
-          await CookieManager.instance().deleteCookies(
-            url: WebUri(_site.baseUrl),
-          );
+          final cm = CookieManager.instance();
+          final baseUri = Uri.parse(_site.baseUrl);
+          final webUri = WebUri(_site.baseUrl);
+          final existingList = await cm.getCookies(url: webUri);
+          for (final c in existingList) {
+            await cm.deleteCookie(
+              url: webUri,
+              name: c.name,
+              path: c.path ?? '/',
+              domain: c.domain,
+            );
+          }
+          await cm.deleteCookies(url: webUri);
+          if (baseUri.host.isNotEmpty) {
+            await cm.deleteCookies(url: webUri, domain: baseUri.host);
+            await cm.deleteCookies(url: webUri, domain: '.${baseUri.host}');
+          }
         } catch (_) {}
       } else {
         await _cookieSync.restoreToWebView(_site);
@@ -371,13 +387,11 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
   }
 
   void _onManualActionRequired(String siteId, String reason) {
-    unawaited(LocalNotificationService.instance.showManualActionRequired(
-      siteId: _site.id,
-      siteName: _site.name,
-      reason: reason,
-      targetUrl: _site.baseUrl,
-    ));
+    // Jangan memicu notifikasi push mendesak ketika pengguna sudah berada
+    // aktif di dalam WebView; cukup tampilkan banner status dan izinkan input manual.
+    unawaited(LocalNotificationService.instance.cancelManualActionRequired(_site.id));
     if (!mounted) return;
+    setState(() => _manualInputMode = true);
     ref
         .read(browserSessionProvider(_site.id).notifier)
         .failed('Login manual diperlukan ($reason).');
@@ -440,12 +454,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     final password = map['password']?.toString() ?? '';
     if (username.isEmpty || password.isEmpty) return;
 
-    final existing = _savedCredentials;
-    if (existing != null &&
-        existing.username == username &&
-        existing.password == password) {
-      return;
-    }
+    _lastSubmittedUsername = username;
     _pendingCapture = (username: username, password: password);
     _awaitingLoginResult = true;
   }
@@ -484,11 +493,12 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     );
     if (!submit) return;
 
-    if (captureIfDifferent) {
-      _pendingCapture = (username: creds.username, password: creds.password);
-      _awaitingLoginResult = true;
-    }
-    _manualInputMode = false;
+    _lastSubmittedUsername = creds.username.trim();
+    _pendingCapture = (username: creds.username, password: creds.password);
+    _awaitingLoginResult = true;
+    // Biarkan mode input manual tetap aktif setelah satu klik "Isi & Masuk"
+    // agar WebView tidak terjebak loop ReauthOverlay jika server menolak sandi.
+    _manualInputMode = true;
     _breaker.reset(_site.id);
     unawaited(WatchdogService.resetCircuitBreaker(_site.id));
     await c.evaluateJavascript(
@@ -585,9 +595,12 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     nextMeta['reauthAttempts'] = <int>[];
     await repo.saveSessionMeta(_site.id, nextMeta);
     await repo.updateAuthStatus(_site.id, AuthStatus.active);
+    unawaited(
+      LocalNotificationService.instance.cancelManualActionRequired(_site.id),
+    );
     await ref.read(siteListProvider.notifier).refresh();
+    ref.invalidate(spadaSiteProvider);
     ref.invalidate(spadaAccountProvider);
-    await ref.read(serviceStatusProvider.notifier).reloadSitesIfRunning();
     if (!mounted) return;
     setState(() {
       _savedCredentials = creds;
@@ -601,7 +614,6 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
         ),
       );
     }
-    unawaited(_maybeSyncAfterLogin());
   }
 
   Future<void> _onPageLoaded(InAppWebViewController c, WebUri? url) async {
@@ -683,6 +695,9 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     }
 
     await _sync();
+    unawaited(
+      LocalNotificationService.instance.cancelManualActionRequired(_site.id),
+    );
     if (SpadaParser.isMoodleSite(_site)) {
       await _captureMoodleSessionMeta(c);
     }
@@ -696,25 +711,44 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
           .updateAuthStatus(_site.id, AuthStatus.active);
       if (mounted) {
         ref.read(browserSessionProvider(_site.id).notifier).clearError();
-        unawaited(ref.read(siteListProvider.notifier).refresh());
+        await ref.read(siteListProvider.notifier).refresh();
+        ref.invalidate(spadaSiteProvider);
+        ref.invalidate(spadaAccountProvider);
       }
     }
     try {
       final repo = ref.read(siteRepositoryProvider);
       final meta = await repo.readSessionMeta(_site.id) ?? <String, dynamic>{};
+      final activeUsername = (_lastSubmittedUsername != null &&
+              _lastSubmittedUsername!.isNotEmpty)
+          ? _lastSubmittedUsername
+          : (meta['username']?.toString().trim().isNotEmpty == true
+              ? meta['username']?.toString().trim()
+              : _savedCredentials?.username.trim());
       await repo.saveSessionMeta(_site.id, <String, dynamic>{
         ...meta,
+        if (activeUsername != null && activeUsername.isNotEmpty)
+          'username': activeUsername,
+        'manualLogout': false,
         'reauthAttempts': <int>[],
         'lastKeepAliveAt': DateTime.now().millisecondsSinceEpoch,
       });
     } catch (_) {}
+    if (_authenticatedInVisit) {
+      final triggeredPopup = await _maybeSyncAfterLogin();
+      if (!triggeredPopup && !_exiting) {
+        unawaited(
+          ref.read(serviceStatusProvider.notifier).reloadSitesIfRunning(),
+        );
+      }
+    }
   }
 
   Future<void> _captureMoodleSessionMeta(InAppWebViewController c) async {
     try {
       final raw = await c.evaluateJavascript(
         source:
-            "(function(){ var s = (window.M && window.M.cfg && window.M.cfg.sesskey) || null; var el = document.getElementById('nav-notification-popover-container'); var u = el ? el.getAttribute('data-userid') : null; var nEl = document.querySelector('.usertext, .usermenu .userbutton, [data-userid] .usertext'); var n = nEl ? nEl.textContent.trim() : null; var pic = document.querySelector('img.userpicture, .usermenu img, [data-userid] img'); var pSrc = (pic && !pic.classList.contains('defaultuserpic')) ? (pic.currentSrc || pic.src || null) : null; return {sesskey: s, userid: u, displayName: n, avatarUrl: pSrc}; })()",
+            "(function(){ var s = (window.M && window.M.cfg && window.M.cfg.sesskey) || null; if (!s) { var inp = document.querySelector('input[name=\"sesskey\"]'); if (inp) s = inp.value || null; } if (!s) { var link = document.querySelector('a[href*=\"sesskey=\"]'); if (link && link.href) { var m = link.href.match(/[?&]sesskey=([^&]+)/); if (m) s = decodeURIComponent(m[1]); } } var el = document.getElementById('nav-notification-popover-container'); var u = el ? el.getAttribute('data-userid') : null; if (!u && window.M && window.M.cfg && window.M.cfg.userId) u = String(window.M.cfg.userId); var nEl = document.querySelector('.usertext, .usermenu .userbutton, [data-userid] .usertext'); var n = nEl ? nEl.textContent.trim() : null; var pic = document.querySelector('img.userpicture, .usermenu img, [data-userid] img'); var pSrc = (pic && !pic.classList.contains('defaultuserpic')) ? (pic.currentSrc || pic.src || null) : null; var logged = Boolean(s || document.querySelector('.usermenu .userbutton, a[href*=\"logout.php\"], #nav-notification-popover-container')); return {sesskey: s, userid: u, displayName: n, avatarUrl: pSrc, loggedIn: logged}; })()",
       );
       if (raw is Map) {
         final sesskey = raw['sesskey']?.toString();
@@ -724,7 +758,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
           raw['avatarUrl']?.toString(),
           baseUrl: _site.baseUrl,
         );
-        if (sesskey != null && sesskey.isNotEmpty) {
+        final isDomLoggedIn = raw['loggedIn'] == true;
+        if ((sesskey != null && sesskey.isNotEmpty) || isDomLoggedIn) {
           _authenticatedInVisit = true;
           if (userid != null &&
               userid.isNotEmpty &&
@@ -737,17 +772,24 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
           final existing = await repo.readSessionMeta(_site.id);
           await repo.saveSessionMeta(_site.id, <String, dynamic>{
             if (existing != null) ...existing,
-            'sesskey': sesskey,
+            if (sesskey != null && sesskey.isNotEmpty) 'sesskey': sesskey,
             if (userid != null && userid.isNotEmpty) 'userid': userid,
             if (displayName != null && displayName.isNotEmpty)
               'displayName': displayName,
             if (avatarUrl != null && avatarUrl.isNotEmpty)
               'avatarUrl': avatarUrl,
+            if (_lastSubmittedUsername != null &&
+                _lastSubmittedUsername!.isNotEmpty)
+              'username': _lastSubmittedUsername,
             'avatarChecked': true,
             'manualLogout': false,
+            'reauthAttempts': <int>[],
             'updatedAt': DateTime.now().millisecondsSinceEpoch,
           });
-          final sessionOwner = existing?['username']?.toString().trim();
+          final sessionOwner = (_lastSubmittedUsername != null &&
+                  _lastSubmittedUsername!.isNotEmpty)
+              ? _lastSubmittedUsername
+              : existing?['username']?.toString().trim();
           final targetAttachUser =
               (sessionOwner != null && sessionOwner.isNotEmpty)
                   ? sessionOwner
@@ -776,11 +818,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
             );
           }
           if (!mounted) return;
+          ref.invalidate(spadaSiteProvider);
           ref.invalidate(spadaAccountProvider);
-          final triggeredPopup = await _maybeSyncAfterLogin();
-          if (!triggeredPopup) {
-            unawaited(WatchdogService.syncAcademic(_site.id));
-          }
         }
       }
     } catch (_) {}
@@ -812,36 +851,48 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
 
   Future<bool> _maybeSyncAfterLogin() async {
     if (!mounted ||
+        !SpadaParser.isMoodleSite(_site) ||
         !_authenticatedInVisit ||
         _initialSyncTriggeredInVisit ||
+        _syncAfterLoginInProgress ||
         _showSavePrompt ||
         _exiting) {
       return false;
     }
-    var hasCourses = false;
+    _syncAfterLoginInProgress = true;
     try {
-      final courses = await ref
-          .read(academicRepositoryProvider)
-          .getCoursesBySite(_site.id, currentSemesterOnly: false);
-      hasCourses = courses.isNotEmpty;
-    } catch (_) {}
+      var hasCourses = false;
+      try {
+        final courses = await ref
+            .read(academicRepositoryProvider)
+            .getCoursesBySite(_site.id, currentSemesterOnly: false);
+        hasCourses = courses.isNotEmpty;
+      } catch (_) {}
 
-    if (_hadSessionOnEnter && !widget.manualLoginMode && hasCourses) {
-      return false;
+      if (_hadSessionOnEnter && !widget.manualLoginMode && hasCourses) {
+        return false;
+      }
+      if (!mounted || _exiting) return false;
+
+      _initialSyncTriggeredInVisit = true;
+      await runSpadaSyncWithDialog(
+        context: context,
+        ref: ref,
+        site: _site,
+        forceFullScan: true,
+        triggerReason:
+            'Akun SPADA berhasil terhubung. Mengambil mata kuliah, tugas, dan presensi.',
+        onExitToApp: _exitToApp,
+      );
+      if (mounted) {
+        await ref.read(siteListProvider.notifier).refresh();
+        ref.invalidate(spadaSiteProvider);
+        ref.invalidate(spadaAccountProvider);
+      }
+      return true;
+    } finally {
+      _syncAfterLoginInProgress = false;
     }
-    if (!mounted || _exiting) return false;
-
-    _initialSyncTriggeredInVisit = true;
-    await runSpadaSyncWithDialog(
-      context: context,
-      ref: ref,
-      site: _site,
-      forceFullScan: true,
-      triggerReason:
-          'Akun SPADA berhasil terhubung. Mengambil mata kuliah, tugas, dan presensi.',
-      onExitToApp: _exitToApp,
-    );
-    return true;
   }
 
   Future<void> _exitToApp() async {
@@ -864,6 +915,11 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
             .syncFromWebView(_site, controller: _controller)
             .timeout(const Duration(seconds: 2));
       } catch (_) {}
+    }
+    if (_authenticatedInVisit && mounted) {
+      unawaited(ref.read(siteListProvider.notifier).refresh());
+      ref.invalidate(spadaSiteProvider);
+      ref.invalidate(spadaAccountProvider);
     }
     if (mounted) {
       Navigator.of(context).pop(_authenticatedInVisit);
@@ -1006,7 +1062,9 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
                                 domStorageEnabled: true,
                                 databaseEnabled: true,
                                 cacheEnabled: true,
-                                cacheMode: CacheMode.LOAD_DEFAULT,
+                                cacheMode: widget.manualLoginMode
+                                    ? CacheMode.LOAD_NO_CACHE
+                                    : CacheMode.LOAD_DEFAULT,
                                 thirdPartyCookiesEnabled: true,
                                 mixedContentMode:
                                     MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,

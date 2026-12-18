@@ -136,8 +136,13 @@ void main() {
             siteListProvider.overrideWith(() => _StubSiteListNotifier(site)),
             spadaSiteProvider.overrideWith((ref) async => site),
             spadaAccountProvider.overrideWith((ref) async => account),
-            appSecurityConfigProvider
-                .overrideWith((ref) async => const AppSecurityConfig()),
+            appSecurityConfigProvider.overrideWith(
+              (ref) async => const AppSecurityConfig(
+                termsAccepted: true,
+                preLoginTutorialDone: true,
+                postLoginTutorialDone: true,
+              ),
+            ),
             courseSummariesProvider.overrideWith(
               (ref, arg) async => const <CourseSummary>[],
             ),
