@@ -1,9 +1,13 @@
 package com.webvault.app
 
 import android.app.Activity
+import android.app.UiModeManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.Ringtone
@@ -21,8 +25,10 @@ import android.provider.OpenableColumns
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import android.view.WindowManager
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -40,6 +46,37 @@ class MainActivity : FlutterFragmentActivity() {
     private var lastRmsEmitMs: Long = 0L
     private var activeRingtone: Ringtone? = null
     private var activeMediaPlayer: MediaPlayer? = null
+    private var lastAppliedNightMode: Boolean? = null
+
+    override fun attachBaseContext(newBase: Context) {
+        val isDark = newBase
+            .getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(THEME_DARK_KEY, false)
+        val config = Configuration(newBase.resources.configuration)
+        val nightBit = if (isDark) {
+            Configuration.UI_MODE_NIGHT_YES
+        } else {
+            Configuration.UI_MODE_NIGHT_NO
+        }
+        config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBit
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val isDark = getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(THEME_DARK_KEY, false)
+        super.onCreate(savedInstanceState)
+        lastAppliedNightMode = isDark
+        applyNativeWindowTheme(isDark)
+    }
+
+    private fun applyNativeWindowTheme(isDark: Boolean) {
+        val bgColor = Color.parseColor(if (isDark) "#0D1117" else "#F7F9FC")
+        window.setBackgroundDrawable(ColorDrawable(bgColor))
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDark
+        controller.isAppearanceLightNavigationBars = !isDark
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -58,6 +95,62 @@ class MainActivity : FlutterFragmentActivity() {
                                 window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                             } else {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            }
+                            result.success(null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(messenger, THEME_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setThemeMode" -> {
+                        val isDark = call.argument<Boolean>("isDark")
+                        if (isDark == null) {
+                            result.error("ARG", "isDark (Boolean) wajib diisi", null)
+                        } else {
+                            val prefs = getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
+                            val prefMatches = prefs.contains(THEME_DARK_KEY) &&
+                                prefs.getBoolean(THEME_DARK_KEY, false) == isDark
+                            if (!prefMatches) {
+                                prefs.edit()
+                                    .putBoolean(THEME_DARK_KEY, isDark)
+                                    .apply()
+                            }
+                            val shouldApply = lastAppliedNightMode != isDark || !prefMatches
+                            Log.i("WebVaultTheme", "setThemeMode isDark=$isDark apply=$shouldApply")
+                            if (shouldApply) {
+                                lastAppliedNightMode = isDark
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    try {
+                                        val uiModeManager =
+                                            getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+                                        uiModeManager?.setApplicationNightMode(
+                                            if (isDark) {
+                                                UiModeManager.MODE_NIGHT_YES
+                                            } else {
+                                                UiModeManager.MODE_NIGHT_NO
+                                            },
+                                        )
+                                    } catch (_: Throwable) {
+                                    }
+                                } else {
+                                    try {
+                                        val cfg = Configuration(resources.configuration)
+                                        val nightBit = if (isDark) {
+                                            Configuration.UI_MODE_NIGHT_YES
+                                        } else {
+                                            Configuration.UI_MODE_NIGHT_NO
+                                        }
+                                        cfg.uiMode = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBit
+                                        @Suppress("DEPRECATION")
+                                        resources.updateConfiguration(cfg, resources.displayMetrics)
+                                    } catch (_: Throwable) {
+                                    }
+                                }
+                                runOnUiThread { applyNativeWindowTheme(isDark) }
                             }
                             result.success(null)
                         }
@@ -888,7 +981,10 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         const val CHANNEL = "webvault/secure"
+        const val THEME_CHANNEL = "webvault/theme"
         const val SOUND_CHANNEL = "webvault/sounds"
+        private const val THEME_PREFS_NAME = "webvault_theme_prefs"
+        private const val THEME_DARK_KEY = "is_dark_mode"
         const val POWER_CHANNEL = "webvault/power"
         const val SCHEDULER_CHANNEL = "webvault/scheduler"
         const val HAPTICS_CHANNEL = "webvault/haptics"

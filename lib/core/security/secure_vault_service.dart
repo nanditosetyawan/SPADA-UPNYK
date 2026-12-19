@@ -114,6 +114,9 @@ enum BackgroundCheckPreset {
 class AppSecurityConfig {
   static const Object _unset = Object();
 
+  static String normalizeThemeMode(String? raw) =>
+      (raw ?? '').trim().toLowerCase() == 'dark' ? 'dark' : 'light';
+
   const AppSecurityConfig({
     this.biometricEnabled = AppConstants.defaultBiometricEnabled,
     this.autoLockTimeoutSec = AppConstants.defaultAutoLockTimeoutSec,
@@ -125,6 +128,7 @@ class AppSecurityConfig {
     this.startupPermissionsPrompted = false,
     this.showAllSemesters = false,
     this.appIconId = AppIconCatalog.defaultId,
+    this.themeMode = 'light',
     this.globalNotifSound,
     this.materialNotifSound,
     this.deadlineSoonNotifSound,
@@ -153,6 +157,11 @@ class AppSecurityConfig {
 
   /// ID ikon aplikasi aktif (`AppIconCatalog.all`), default `'default'`.
   final String appIconId;
+
+  /// Preferensi tema antarmuka (`'light'` = Terang, `'dark'` = Gelap).
+  final String themeMode;
+
+  bool get isDarkMode => themeMode == 'dark';
 
   /// Suara global ("Setel Suara") untuk semua kategori yang tidak di-override.
   final String? globalNotifSound;
@@ -247,6 +256,7 @@ class AppSecurityConfig {
           map['startupPermissionsPrompted'] as bool? ?? false,
       showAllSemesters: map['showAllSemesters'] as bool? ?? false,
       appIconId: AppIconCatalog.normalizeId(map['appIconId'] as String?),
+      themeMode: normalizeThemeMode(map['themeMode'] as String?),
       globalNotifSound: _validSoundOrNull(map['globalNotifSound']),
       materialNotifSound: _validSoundOrNull(map['materialNotifSound']),
       deadlineSoonNotifSound: _validSoundOrNull(map['deadlineSoonNotifSound']),
@@ -276,6 +286,7 @@ class AppSecurityConfig {
         'startupPermissionsPrompted': startupPermissionsPrompted,
         'showAllSemesters': showAllSemesters,
         'appIconId': appIconId,
+        'themeMode': themeMode,
         if (globalNotifSound != null) 'globalNotifSound': globalNotifSound,
         if (materialNotifSound != null) 'materialNotifSound': materialNotifSound,
         if (deadlineSoonNotifSound != null)
@@ -305,6 +316,7 @@ class AppSecurityConfig {
     bool? startupPermissionsPrompted,
     bool? showAllSemesters,
     String? appIconId,
+    String? themeMode,
     Object? globalNotifSound = _unset,
     Object? materialNotifSound = _unset,
     Object? deadlineSoonNotifSound = _unset,
@@ -333,6 +345,9 @@ class AppSecurityConfig {
       appIconId: appIconId != null
           ? AppIconCatalog.normalizeId(appIconId)
           : this.appIconId,
+      themeMode: themeMode != null
+          ? normalizeThemeMode(themeMode)
+          : this.themeMode,
       globalNotifSound: identical(globalNotifSound, _unset)
           ? this.globalNotifSound
           : globalNotifSound as String?,

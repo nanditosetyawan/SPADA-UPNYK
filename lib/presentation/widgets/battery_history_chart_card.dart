@@ -394,7 +394,7 @@ class _BatteryHistoryChartCardState extends State<BatteryHistoryChartCard>
                             overflow: TextOverflow.ellipsis,
                             style: AppTextStyles.chartBigStat.copyWith(
                               fontSize: 34,
-                              color: AppColors.textPrimary,
+                              color: context.palette.textPrimary,
                               fontFeatures: const <FontFeature>[
                                 FontFeature.tabularFigures(),
                               ],
@@ -410,8 +410,8 @@ class _BatteryHistoryChartCardState extends State<BatteryHistoryChartCard>
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.caption.copyWith(
                                 color: isCharging
-                                    ? AppColors.successFg
-                                    : AppColors.textSecondary,
+                                    ? context.palette.successFg
+                                    : context.palette.textSecondary,
                                 fontWeight: FontWeight.w600,
                                 fontFeatures: const <FontFeature>[
                                   FontFeature.tabularFigures(),
@@ -427,7 +427,9 @@ class _BatteryHistoryChartCardState extends State<BatteryHistoryChartCard>
                       _buildSubtitle(seriesLen: series.length),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption,
+                      style: AppTextStyles.caption.copyWith(
+                        color: context.palette.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -538,6 +540,7 @@ class _BatteryHistoryChartCardState extends State<BatteryHistoryChartCard>
                                   child: RepaintBoundary(
                                     child: CustomPaint(
                                       painter: _BatteryTimelinePainter(
+                                        palette: context.palette,
                                         points: series,
                                         isChargingNow: isCharging,
                                         highlightStartPos: validStartPos,
@@ -670,6 +673,7 @@ class _HighlightSummaryBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final rangeLabel =
         '${_formatClock(stats.startMs)} - ${_formatClock(stats.endMs)}';
     final pctSign = stats.deltaPct > 0.4 ? '+' : '';
@@ -677,13 +681,13 @@ class _HighlightSummaryBanner extends StatelessWidget {
     final pctDeltaStr = '$pctSign${stats.deltaPct.round()}%';
     final mahStr = '$mahSign${stats.deltaMah.round()} mAh';
     final accentColor = stats.isRising
-        ? AppColors.successFg
+        ? p.successFg
         : (stats.isHeavyDrain
-            ? AppColors.dangerFg
-            : (stats.isFalling ? AppColors.accentBlue : AppColors.textSecondary));
+            ? p.dangerFg
+            : (stats.isFalling ? p.accentBlueFg : p.textSecondary));
     final bgTint = stats.isRising
-        ? AppColors.successBg
-        : (stats.isHeavyDrain ? AppColors.dangerBg : AppColors.infoBg);
+        ? p.successBg
+        : (stats.isHeavyDrain ? p.dangerBg : p.infoBg);
 
     return Container(
       key: const ValueKey<String>('battery-highlight-summary'),
@@ -707,7 +711,7 @@ class _HighlightSummaryBanner extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.cardTitle.copyWith(
                     fontSize: 13,
-                    color: AppColors.textPrimary,
+                    color: p.textPrimary,
                     fontFeatures: const <FontFeature>[
                       FontFeature.tabularFigures(),
                     ],
@@ -732,7 +736,7 @@ class _HighlightSummaryBanner extends StatelessWidget {
                     Text(
                       mahStr,
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.textPrimary,
+                        color: p.textPrimary,
                         fontWeight: FontWeight.w700,
                         fontFeatures: const <FontFeature>[
                           FontFeature.tabularFigures(),
@@ -743,7 +747,7 @@ class _HighlightSummaryBanner extends StatelessWidget {
                       Text(
                         'Boros · -${stats.drainRatePctPerHour.round()}%/jam',
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.dangerFg,
+                          color: p.dangerFg,
                           fontWeight: FontWeight.w700,
                           fontFeatures: const <FontFeature>[
                             FontFeature.tabularFigures(),
@@ -758,14 +762,14 @@ class _HighlightSummaryBanner extends StatelessWidget {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onClear,
-            child: const SizedBox(
+            child: SizedBox(
               width: 34,
               height: 34,
               child: Center(
                 child: AppSvgIcon(
                   AppIcons.close,
                   size: 16,
-                  color: AppColors.textSecondary,
+                  color: p.textSecondary,
                   semanticLabel: 'Tutup sorotan',
                 ),
               ),
@@ -786,12 +790,12 @@ class _YAxisTick extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       label,
-      style: const TextStyle(
+      style: TextStyle(
         fontFamily: AppTextStyles.fontFamily,
         fontSize: 10,
         fontWeight: FontWeight.w500,
-        color: AppColors.textSecondary,
-        fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+        color: context.palette.textSecondary,
+        fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
       ),
     );
   }
@@ -799,12 +803,14 @@ class _YAxisTick extends StatelessWidget {
 
 class _BatteryTimelinePainter extends CustomPainter {
   _BatteryTimelinePainter({
+    required this.palette,
     required this.points,
     required this.isChargingNow,
     required this.highlightStartPos,
     required this.highlightEndPos,
   });
 
+  final AppPalette palette;
   final List<BatteryLevelPoint> points;
   final bool isChargingNow;
   final double? highlightStartPos;
@@ -834,9 +840,8 @@ class _BatteryTimelinePainter extends CustomPainter {
       return plotLeft + (index / (points.length - 1)) * plotWidth;
     }
 
-    // 1. Grid horizontal halus (100%, 50%, 0%).
     final gridPaint = Paint()
-      ..color = AppColors.dividerSoft
+      ..color = palette.dividerSoft
       ..strokeWidth = 1.0;
     for (final pct in const <double>[100, 50, 0]) {
       final y = yForPct(pct);
@@ -887,7 +892,11 @@ class _BatteryTimelinePainter extends CustomPainter {
     //      tidak muncul sama sekali.
     //    - Saat disorot: latar & garis dasar netral, lalu segmen tersorot
     //      digambar kontinu 1:1 di atasnya (tanpa kotak & tanpa garis vertikal).
-    Color highlightedLabelColor = AppColors.accentBlue;
+    final dischargingColor = palette.isDark ? palette.accentBlueFg : AppColors.dischargingLine;
+    final heavyColor = palette.isDark ? palette.dangerFg : AppColors.heavyDrainLine;
+    final chargingColor = palette.isDark ? palette.successFg : AppColors.chargingLine;
+
+    Color highlightedLabelColor = palette.accentBlueFg;
     if (coords.length >= 2) {
       if (!hasHighlight) {
         for (var i = 1; i < coords.length; i++) {
@@ -898,10 +907,8 @@ class _BatteryTimelinePainter extends CustomPainter {
           final segmentHeavy = !segmentCharging &&
               BatteryHistoryChartCard.isHeavyDrainSegment(prev, curr);
           final segColor = segmentCharging
-              ? AppColors.chargingLine
-              : (segmentHeavy
-                  ? AppColors.heavyDrainLine
-                  : AppColors.dischargingLine);
+              ? chargingColor
+              : (segmentHeavy ? heavyColor : dischargingColor);
 
           final segArea = Path()
             ..moveTo(coords[i - 1].dx, plotBottom)
@@ -951,8 +958,8 @@ class _BatteryTimelinePainter extends CustomPainter {
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: <Color>[
-                AppColors.textMuted.withValues(alpha: 0.07),
-                AppColors.textMuted.withValues(alpha: 0.00),
+                palette.textMuted.withValues(alpha: 0.08),
+                palette.textMuted.withValues(alpha: 0.00),
               ],
             ).createShader(Rect.fromLTRB(plotLeft, plotTop, plotRight, plotBottom)),
         );
@@ -964,7 +971,7 @@ class _BatteryTimelinePainter extends CustomPainter {
         canvas.drawPath(
           basePath,
           Paint()
-            ..color = AppColors.chartInactiveLine
+            ..color = palette.chartInactiveLine
             ..strokeWidth = 2.2
             ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round
@@ -987,11 +994,11 @@ class _BatteryTimelinePainter extends CustomPainter {
               points[endIdx],
             );
         final activeColor = segRising
-            ? AppColors.chargingLine
-            : (segHeavy ? AppColors.heavyDrainLine : AppColors.dischargingLine);
+            ? chargingColor
+            : (segHeavy ? heavyColor : dischargingColor);
         highlightedLabelColor = segRising
-            ? AppColors.successFg
-            : (segHeavy ? AppColors.dangerFg : AppColors.accentBlue);
+            ? palette.successFg
+            : (segHeavy ? palette.dangerFg : palette.accentBlueFg);
 
         final highlightPath = Path()..moveTo(startPt.dx, startPt.dy);
         final firstInterior = sPos.floor() + 1;
@@ -1022,20 +1029,18 @@ class _BatteryTimelinePainter extends CustomPainter {
             ..style = PaintingStyle.stroke,
         );
 
-        // Titik ujung kontinu yang meluncur halus mengikuti garis.
         for (final pt in <Offset>[startPt, endPt]) {
           canvas.drawCircle(
             pt,
             8.0,
             Paint()..color = activeColor.withValues(alpha: 0.18),
           );
-          canvas.drawCircle(pt, 5.5, Paint()..color = Colors.white);
+          canvas.drawCircle(pt, 5.5, Paint()..color = palette.surfaceCard);
           canvas.drawCircle(pt, 3.8, Paint()..color = activeColor);
         }
       }
     }
 
-    // 5. Titik penanda ujung terkini (diredam bila bukan bagian sorotan).
     if (!hasHighlight) {
       final lastHeavy = coords.length >= 2 &&
           !isChargingNow &&
@@ -1044,25 +1049,24 @@ class _BatteryTimelinePainter extends CustomPainter {
             points.last,
           );
       final lastColor = isChargingNow
-          ? AppColors.chargingLine
-          : (lastHeavy ? AppColors.heavyDrainLine : AppColors.dischargingLine);
+          ? chargingColor
+          : (lastHeavy ? heavyColor : dischargingColor);
       canvas.drawCircle(
         coords.last,
         7.0,
         Paint()..color = lastColor.withValues(alpha: 0.20),
       );
-      canvas.drawCircle(coords.last, 4.2, Paint()..color = Colors.white);
+      canvas.drawCircle(coords.last, 4.2, Paint()..color = palette.surfaceCard);
       canvas.drawCircle(coords.last, 3.0, Paint()..color = lastColor);
     } else if (snappedEnd != coords.length - 1) {
-      canvas.drawCircle(coords.last, 4.0, Paint()..color = Colors.white);
+      canvas.drawCircle(coords.last, 4.0, Paint()..color = palette.surfaceCard);
       canvas.drawCircle(
         coords.last,
         2.8,
-        Paint()..color = AppColors.chartInactiveLine,
+        Paint()..color = palette.chartInactiveLine,
       );
     }
 
-    // 6. Label jam sumbu X yang ikut bergerak presisi saat grafik digeser.
     final tp = TextPainter(textDirection: TextDirection.ltr);
     double lastLabelRight = -1000.0;
     for (var i = 0; i < points.length; i++) {
@@ -1081,8 +1085,8 @@ class _BatteryTimelinePainter extends CustomPainter {
           color: isHighlighted
               ? highlightedLabelColor
               : (i == points.length - 1
-                  ? AppColors.textPrimary
-                  : AppColors.textSecondary),
+                  ? palette.textPrimary
+                  : palette.textSecondary),
           fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
         ),
       );
@@ -1098,6 +1102,7 @@ class _BatteryTimelinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _BatteryTimelinePainter oldDelegate) =>
+      oldDelegate.palette != palette ||
       oldDelegate.points != points ||
       oldDelegate.isChargingNow != isChargingNow ||
       oldDelegate.highlightStartPos != highlightStartPos ||

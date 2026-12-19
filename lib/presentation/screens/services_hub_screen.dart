@@ -128,17 +128,24 @@ class _ServicesHubScreenState extends ConsumerState<ServicesHubScreen>
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Layanan', style: AppTextStyles.homeBrandTitle),
-                  SizedBox(height: 4),
+                  Text(
+                    'Layanan',
+                    style: AppTextStyles.homeBrandTitle.copyWith(
+                      color: context.palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
                   Text(
                     'Pemantauan baterai & sistem',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.bodyMedium,
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: context.palette.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -156,18 +163,20 @@ class _ServicesHubScreenState extends ConsumerState<ServicesHubScreen>
         const SizedBox(height: 18),
 
         ...reportAsync.when(
-          loading: () => const <Widget>[
+          loading: () => <Widget>[
             SoftCard(
               radius: AppRadii.cardRound,
-              padding: EdgeInsets.symmetric(vertical: 42, horizontal: 20),
+              padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 14),
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 14),
                   Text(
                     'Membaca telemetri baterai...',
-                    style: AppTextStyles.bodyMedium,
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: context.palette.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -180,14 +189,18 @@ class _ServicesHubScreenState extends ConsumerState<ServicesHubScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'Telemetri belum tersedia',
-                    style: AppTextStyles.cardTitle,
+                    style: AppTextStyles.cardTitle.copyWith(
+                      color: context.palette.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     'Gagal membaca metrik baterai: $e',
-                    style: AppTextStyles.caption,
+                    style: AppTextStyles.caption.copyWith(
+                      color: context.palette.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -229,10 +242,11 @@ class _BatteryConsumptionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final live = report.liveSnapshot;
     final ignoringOpt = live?.ignoringBatteryOpt ?? false;
     final isEco = serviceStatus.engineMode == WatchdogEngineMode.ecoSleep;
-    final rating = _ratePower(report, ignoringOpt);
+    final rating = _ratePower(report, ignoringOpt, p);
 
     return SoftCard(
       radius: AppRadii.cardRound,
@@ -249,12 +263,14 @@ class _BatteryConsumptionCard extends StatelessWidget {
                 iconSize: 17,
               ),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Estimasi Konsumsi',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.sectionHeading,
+                  style: AppTextStyles.sectionHeading.copyWith(
+                    color: p.textPrimary,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -274,7 +290,7 @@ class _BatteryConsumptionCard extends StatelessWidget {
                 '~${report.totalEstimatedMah.toStringAsFixed(2)} mAh',
                 style: AppTextStyles.chartBigStat.copyWith(
                   fontSize: 26,
-                  color: AppColors.accentBlue,
+                  color: p.accentBlueFg,
                   fontFeatures: const <FontFeature>[
                     FontFeature.tabularFigures(),
                   ],
@@ -284,7 +300,7 @@ class _BatteryConsumptionCard extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 3),
                 child: Text(
                   '~${report.estimatedBatteryPct.toStringAsFixed(2)}% dari ${report.batteryCapacityMah} mAh',
-                  style: AppTextStyles.caption,
+                  style: AppTextStyles.caption.copyWith(color: p.textSecondary),
                 ),
               ),
             ],
@@ -294,17 +310,22 @@ class _BatteryConsumptionCard extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: AppColors.bgCanvas,
+              color: p.bgCanvas,
               borderRadius: BorderRadius.circular(AppRadii.thumb),
+              border: p.cardBorder != Colors.transparent
+                  ? Border.all(color: p.cardBorder)
+                  : null,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Expanded(
+                Expanded(
                   flex: 4,
                   child: Text(
                     'Proyeksi',
-                    style: AppTextStyles.caption,
+                    style: AppTextStyles.caption.copyWith(
+                      color: p.textSecondary,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -317,7 +338,7 @@ class _BatteryConsumptionCard extends StatelessWidget {
                             '(~${report.projected24hPct!.toStringAsFixed(2)}%)',
                     textAlign: TextAlign.end,
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textPrimary,
+                      color: p.textPrimary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -331,7 +352,7 @@ class _BatteryConsumptionCard extends StatelessWidget {
             detail: _formatDurationMs(report.effectiveCpuMs),
             mah: report.cpuMah,
             totalMah: report.totalEstimatedMah,
-            color: AppColors.accentBlue,
+            color: p.accentBlueFg,
           ),
           const SizedBox(height: 12),
           _PowerShareBar(
@@ -340,7 +361,7 @@ class _BatteryConsumptionCard extends StatelessWidget {
                 '${report.totalNetworkBursts} bangun · ${_formatBytes(report.bestMeasuredRxBytes + report.bestMeasuredTxBytes)}',
             mah: report.radioMah,
             totalMah: report.totalEstimatedMah,
-            color: AppColors.accentPurple,
+            color: p.accentPurple,
           ),
           const SizedBox(height: 12),
           _PowerShareBar(
@@ -352,7 +373,7 @@ class _BatteryConsumptionCard extends StatelessWidget {
                     : 'Dibatasi OS'),
             mah: report.wakeLockFloorMah,
             totalMah: report.totalEstimatedMah,
-            color: AppColors.wakeLockBar,
+            color: p.isDark ? p.warningFg : AppColors.wakeLockBar,
           ),
         ],
       ),
@@ -362,33 +383,34 @@ class _BatteryConsumptionCard extends StatelessWidget {
   static ({String label, StatusTone tone, Color accent}) _ratePower(
     PowerReport24h r,
     bool ignoringOpt,
+    AppPalette p,
   ) {
     final pct24 = r.projected24hPct ?? r.estimatedBatteryPct;
     if (!ignoringOpt && pct24 < 3.0) {
       return (
         label: 'Sangat Irit',
         tone: StatusTone.success,
-        accent: AppColors.successFg,
+        accent: p.successFg,
       );
     }
     if (pct24 <= 4.0) {
       return (
         label: 'Irit',
         tone: StatusTone.success,
-        accent: AppColors.successFg,
+        accent: p.successFg,
       );
     }
     if (pct24 <= 9.0) {
       return (
         label: 'Sedang',
         tone: StatusTone.warning,
-        accent: AppColors.warningFg,
+        accent: p.warningFg,
       );
     }
     return (
       label: 'Tinggi',
       tone: StatusTone.danger,
-      accent: AppColors.dangerFg,
+      accent: p.dangerFg,
     );
   }
 }
@@ -410,6 +432,7 @@ class _PowerShareBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final ratio = totalMah > 0 ? (mah / totalMah).clamp(0.0, 1.0) : 0.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -424,7 +447,7 @@ class _PowerShareBar extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textPrimary,
+                  color: p.textPrimary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -433,7 +456,7 @@ class _PowerShareBar extends StatelessWidget {
             Text(
               '~${mah.toStringAsFixed(2)} mAh',
               style: AppTextStyles.caption.copyWith(
-                color: AppColors.textPrimary,
+                color: p.textPrimary,
                 fontWeight: FontWeight.w700,
                 fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
               ),
@@ -445,7 +468,7 @@ class _PowerShareBar extends StatelessWidget {
           detail,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: AppTextStyles.caption,
+          style: AppTextStyles.caption.copyWith(color: p.textSecondary),
         ),
         const SizedBox(height: 6),
         ClipRRect(
@@ -454,7 +477,7 @@ class _PowerShareBar extends StatelessWidget {
             value: ratio,
             minHeight: 6,
             color: color,
-            backgroundColor: AppColors.trackEmpty,
+            backgroundColor: p.trackEmpty,
           ),
         ),
       ],
@@ -469,6 +492,7 @@ class _SyncActivityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final totalBursts = report.wifiEvents + report.mobileEvents;
     final mobPct = totalBursts > 0
         ? ((report.mobileEvents * 100) / totalBursts).toStringAsFixed(0)
@@ -480,19 +504,21 @@ class _SyncActivityCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
               CategoryBadge(
                 icon: AppIcons.sync,
-                color: AppColors.accentSky,
+                color: p.accentSky,
                 size: 36,
                 iconSize: 17,
               ),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Aktivitas Sinkronisasi & Request',
-                  style: AppTextStyles.sectionHeading,
+                  style: AppTextStyles.sectionHeading.copyWith(
+                    color: p.textPrimary,
+                  ),
                 ),
               ),
             ],
@@ -532,18 +558,19 @@ class _CheckDeviceCanvasButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadii.card),
     );
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCanvasButton,
+        color: p.surfaceCanvasButton,
         borderRadius: BorderRadius.circular(AppRadii.card),
         border: Border.all(
-          color: AppColors.surfaceCard,
+          color: p.isDark ? p.borderSubtle : AppColors.surfaceCard,
           width: 1.2,
         ),
-        boxShadow: AppShadows.canvasButton,
+        boxShadow: p.isDark ? p.cardShadow : AppShadows.canvasButton,
       ),
       child: Material(
         color: Colors.transparent,
@@ -552,29 +579,31 @@ class _CheckDeviceCanvasButton extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           customBorder: shape,
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
             child: Row(
               children: [
                 AppSvgIcon(
                   AppIcons.cpu,
                   size: 20,
-                  color: AppColors.textPrimary,
+                  color: p.textPrimary,
                 ),
-                SizedBox(width: 12),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     'Check Perangkat',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.cardTitle,
+                    style: AppTextStyles.cardTitle.copyWith(
+                      color: p.textPrimary,
+                    ),
                   ),
                 ),
-                SizedBox(width: 8),
+                const SizedBox(width: 8),
                 AppSvgIcon(
                   AppIcons.chevronRight,
                   size: 18,
-                  color: AppColors.textSecondary,
+                  color: p.textSecondary,
                 ),
               ],
             ),
@@ -593,6 +622,7 @@ class _MetricRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4.5),
       child: Row(
@@ -602,7 +632,7 @@ class _MetricRow extends StatelessWidget {
             flex: 5,
             child: Text(
               label,
-              style: AppTextStyles.caption,
+              style: AppTextStyles.caption.copyWith(color: p.textSecondary),
             ),
           ),
           const SizedBox(width: 10),
@@ -612,7 +642,7 @@ class _MetricRow extends StatelessWidget {
               value,
               textAlign: TextAlign.end,
               style: AppTextStyles.caption.copyWith(
-                color: AppColors.textPrimary,
+                color: p.textPrimary,
                 fontWeight: FontWeight.w600,
               ),
             ),

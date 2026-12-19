@@ -37,7 +37,7 @@ Future<void> showNotificationSoundSettingsSheet(
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: AppColors.surfaceCard,
+    backgroundColor: AppPalette.of(context).surfaceElevated,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(
         top: Radius.circular(AppRadii.cardRound),
@@ -115,7 +115,7 @@ class _NotificationSoundSettingsSheetState
     if (!mounted) return;
     if (probed != null && probed != _config.urgentDndPolicyGrantedCached) {
       await _saveConfig(
-        _config.copyWith(urgentDndPolicyGrantedCached: probed),
+        (cur) => cur.copyWith(urgentDndPolicyGrantedCached: probed),
       );
       if (!mounted) return;
     }
@@ -127,19 +127,25 @@ class _NotificationSoundSettingsSheetState
   Future<void> _onTapUrgentVolumeRow() async {
     if (!_canOverrideUrgentVolume) {
       if (!_config.urgentForceMaxVolume) {
-        await _saveConfig(_config.copyWith(urgentForceMaxVolume: true));
+        await _saveConfig((cur) => cur.copyWith(urgentForceMaxVolume: true));
       }
       await _soundChannel.openUrgentVolumeSettings();
       return;
     }
     await _saveConfig(
-      _config.copyWith(urgentForceMaxVolume: !_config.urgentForceMaxVolume),
+      (cur) => cur.copyWith(urgentForceMaxVolume: !cur.urgentForceMaxVolume),
     );
   }
 
-  Future<void> _saveConfig(AppSecurityConfig next) async {
-    setState(() => _config = next);
-    await ref.read(secureVaultProvider).writeSecurityConfig(next);
+  Future<void> _saveConfig(
+    AppSecurityConfig Function(AppSecurityConfig cur) transform,
+  ) async {
+    setState(() => _config = transform(_config));
+    final persisted =
+        await ref.read(secureVaultProvider).updateSecurityConfig(transform);
+    if (mounted) {
+      setState(() => _config = persisted);
+    }
     ref.invalidate(appSecurityConfigProvider);
   }
 
@@ -168,9 +174,9 @@ class _NotificationSoundSettingsSheetState
     await _refreshLabels();
     if (!mounted) return;
     await _saveConfig(
-      res.resetToDefault
-          ? _config.copyWith(globalNotifSound: null)
-          : _config.copyWith(globalNotifSound: res.sound),
+      (cur) => res.resetToDefault
+          ? cur.copyWith(globalNotifSound: null)
+          : cur.copyWith(globalNotifSound: res.sound),
     );
   }
 
@@ -215,16 +221,15 @@ class _NotificationSoundSettingsSheetState
     await _refreshLabels();
     if (!mounted) return;
     final val = res.resetToDefault ? null : res.sound;
-    final updated = switch (kind) {
-      _NotifCategoryKind.material => _config.copyWith(materialNotifSound: val),
-      _NotifCategoryKind.deadlineSoon =>
-        _config.copyWith(deadlineSoonNotifSound: val),
-      _NotifCategoryKind.deadlineClosed =>
-        _config.copyWith(deadlineClosedNotifSound: val),
-      _NotifCategoryKind.attendance =>
-        _config.copyWith(attendanceNotifSound: val),
-    };
-    await _saveConfig(updated);
+    await _saveConfig((cur) => switch (kind) {
+          _NotifCategoryKind.material => cur.copyWith(materialNotifSound: val),
+          _NotifCategoryKind.deadlineSoon =>
+            cur.copyWith(deadlineSoonNotifSound: val),
+          _NotifCategoryKind.deadlineClosed =>
+            cur.copyWith(deadlineClosedNotifSound: val),
+          _NotifCategoryKind.attendance =>
+            cur.copyWith(attendanceNotifSound: val),
+        });
     if (mounted &&
         ref.read(tutorialProvider).step == TutorialStep.postBackFromSetting) {
       unawaited(Navigator.of(context).maybePop());
@@ -335,6 +340,7 @@ class _NotificationSoundSettingsSheetState
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final globalTitle = _config.globalNotifSound == null
         ? 'Setel Suara'
@@ -356,16 +362,19 @@ class _NotificationSoundSettingsSheetState
               width: 38,
               height: 4,
               decoration: BoxDecoration(
-                color: AppColors.progressTrack,
+                color: p.progressTrack,
                 borderRadius: BorderRadius.circular(AppRadii.pill),
               ),
             ),
           ),
           const SizedBox(height: 18),
-          const Text('Notifikasi', style: AppTextStyles.sectionHeading),
+          Text(
+            'Notifikasi',
+            style: AppTextStyles.sectionHeading.copyWith(color: p.textPrimary),
+          ),
           const SizedBox(height: 14),
           Material(
-            color: AppColors.bgCanvas,
+            color: p.bgCanvas,
             borderRadius: BorderRadius.circular(AppRadii.card),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -375,9 +384,9 @@ class _NotificationSoundSettingsSheetState
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Row(
                   children: [
-                    const CategoryBadge(
+                    CategoryBadge(
                       icon: AppIcons.music,
-                      color: AppColors.accentPurple,
+                      color: p.accentPurple,
                       size: 38,
                       iconSize: 18,
                     ),
@@ -388,7 +397,9 @@ class _NotificationSoundSettingsSheetState
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.cardTitle,
+                        style: AppTextStyles.cardTitle.copyWith(
+                          color: p.textPrimary,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -410,7 +421,7 @@ class _NotificationSoundSettingsSheetState
             key: TutorialTargets.keyOf(TutorialTargetId.notifCategoryExample),
             child: _CategorySoundRow(
               icon: AppIcons.document,
-              badgeColor: AppColors.accentBlue,
+              badgeColor: p.accentBlue,
               title: 'Materi Baru Masuk',
               subtitle: _subtitleOf(_NotifCategoryKind.material),
               hasOwnSound: _overrideOf(_NotifCategoryKind.material) != null,
@@ -422,7 +433,7 @@ class _NotificationSoundSettingsSheetState
           ),
           _CategorySoundRow(
             icon: AppIcons.clock,
-            badgeColor: AppColors.accentPink,
+            badgeColor: p.accentPink,
             title: 'H-5 Jam Sebelum Deadline',
             subtitle: _subtitleOf(_NotifCategoryKind.deadlineSoon),
             hasOwnSound: _overrideOf(_NotifCategoryKind.deadlineSoon) != null,
@@ -433,7 +444,7 @@ class _NotificationSoundSettingsSheetState
           ),
           _CategorySoundRow(
             icon: AppIcons.warning,
-            badgeColor: AppColors.accentOrange,
+            badgeColor: p.accentOrange,
             title: 'Deadline Ditutup',
             subtitle: _subtitleOf(_NotifCategoryKind.deadlineClosed),
             hasOwnSound: _overrideOf(_NotifCategoryKind.deadlineClosed) != null,
@@ -444,7 +455,7 @@ class _NotificationSoundSettingsSheetState
           ),
           _CategorySoundRow(
             icon: AppIcons.attendance,
-            badgeColor: AppColors.accentSky,
+            badgeColor: p.accentSky,
             title: 'Jam Presensi Matkul',
             subtitle: _subtitleOf(_NotifCategoryKind.attendance),
             hasOwnSound: _overrideOf(_NotifCategoryKind.attendance) != null,
@@ -456,17 +467,17 @@ class _NotificationSoundSettingsSheetState
           ListTile(
             key: const ValueKey<String>('notif_urgent_max_vol_row'),
             contentPadding: EdgeInsets.zero,
-            leading: const CategoryBadge(
+            leading: CategoryBadge(
               icon: AppIcons.sound,
-              color: AppColors.accentOrange,
+              color: p.accentOrange,
               size: 36,
               iconSize: 17,
             ),
-            title: const Text(
+            title: Text(
               'Volume 100%',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.cardTitle,
+              style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
             ),
             subtitle: Text(
               !_config.urgentForceMaxVolume
@@ -478,35 +489,35 @@ class _NotificationSoundSettingsSheetState
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.caption.copyWith(
                 color: (_config.urgentForceMaxVolume && _canOverrideUrgentVolume)
-                    ? AppColors.accentBlue
-                    : AppColors.textSecondary,
+                    ? p.accentBlueFg
+                    : p.textSecondary,
               ),
             ),
             trailing: Switch.adaptive(
               key: const ValueKey<String>('notif_urgent_max_vol_switch'),
               value: _config.urgentForceMaxVolume,
-              activeTrackColor: AppColors.accentBlue,
+              activeTrackColor: p.accentBlue,
               onChanged: (next) => _saveConfig(
-                _config.copyWith(urgentForceMaxVolume: next),
+                (cur) => cur.copyWith(urgentForceMaxVolume: next),
               ),
             ),
             onTap: _onTapUrgentVolumeRow,
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const CategoryBadge(
+            leading: CategoryBadge(
               icon: AppIcons.timer,
-              color: AppColors.accentPurple,
+              color: p.accentPurple,
               size: 36,
               iconSize: 17,
             ),
-            title: const Text(
+            title: Text(
               'Uji Notifikasi Tunda (5 detik lagi)',
-              style: AppTextStyles.cardTitle,
+              style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
             ),
-            subtitle: const Text(
+            subtitle: Text(
               'Tekan untuk uji coba',
-              style: AppTextStyles.caption,
+              style: AppTextStyles.caption.copyWith(color: p.textSecondary),
             ),
             onTap: _triggerDelayedTest,
           ),
@@ -539,6 +550,7 @@ class _CategorySoundRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: CategoryBadge(
@@ -551,14 +563,17 @@ class _CategorySoundRow extends StatelessWidget {
         title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: AppTextStyles.cardTitle.copyWith(fontSize: 14.5),
+        style: AppTextStyles.cardTitle.copyWith(
+          fontSize: 14.5,
+          color: p.textPrimary,
+        ),
       ),
       subtitle: Text(
         subtitle,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: AppTextStyles.caption.copyWith(
-          color: hasOwnSound ? AppColors.accentBlue : AppColors.textSecondary,
+          color: hasOwnSound ? p.accentBlueFg : p.textSecondary,
           fontWeight: hasOwnSound ? FontWeight.w500 : FontWeight.w400,
         ),
       ),
@@ -572,14 +587,14 @@ class _CategorySoundRow extends StatelessWidget {
                 width: 30,
                 height: 30,
                 decoration: BoxDecoration(
-                  color: playing ? AppColors.infoBg : AppColors.bgCanvas,
+                  color: playing ? p.infoBg : p.bgCanvas,
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
                 child: AppSvgIcon(
                   playing ? AppIcons.pause : AppIcons.play,
                   size: 14,
-                  color: playing ? AppColors.accentBlue : AppColors.textPrimary,
+                  color: playing ? p.accentBlueFg : p.textPrimary,
                 ),
               ),
             )

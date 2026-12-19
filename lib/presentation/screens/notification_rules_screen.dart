@@ -128,10 +128,11 @@ class _NotificationRulesScreenState
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       appBar: AppBar(
-        backgroundColor: AppColors.bgCanvas,
+        backgroundColor: p.bgCanvas,
         leading: IconButton(
           tooltip: 'Kembali',
           icon: const AppSvgIcon(AppIcons.back, size: 22),
@@ -140,10 +141,10 @@ class _NotificationRulesScreenState
         title: Text('Aturan Notifikasi · ${widget.site.name}'),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.accentBlue,
-        foregroundColor: Colors.white,
+        backgroundColor: p.accentBlue,
+        foregroundColor: p.onAccentWhite,
         onPressed: () => _openEditor(),
-        icon: const AppSvgIcon(AppIcons.plus, size: 18, color: Colors.white),
+        icon: AppSvgIcon(AppIcons.plus, size: 18, color: p.onAccentWhite),
         label: const Text('Tambah aturan'),
       ),
       body: _loading
@@ -158,17 +159,19 @@ class _NotificationRulesScreenState
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const CategoryBadge(
+                              CategoryBadge(
                                 icon: AppIcons.bell,
-                                color: AppColors.accentOrange,
+                                color: p.accentOrange,
                                 size: 48,
                                 iconSize: 22,
                               ),
                               const SizedBox(height: 12),
-                              const Text(
+                              Text(
                                 'Belum ada aturan kata kunci. Notifikasi akan memakai nada standar.',
                                 textAlign: TextAlign.center,
-                                style: AppTextStyles.body,
+                                style: AppTextStyles.body.copyWith(
+                                  color: p.textPrimary,
+                                ),
                               ),
                             ],
                           ),
@@ -216,7 +219,8 @@ class _NotificationRulesScreenState
                                         Expanded(
                                           child: Text(
                                             rule.ruleName,
-                                            style: AppTextStyles.cardTitle,
+                                            style: AppTextStyles.cardTitle
+                                                .copyWith(color: p.textPrimary),
                                           ),
                                         ),
                                         StatusPill(
@@ -228,13 +232,17 @@ class _NotificationRulesScreenState
                                     const SizedBox(height: 3),
                                     Text(
                                       'Pola (${rule.matchTarget.value}): ${rule.keywordPattern}',
-                                      style: AppTextStyles.caption,
+                                      style: AppTextStyles.caption.copyWith(
+                                        color: p.textSecondary,
+                                      ),
                                     ),
                                     Text(
                                       'Audio: $soundLabel',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyles.caption,
+                                      style: AppTextStyles.caption.copyWith(
+                                        color: p.textSecondary,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -248,19 +256,21 @@ class _NotificationRulesScreenState
                                     children: [
                                       IconButton(
                                         tooltip: 'Uji bunyi',
-                                        icon: const AppSvgIcon(
+                                        icon: AppSvgIcon(
                                           AppIcons.sound,
                                           size: 18,
-                                          color: AppColors.accentBlue,
+                                          color: p.isDark
+                                              ? p.accentBlueFg
+                                              : p.accentBlue,
                                         ),
                                         onPressed: () => _testSound(rule),
                                       ),
                                       IconButton(
                                         tooltip: 'Hapus',
-                                        icon: const AppSvgIcon(
+                                        icon: AppSvgIcon(
                                           AppIcons.trash,
                                           size: 18,
-                                          color: AppColors.dangerFg,
+                                          color: p.dangerFg,
                                         ),
                                         onPressed: () => _deleteRule(rule),
                                       ),
@@ -268,8 +278,8 @@ class _NotificationRulesScreenState
                                   ),
                                   Switch(
                                     value: rule.isEnabled,
-                                    activeThumbColor: Colors.white,
-                                    activeTrackColor: AppColors.accentBlue,
+                                    activeThumbColor: p.onAccentWhite,
+                                    activeTrackColor: p.accentBlue,
                                     onChanged: (v) async {
                                       await _repo.setEnabled(rule.id, v);
                                       await _load();
@@ -418,14 +428,14 @@ class _RuleEditorDialogState extends ConsumerState<_RuleEditorDialog> {
                       }
                     },
                     child: InputDecorator(
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Suara notifikasi (bawaan / file HP)',
                         suffixIcon: Padding(
-                          padding: EdgeInsets.all(10),
+                          padding: const EdgeInsets.all(10),
                           child: AppSvgIcon(
                             AppIcons.music,
                             size: 18,
-                            color: AppColors.textOnInput,
+                            color: context.palette.textOnInput,
                           ),
                         ),
                       ),

@@ -29,7 +29,7 @@ class GlowSearchBar extends StatefulWidget {
     this.onClear,
     this.onVoiceSearch,
     this.voiceListening = false,
-    this.lightBackground = true,
+    this.lightBackground,
   });
 
   final TextEditingController controller;
@@ -40,7 +40,7 @@ class GlowSearchBar extends StatefulWidget {
   final VoidCallback? onClear;
   final VoidCallback? onVoiceSearch;
   final bool voiceListening;
-  final bool lightBackground;
+  final bool? lightBackground;
 
   @override
   State<GlowSearchBar> createState() => _GlowSearchBarState();
@@ -211,14 +211,15 @@ class _GlowSearchBarState extends State<GlowSearchBar>
 
   @override
   Widget build(BuildContext context) {
+    final isLight = widget.lightBackground ?? !context.isDarkMode;
     final hasQuery = widget.controller.text.isNotEmpty;
-    final textColor = widget.lightBackground
+    final textColor = isLight
         ? GlowSearchColors.lightBgForegroundActive
         : GlowSearchColors.foregroundActive;
-    final hintColorStatic = widget.lightBackground
+    final hintColorStatic = isLight
         ? GlowSearchColors.lightBgPlaceholderIdle
         : GlowSearchColors.foregroundIdle;
-    final rippleColor = widget.lightBackground
+    final rippleColor = isLight
         ? AppColors.textPrimary.withValues(alpha: 0.08)
         : GlowSearchColors.tapRipple;
 
@@ -243,7 +244,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                     animation: _glowCurve,
                     builder: (context, _) {
                       final t = _glowCurve.value;
-                      final fgColor = widget.lightBackground
+                      final fgColor = isLight
                           ? Color.lerp(
                               GlowSearchColors.lightBgForegroundIdle,
                               GlowSearchColors.lightBgForegroundActive,
@@ -278,7 +279,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                 }
                 widget.onSubmitted?.call(value);
               },
-              cursorColor: widget.lightBackground
+              cursorColor: isLight
                   ? AppColors.accentBlue
                   : GlowSearchColors.foregroundActive,
               textInputAction: TextInputAction.search,
@@ -362,7 +363,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                                 height: 18,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: widget.lightBackground
+                                  color: isLight
                                       ? AppColors.accentBlue
                                       : GlowSearchColors.foregroundActive,
                                 ),
@@ -371,7 +372,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                                 animation: _glowCurve,
                                 builder: (context, _) {
                                   final t = _glowCurve.value;
-                                  final fgColor = widget.lightBackground
+                                  final fgColor = isLight
                                       ? Color.lerp(
                                           GlowSearchColors.lightBgForegroundIdle,
                                           GlowSearchColors
@@ -426,7 +427,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                   animation: _glowCurve,
                   builder: (context, _) {
                     final t = _glowCurve.value;
-                    if (!widget.lightBackground || t >= 0.999) {
+                    if (!isLight || t >= 0.999) {
                       return const SizedBox.shrink();
                     }
                     return DecoratedBox(
@@ -464,7 +465,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                     painter: _OuterGlowPainter(
                       t: _glowCurve.value,
                       pulse: _pulseCurve.value,
-                      lightBackground: widget.lightBackground,
+                      lightBackground: isLight,
                     ),
                   ),
                 ),
@@ -477,30 +478,40 @@ class _GlowSearchBarState extends State<GlowSearchBar>
               key: const ValueKey<String>('glow-search-pill-layer'),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(AppRadii.pill),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: AnimatedBuilder(
-                            animation: _glowCurve,
-                            builder: (context, _) => CustomPaint(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _glowCurve,
+                          builder: (context, _) {
+                            final t = _glowCurve.value;
+                            final innerPaint = CustomPaint(
                               key: const ValueKey<String>(
                                 'glow-search-inner-painter',
                               ),
                               painter: _InnerGlassGlowPainter(
-                                t: _glowCurve.value,
-                                lightBackground: widget.lightBackground,
+                                t: t,
+                                lightBackground: isLight,
                               ),
-                            ),
-                          ),
+                            );
+                            final sigma = (isLight && t <= 0.01)
+                                ? 0.0
+                                : (isLight ? 16.0 : 10.0);
+                            return BackdropFilter(
+                              filter: ImageFilter.blur(
+                                sigmaX: sigma,
+                                sigmaY: sigma,
+                              ),
+                              child: innerPaint,
+                            );
+                          },
                         ),
                       ),
-                      foregroundRow,
-                    ],
-                  ),
+                    ),
+                    foregroundRow,
+                  ],
                 ),
               ),
             ),
@@ -515,7 +526,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                     key: const ValueKey<String>('glow-search-core-painter'),
                     painter: _CoreBorderPainter(
                       t: _glowCurve.value,
-                      lightBackground: widget.lightBackground,
+                      lightBackground: isLight,
                     ),
                   ),
                 ),

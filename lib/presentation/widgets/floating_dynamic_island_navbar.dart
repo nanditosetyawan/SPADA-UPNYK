@@ -201,6 +201,7 @@ class _FloatingDynamicIslandNavbarState
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final count = widget.items.length;
 
@@ -218,9 +219,10 @@ class _FloatingDynamicIslandNavbarState
           child: Container(
             height: _outerHeight,
             decoration: BoxDecoration(
-              color: AppColors.surfaceCard,
+              color: p.navbarBg,
               borderRadius: BorderRadius.circular(AppRadii.pill),
-              boxShadow: AppShadows.floatingNavbar,
+              border: p.isDark ? Border.all(color: p.navbarBorder) : null,
+              boxShadow: p.floatingNavbarShadow,
             ),
             padding: const EdgeInsets.all(_padding),
             child: LayoutBuilder(
@@ -280,7 +282,9 @@ class _FloatingDynamicIslandNavbarState
                             transform: Matrix4.diagonal3Values(sx, sy, 1.0),
                             child: DecoratedBox(
                               decoration: BoxDecoration(
-                                color: AppColors.accentOrange,
+                                color: p.isDark
+                                    ? p.navbarActiveOrangeStart
+                                    : AppColors.accentOrange,
                                 borderRadius: BorderRadius.circular(
                                   _innerHeight / 2,
                                 ),
@@ -356,7 +360,8 @@ class _NavSlotButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final targetColor = selected ? Colors.white : AppColors.textPrimary;
+    final p = context.palette;
+    final targetColor = selected ? Colors.white : p.textPrimary;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final colorDuration =
@@ -373,7 +378,7 @@ class _NavSlotButton extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadii.pill),
-          splashColor: AppColors.accentOrange.withValues(alpha: 0.12),
+          splashColor: p.accentOrange.withValues(alpha: 0.14),
           child: SizedBox(
             height: 52,
             child: TweenAnimationBuilder<Color?>(

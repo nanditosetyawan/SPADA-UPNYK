@@ -99,11 +99,12 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final gradesAsync = ref.watch(courseGradesProvider(_providerKey));
     final isLoading = gradesAsync.isLoading || _refreshing;
 
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       body: Column(
         children: [
           SoftSubPageHeader(
@@ -123,8 +124,8 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
               loading: () => const _GradesLoadingSkeleton(),
               error: (err, _) => _GradesStateView(
                 icon: AppIcons.info,
-                iconBg: AppColors.dangerBg,
-                iconFg: AppColors.dangerFg,
+                iconBg: p.dangerBg,
+                iconFg: p.dangerFg,
                 title: 'Gagal memuat nilai',
                 message: '$err',
                 primaryLabel: 'Coba lagi',
@@ -134,8 +135,8 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
                 if (res.authExpired) {
                   return _GradesStateView(
                     icon: AppIcons.lock,
-                    iconBg: AppColors.warningBg,
-                    iconFg: AppColors.warningFg,
+                    iconBg: p.warningBg,
+                    iconFg: p.warningFg,
                     title: 'Sesi SPADA kedaluwarsa',
                     message: res.errorMessage ??
                         'Silakan masuk kembali ke SPADA untuk melihat laporan nilai.',
@@ -147,8 +148,8 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
                 if (!res.ok || res.report == null) {
                   return _GradesStateView(
                     icon: AppIcons.info,
-                    iconBg: AppColors.dangerBg,
-                    iconFg: AppColors.dangerFg,
+                    iconBg: p.dangerBg,
+                    iconFg: p.dangerFg,
                     title: 'Laporan nilai belum dapat dimuat',
                     message:
                         res.errorMessage ?? 'Terjadi gangguan saat membaca SPADA.',
@@ -250,7 +251,7 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
                               style: AppTextStyles.caption.copyWith(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.textOnInput,
+                                color: p.textOnInput,
                                 letterSpacing: 0.2,
                               ),
                             ),
@@ -290,12 +291,13 @@ class _GradeSurfaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final radius = BorderRadius.circular(AppRadii.cardRound);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         borderRadius: radius,
-        border: Border.all(color: AppColors.portalBannerBorder, width: 1),
+        border: Border.all(color: p.portalBannerBorder, width: 1),
       ),
       child: Material(
         color: Colors.transparent,
@@ -332,12 +334,13 @@ class _CourseTotalHeroCard extends StatelessWidget {
     final totalGrade = (total?.grade ?? '-').trim();
     final totalRange = total?.range;
     final totalPct = total?.percentage;
+    final p = context.palette;
     final pctRatio = total?.percentageRatio;
     final itemCount = report.gradeItems.length;
     final gradedCount = report.gradedItemCount;
     final feedbackCount = report.feedbackCount;
     final accent = accentColor;
-    final pctTextColor = AppColors.categoryTextFor(accent);
+    final pctTextColor = p.resolveCategoryFg(accent);
 
     return _GradeSurfaceCard(
       padding: EdgeInsets.zero,
@@ -364,7 +367,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                       style: AppTextStyles.caption.copyWith(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary,
+                        color: p.textSecondary,
                       ),
                     ),
                     Container(
@@ -373,10 +376,10 @@ class _CourseTotalHeroCard extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.bgCanvas,
+                        color: p.bgCanvas,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: AppColors.dividerSoft,
+                          color: p.dividerSoft,
                           width: 1,
                         ),
                       ),
@@ -384,7 +387,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                         '$gradedCount/$itemCount dinilai',
                         style: AppTextStyles.sectionMetaTag.copyWith(
                           fontSize: 11,
-                          color: AppColors.textOnInput,
+                          color: p.textOnInput,
                         ),
                       ),
                     ),
@@ -406,8 +409,8 @@ class _CourseTotalHeroCard extends StatelessWidget {
                               fontSize: 30,
                               height: 1.05,
                               color: (total?.hasScore ?? false)
-                                  ? AppColors.textPrimary
-                                  : AppColors.textMuted,
+                                  ? p.textPrimary
+                                  : p.textMuted,
                               fontFeatures: const <FontFeature>[
                                 FontFeature.tabularFigures(),
                               ],
@@ -420,7 +423,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                                 'Rentang $totalRange',
                                 style: AppTextStyles.sectionMetaTag.copyWith(
                                   fontSize: 11.5,
-                                  color: AppColors.textSecondary,
+                                  color: p.textSecondary,
                                 ),
                               ),
                             ),
@@ -451,7 +454,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                       height: 6,
                       child: LinearProgressIndicator(
                         value: pctRatio,
-                        backgroundColor: AppColors.progressTrack,
+                        backgroundColor: p.progressTrack,
                         valueColor: AlwaysStoppedAnimation<Color>(accent),
                       ),
                     ),
@@ -465,16 +468,16 @@ class _CourseTotalHeroCard extends StatelessWidget {
                     'Nilai huruf: ${total.letterGrade}',
                     style: AppTextStyles.caption.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textOnInput,
+                      color: p.textOnInput,
                     ),
                   ),
                 ],
                 if (feedbackCount > 0) ...[
                   const SizedBox(height: 12),
-                  const Divider(
+                  Divider(
                     height: 1,
                     thickness: 1,
-                    color: AppColors.dividerSoft,
+                    color: p.dividerSoft,
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -491,7 +494,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                           style: AppTextStyles.caption.copyWith(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.textOnInput,
+                            color: p.textOnInput,
                           ),
                         ),
                       ),
@@ -526,10 +529,12 @@ class _GradeItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final isSubTotal = row.kind == CourseGradeRowKind.categoryTotal;
     final (iconAsset, iconBg, iconFg) = _resolveModuleVisual(
       row.moduleType,
       isSubTotal: isSubTotal,
+      palette: p,
     );
     final gradeDisplay = (row.grade == null || row.grade!.trim().isEmpty)
         ? '-'
@@ -583,6 +588,7 @@ class _GradeItemCard extends StatelessWidget {
                       style: AppTextStyles.cardTitle.copyWith(
                         fontSize: 14.5,
                         height: 1.28,
+                        color: p.textPrimary,
                       ),
                     ),
                     if (isSubTotal) ...[
@@ -591,7 +597,7 @@ class _GradeItemCard extends StatelessWidget {
                         'Ringkasan kategori',
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 11.5,
-                          color: AppColors.textSecondary,
+                          color: p.textSecondary,
                         ),
                       ),
                     ],
@@ -608,9 +614,7 @@ class _GradeItemCard extends StatelessWidget {
                       fontFamily: AppTextStyles.metaTagFamily,
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: row.hasScore
-                          ? AppColors.textPrimary
-                          : AppColors.textMuted,
+                      color: row.hasScore ? p.textPrimary : p.textMuted,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -619,8 +623,8 @@ class _GradeItemCard extends StatelessWidget {
                     style: AppTextStyles.sectionMetaTag.copyWith(
                       fontSize: 11,
                       color: (pctDisplay != '-')
-                          ? AppColors.categoryTextFor(accentColor)
-                          : AppColors.textMuted,
+                          ? p.resolveCategoryFg(accentColor)
+                          : p.textMuted,
                     ),
                   ),
                 ],
@@ -628,10 +632,10 @@ class _GradeItemCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          const Divider(
+          Divider(
             height: 1,
             thickness: 1,
-            color: AppColors.dividerSoft,
+            color: p.dividerSoft,
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -665,23 +669,25 @@ class _GradeItemCard extends StatelessWidget {
   static (String, Color, Color) _resolveModuleVisual(
     String? moduleType, {
     required bool isSubTotal,
+    required AppPalette palette,
   }) {
+    final blueFg = palette.isDark ? palette.accentBlueFg : palette.accentBlue;
     if (isSubTotal) {
-      return (AppIcons.award, AppColors.portalIconBg, AppColors.accentBlue);
+      return (AppIcons.award, palette.portalIconBg, blueFg);
     }
     switch (moduleType) {
       case 'assign':
-        return (AppIcons.document, AppColors.infoBg, AppColors.infoFg);
+        return (AppIcons.document, palette.infoBg, palette.infoFg);
       case 'quiz':
-        return (AppIcons.clock, AppColors.warningBg, AppColors.warningFg);
+        return (AppIcons.clock, palette.warningBg, palette.warningFg);
       case 'attendance':
         return (
           AppIcons.attendance,
-          AppColors.successBg,
-          AppColors.deadlineSuccessText,
+          palette.successBg,
+          palette.deadlineSuccessText,
         );
       default:
-        return (AppIcons.award, AppColors.portalIconBg, AppColors.accentBlue);
+        return (AppIcons.award, palette.portalIconBg, blueFg);
     }
   }
 }
@@ -697,6 +703,7 @@ class _GradeMetricDatum extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final isMuted = value == '-';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -707,7 +714,7 @@ class _GradeMetricDatum extends StatelessWidget {
           style: AppTextStyles.caption.copyWith(
             fontSize: 10.5,
             fontWeight: FontWeight.w500,
-            color: AppColors.textSecondary,
+            color: p.textSecondary,
           ),
         ),
         const SizedBox(height: 2),
@@ -715,7 +722,7 @@ class _GradeMetricDatum extends StatelessWidget {
           value,
           style: AppTextStyles.sectionMetaTag.copyWith(
             fontSize: 12,
-            color: isMuted ? AppColors.textMuted : AppColors.textPrimary,
+            color: isMuted ? p.textMuted : p.textPrimary,
           ),
         ),
       ],
@@ -778,6 +785,7 @@ class _FeedbackBannerBoxState extends ConsumerState<_FeedbackBannerBox>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final text = widget.row.feedback?.trim();
     final hasText = text != null && text.isNotEmpty;
     final hasImages = widget.row.feedbackImageUrls.isNotEmpty;
@@ -786,17 +794,17 @@ class _FeedbackBannerBoxState extends ConsumerState<_FeedbackBannerBox>
     final bodyStyle = AppTextStyles.body.copyWith(
       fontSize: 13,
       height: 1.45,
-      color: AppColors.textPrimary,
+      color: p.textPrimary,
     );
 
     return Container(
       key: ValueKey<String>('grade_feedback_box_${widget.row.id}'),
       width: double.infinity,
       decoration: BoxDecoration(
-        color: AppColors.bgCanvas,
+        color: p.bgCanvas,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: AppColors.progressTrack.withValues(alpha: 0.72),
+          color: p.progressTrack.withValues(alpha: 0.72),
           width: 1,
         ),
       ),
@@ -884,10 +892,10 @@ class _FeedbackBannerBoxState extends ConsumerState<_FeedbackBannerBox>
               children: [
                 Row(
                   children: [
-                    const AppSvgIcon(
+                    AppSvgIcon(
                       AppIcons.feedback,
                       size: 14,
-                      color: AppColors.accentBlue,
+                      color: p.isDark ? p.accentBlueFg : p.accentBlue,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -896,7 +904,7 @@ class _FeedbackBannerBoxState extends ConsumerState<_FeedbackBannerBox>
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.textOnInput,
+                          color: p.textOnInput,
                         ),
                       ),
                     ),
@@ -904,10 +912,10 @@ class _FeedbackBannerBoxState extends ConsumerState<_FeedbackBannerBox>
                       RotationTransition(
                         turns: Tween<double>(begin: 0.25, end: 0.75)
                             .animate(_expandCurve),
-                        child: const AppSvgIcon(
+                        child: AppSvgIcon(
                           AppIcons.chevronRight,
                           size: 13,
-                          color: AppColors.textSecondary,
+                          color: p.textSecondary,
                         ),
                       ),
                   ],
@@ -989,6 +997,7 @@ class _AuthenticatedFeedbackImage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
     final bytesAsync =
         ref.watch(spadaAuthImageBytesProvider((site: site, url: url)));
     final loadingHeight = compactFrame ? 80.0 : 160.0;
@@ -1002,14 +1011,13 @@ class _AuthenticatedFeedbackImage extends ConsumerWidget {
       ),
       error: (_, __) => Text(
         'Lampiran gambar feedback tidak dapat dimuat.',
-        style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+        style: AppTextStyles.caption.copyWith(color: p.textSecondary),
       ),
       data: (bytes) {
         if (bytes == null || bytes.isEmpty) {
           return Text(
             'Lampiran gambar feedback tidak dapat dimuat.',
-            style:
-                AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+            style: AppTextStyles.caption.copyWith(color: p.textSecondary),
           );
         }
         final rawBytes = Uint8List.fromList(bytes);
@@ -1029,10 +1037,10 @@ class _AuthenticatedFeedbackImage extends ConsumerWidget {
               padding: EdgeInsets.all(compactFrame ? 6 : 8),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: AppColors.surfaceCard,
+                color: p.mediaPlateBg,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: AppColors.progressTrack.withValues(alpha: 0.8),
+                  color: p.progressTrack.withValues(alpha: 0.8),
                   width: 1,
                 ),
               ),
@@ -1047,7 +1055,7 @@ class _AuthenticatedFeedbackImage extends ConsumerWidget {
                   child: Text(
                     'Lampiran gambar feedback tidak dapat dimuat.',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textSecondary,
+                      color: p.textSecondary,
                     ),
                   ),
                 ),
@@ -1100,12 +1108,18 @@ class _AuthenticatedFeedbackImage extends ConsumerWidget {
                         child: InteractiveViewer(
                           minScale: 1.0,
                           maxScale: 5.0,
-                          child: Image.memory(
-                            bytes,
-                            key: const ValueKey<String>(
-                              'grade_feedback_lightbox_image',
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: ColoredBox(
+                              color: dialogCtx.palette.mediaPlateBg,
+                              child: Image.memory(
+                                bytes,
+                                key: const ValueKey<String>(
+                                  'grade_feedback_lightbox_image',
+                                ),
+                                fit: BoxFit.contain,
+                              ),
                             ),
-                            fit: BoxFit.contain,
                           ),
                         ),
                       ),
@@ -1162,6 +1176,7 @@ class _GradeDetailSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final gradeDisplay = (row.grade == null || row.grade!.trim().isEmpty)
         ? '-'
@@ -1184,9 +1199,9 @@ class _GradeDetailSheet extends StatelessWidget {
         : row.contributionToCourseTotal!.trim();
 
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surfaceCard,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      decoration: BoxDecoration(
+        color: p.surfaceElevated,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.fromLTRB(20, 12, 20, bottomInset + 20),
       child: ConstrainedBox(
@@ -1203,7 +1218,7 @@ class _GradeDetailSheet extends StatelessWidget {
                   width: 36,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.progressTrack,
+                    color: p.progressTrack,
                     borderRadius: BorderRadius.circular(AppRadii.pill),
                   ),
                 ),
@@ -1218,24 +1233,25 @@ class _GradeDetailSheet extends StatelessWidget {
                       style: AppTextStyles.sectionHeading.copyWith(
                         fontSize: 17,
                         height: 1.28,
+                        color: p.textPrimary,
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Material(
-                    color: AppColors.bgCanvas,
+                    color: p.bgCanvas,
                     shape: const CircleBorder(),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: () => Navigator.of(context).pop(),
-                      child: const SizedBox(
+                      child: SizedBox(
                         width: 38,
                         height: 38,
                         child: Center(
                           child: AppSvgIcon(
                             AppIcons.close,
                             size: 16,
-                            color: AppColors.textSecondary,
+                            color: p.textSecondary,
                           ),
                         ),
                       ),
@@ -1247,10 +1263,10 @@ class _GradeDetailSheet extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: AppColors.bgCanvas,
+                  color: p.bgCanvas,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: AppColors.portalBannerBorder,
+                    color: p.portalBannerBorder,
                     width: 1,
                   ),
                 ),
@@ -1266,9 +1282,7 @@ class _GradeDetailSheet extends StatelessWidget {
                             fontFamily: AppTextStyles.metaTagFamily,
                             fontSize: 26,
                             height: 1.05,
-                            color: row.hasScore
-                                ? AppColors.textPrimary
-                                : AppColors.textMuted,
+                            color: row.hasScore ? p.textPrimary : p.textMuted,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -1279,7 +1293,7 @@ class _GradeDetailSheet extends StatelessWidget {
                               pctDisplay,
                               style: AppTextStyles.sectionMetaTag.copyWith(
                                 fontSize: 13,
-                                color: AppColors.accentBlue,
+                                color: p.accentBlueFg,
                               ),
                             ),
                           ),
@@ -1326,19 +1340,19 @@ class _GradeDetailSheet extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.bgCanvas,
+                    color: p.bgCanvas,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.dividerSoft, width: 1),
+                    border: Border.all(color: p.dividerSoft, width: 1),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Padding(
-                        padding: EdgeInsets.only(top: 1),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
                         child: AppSvgIcon(
                           AppIcons.feedback,
                           size: 15,
-                          color: AppColors.textMuted,
+                          color: p.textMuted,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1347,7 +1361,7 @@ class _GradeDetailSheet extends StatelessWidget {
                           'Belum ada feedback dari dosen untuk item penilaian ini.',
                           style: AppTextStyles.body.copyWith(
                             fontSize: 13,
-                            color: AppColors.textSecondary,
+                            color: p.textSecondary,
                           ),
                         ),
                       ),
@@ -1389,27 +1403,28 @@ class _GradesEmptyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return _GradeSurfaceCard(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              AppSvgIcon(AppIcons.award, size: 18, color: AppColors.textSecondary),
-              SizedBox(width: 8),
+              AppSvgIcon(AppIcons.award, size: 18, color: p.textSecondary),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Belum ada rincian nilai',
-                  style: AppTextStyles.cardTitle,
+                  style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Dosen belum mempublikasikan item penilaian pada mata kuliah ini.',
-            style: AppTextStyles.body,
+            style: AppTextStyles.body.copyWith(color: p.textPrimary),
           ),
           const SizedBox(height: 14),
           TextButton(
@@ -1447,6 +1462,7 @@ class _GradesStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -1469,13 +1485,13 @@ class _GradesStateView extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: AppTextStyles.cardTitle,
+                style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
               ),
               const SizedBox(height: 6),
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: AppTextStyles.body,
+                style: AppTextStyles.body.copyWith(color: p.textSecondary),
               ),
               const SizedBox(height: 16),
               PrimaryGradientButton(

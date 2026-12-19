@@ -227,25 +227,31 @@ class _SoftBounceRefreshScrollViewState
                   opacity: ((progress - 0.12) / 0.88).clamp(0.0, 1.0),
                   child: Transform.scale(
                     scale: 0.78 + (progress * 0.22),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceCard,
-                        shape: BoxShape.circle,
-                        boxShadow: AppShadows.card,
-                      ),
-                      alignment: Alignment.center,
-                      child: Transform.rotate(
-                        angle: progress * math.pi * 1.4,
-                        child: AppSvgIcon(
-                          AppIcons.sync,
-                          size: 18,
-                          color: _armed
-                              ? AppColors.accentBlue
-                              : AppColors.textSecondary,
-                        ),
-                      ),
+                    child: Builder(
+                      builder: (context) {
+                        final p = context.palette;
+                        return Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: p.surfaceElevated,
+                            shape: BoxShape.circle,
+                            border: p.isDark
+                                ? Border.all(color: p.cardBorder)
+                                : null,
+                            boxShadow: p.cardShadow,
+                          ),
+                          alignment: Alignment.center,
+                          child: Transform.rotate(
+                            angle: progress * math.pi * 1.4,
+                            child: AppSvgIcon(
+                              AppIcons.sync,
+                              size: 18,
+                              color: _armed ? p.accentBlueFg : p.textSecondary,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -274,26 +280,28 @@ class _SoftBounceRefreshScrollViewState
 
     if (opacity <= 0.01) return const SizedBox.shrink();
 
+    final p = AppPalette.of(context);
     return Center(
       child: Opacity(
         opacity: opacity,
         child: Container(
           width: 36,
           height: 36,
-          decoration: const BoxDecoration(
-            color: AppColors.surfaceCard,
+          decoration: BoxDecoration(
+            color: p.surfaceElevated,
             shape: BoxShape.circle,
-            boxShadow: AppShadows.card,
+            border: p.isDark ? Border.all(color: p.cardBorder) : null,
+            boxShadow: p.cardShadow,
           ),
           alignment: Alignment.center,
           child: isSpinning
               ? const _CompactSpinningSyncIcon()
               : Transform.rotate(
                   angle: progress * math.pi * 1.4,
-                  child: const AppSvgIcon(
+                  child: AppSvgIcon(
                     AppIcons.sync,
                     size: 18,
-                    color: AppColors.accentBlue,
+                    color: p.accentBlueFg,
                   ),
                 ),
         ),
@@ -342,12 +350,13 @@ class _CompactSpinningSyncIconState extends State<_CompactSpinningSyncIcon>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return RotationTransition(
       turns: _ctrl,
-      child: const AppSvgIcon(
+      child: AppSvgIcon(
         AppIcons.sync,
         size: 18,
-        color: AppColors.accentBlue,
+        color: p.accentBlueFg,
       ),
     );
   }

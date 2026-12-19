@@ -23,11 +23,12 @@ Future<String?> showVoiceSearchSheet({
   String locale = 'id-ID',
 }) {
   final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  final p = AppPalette.of(context);
   return showGeneralDialog<String>(
     context: context,
     barrierDismissible: true,
     barrierLabel: 'Tutup pencarian suara',
-    barrierColor: AppColors.inkDark.withValues(alpha: 0.24),
+    barrierColor: p.barrierScrim,
     transitionDuration:
         reduceMotion ? Duration.zero : const Duration(milliseconds: 240),
     pageBuilder: (ctx, animation, secondaryAnimation) => VoiceSearchSheet(
@@ -270,6 +271,7 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final isError = _phase == _VoicePhase.error;
     final hasLiveText = _finalText.isNotEmpty || _partialText.isNotEmpty;
     final displayText = _finalText.isNotEmpty
@@ -290,8 +292,6 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  // Aura pendar warna-warni menyebar lembut ke seluruh 4 sisi
-                  // belakang pop-up (selaras Search Bar 05 Glow & ikut bernapas).
                   if (!isError)
                     Positioned.fill(
                       child: IgnorePointer(
@@ -307,13 +307,20 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
                       ),
                     ),
 
-                  // Kartu pop-up putih frosted bercahaya halus di tengah layar.
                   ClipRRect(
                     borderRadius: BorderRadius.circular(28),
                     child: CustomPaint(
                       painter: _PopupInnerGlowPainter(
                         active: !isError,
                         energy: _smoothRms,
+                        surfaceColor: p.isDark
+                            ? p.surfaceElevated.withValues(alpha: 0.94)
+                            : GlowSearchColors.lightBgGlassActive,
+                        rimStrokeColor: p.isDark
+                            ? Colors.white.withValues(alpha: 0.16)
+                            : GlowSearchColors.foregroundActive
+                                .withValues(alpha: 0.82),
+                        isDark: p.isDark,
                       ),
                       child: Container(
                         key: const ValueKey<String>('voice-search-sheet-card'),
@@ -322,7 +329,6 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            // Baris atas: status di tengah & tombol silang minimalis di kanan.
                             SizedBox(
                               height: 36,
                               child: Stack(
@@ -346,8 +352,8 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
                                           color: isError
-                                              ? AppColors.dangerFg
-                                              : AppColors.textSecondary,
+                                              ? p.dangerFg
+                                              : p.textSecondary,
                                         ),
                                       ),
                                     ),
@@ -366,9 +372,6 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
                             ),
                             const SizedBox(height: 16),
 
-                            // HERO VISUALIZER: 5 titik bercahaya 3D (non-flat)
-                            // - Diam tenang saat hening (tanpa gerak kanan-kiri liar)
-                            // - Melar ke atas & bawah + gerak kanan-kiri hanya saat ada suara.
                             SizedBox(
                               height: 76,
                               width: double.infinity,
@@ -385,6 +388,7 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
                                         rms: _smoothRms,
                                         time: _motionTime,
                                         phase: _phase,
+                                        inactiveColor: p.progressTrack,
                                       ),
                                     ),
                                   ),
@@ -393,7 +397,6 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
                             ),
                             const SizedBox(height: 14),
 
-                            // Area transkrip live (bersih tanpa tombol Selesai / Gunakan Teks).
                             ConstrainedBox(
                               constraints: const BoxConstraints(minHeight: 48),
                               child: Center(
@@ -415,8 +418,8 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
                                               ? FontWeight.w600
                                               : FontWeight.w500),
                                       color: _finalText.isNotEmpty
-                                          ? AppColors.textPrimary
-                                          : AppColors.textSecondary,
+                                          ? p.textPrimary
+                                          : p.textSecondary,
                                       height: 1.35,
                                     ),
                                   ),
@@ -529,10 +532,16 @@ class _PopupInnerGlowPainter extends CustomPainter {
   const _PopupInnerGlowPainter({
     required this.active,
     required this.energy,
+    required this.surfaceColor,
+    required this.rimStrokeColor,
+    required this.isDark,
   });
 
   final bool active;
   final double energy;
+  final Color surfaceColor;
+  final Color rimStrokeColor;
+  final bool isDark;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -541,16 +550,14 @@ class _PopupInnerGlowPainter extends CustomPainter {
     final rect = Offset.zero & size;
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(28));
 
-    // Dasar putih bersih sedikit frosted.
     canvas.drawRRect(
       rrect,
-      Paint()..color = GlowSearchColors.lightBgGlassActive,
+      Paint()..color = surfaceColor,
     );
 
     if (!active) return;
 
-    // Pendar tepi dalam sangat tipis & lembut agar kartu tetap bersih.
-    final innerAlpha = 0.04 + 0.04 * energy;
+    final innerAlpha = (isDark ? 0.10 : 0.04) + 0.04 * energy;
     canvas.drawRRect(
       rrect,
       Paint()
@@ -568,19 +575,22 @@ class _PopupInnerGlowPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    // Tepi kaca putih lembut di sekeliling dalam kartu.
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect.deflate(0.6), const Radius.circular(27.4)),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2
-        ..color = GlowSearchColors.foregroundActive.withValues(alpha: 0.82),
+        ..color = rimStrokeColor,
     );
   }
 
   @override
   bool shouldRepaint(covariant _PopupInnerGlowPainter oldDelegate) =>
-      oldDelegate.active != active || oldDelegate.energy != energy;
+      oldDelegate.active != active ||
+      oldDelegate.energy != energy ||
+      oldDelegate.surfaceColor != surfaceColor ||
+      oldDelegate.rimStrokeColor != rimStrokeColor ||
+      oldDelegate.isDark != isDark;
 }
 
 /// Visualizer 5 titik warna-warni bercahaya 3D (non-flat):
@@ -595,11 +605,13 @@ class _KineticVoiceDotsPainter extends CustomPainter {
     required this.rms,
     required this.time,
     required this.phase,
+    required this.inactiveColor,
   });
 
   final double rms;
   final double time;
   final _VoicePhase phase;
+  final Color inactiveColor;
 
   static const List<Color> _palette = <Color>[
     GlowSearchColors.gradViolet,
@@ -666,7 +678,7 @@ class _KineticVoiceDotsPainter extends CustomPainter {
     for (var i = 0; i < count; i++) {
       final baseX = startX + i * spacing;
       final color = isError
-          ? AppColors.progressTrack
+          ? inactiveColor
           : _palette[i % _palette.length];
 
       double dx = 0.0;
@@ -750,5 +762,6 @@ class _KineticVoiceDotsPainter extends CustomPainter {
   bool shouldRepaint(covariant _KineticVoiceDotsPainter oldDelegate) =>
       oldDelegate.rms != rms ||
       oldDelegate.time != time ||
-      oldDelegate.phase != phase;
+      oldDelegate.phase != phase ||
+      oldDelegate.inactiveColor != inactiveColor;
 }

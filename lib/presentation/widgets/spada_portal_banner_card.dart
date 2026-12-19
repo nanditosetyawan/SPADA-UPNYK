@@ -171,6 +171,7 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final radius = BorderRadius.circular(AppRadii.cardRound);
@@ -188,10 +189,10 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
           curve: Curves.easeOutCubic,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: AppColors.surfaceCard,
+              color: p.surfaceCard,
               borderRadius: radius,
               border: Border.all(
-                color: AppColors.portalBannerBorder,
+                color: p.portalBannerBorder,
                 width: 1,
               ),
             ),
@@ -205,8 +206,8 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
                   onTapUp: (_) => _handleTapRelease(),
                   onTapCancel: _handleTapRelease,
                   borderRadius: radius,
-                  splashColor: AppColors.accentBlue.withValues(alpha: 0.05),
-                  highlightColor: AppColors.portalIconBg.withValues(alpha: 0.28),
+                  splashColor: p.accentBlue.withValues(alpha: 0.08),
+                  highlightColor: p.portalIconBg.withValues(alpha: 0.28),
                   child: Stack(
                     children: [
                       // Kanopi warna pastel harmonis lebih dalam di sisi atas
@@ -221,6 +222,7 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
                             ]),
                             builder: (context, _) => CustomPaint(
                               painter: _PortalBannerTopAmbientPainter(
+                                palette: p,
                                 phase: _ambientController.value,
                                 colorPhase: _colorController.value,
                                 pressAmount: _pressController.value,
@@ -238,11 +240,12 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
                         top: 18,
                         right: 20,
                         child: IgnorePointer(
-                          child: AnimatedBuilder(
-                            animation: Listenable.merge(<Listenable>[
-                              _ambientController,
-                              _pressController,
-                            ]),
+                          child: RepaintBoundary(
+                            child: AnimatedBuilder(
+                              animation: Listenable.merge(<Listenable>[
+                                _ambientController,
+                                _pressController,
+                              ]),
                             builder: (context, child) {
                               final glint = reducedMotion
                                   ? null
@@ -265,13 +268,11 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
                                     (center + 0.34).clamp(0.0, 1.0),
                                   ],
                                   colors: <Color>[
-                                    AppColors.surfaceCard.withValues(alpha: 0.0),
-                                    AppColors.surfaceCard
-                                        .withValues(alpha: 0.52),
-                                    AppColors.surfaceCard,
-                                    AppColors.surfaceCard
-                                        .withValues(alpha: 0.52),
-                                    AppColors.surfaceCard.withValues(alpha: 0.0),
+                                    Colors.white.withValues(alpha: 0.0),
+                                    Colors.white.withValues(alpha: 0.65),
+                                    Colors.white,
+                                    Colors.white.withValues(alpha: 0.65),
+                                    Colors.white.withValues(alpha: 0.0),
                                   ],
                                 ).createShader(bounds),
                                 child: child,
@@ -280,14 +281,14 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
                             child: AppSvgIcon(
                               AppIcons.shieldPlain,
                               size: 15.5,
-                              color: AppColors.textOnInput
-                                  .withValues(alpha: 0.86),
+                              color: p.textOnInput.withValues(alpha: 0.86),
                             ),
                           ),
                         ),
                       ),
+                      ),
 
-                      // Blok teks rata kiri di sisi bawah di atas area putih
+                      // Blok teks rata kiri di sisi bawah di atas area bersih
                       // (non-positioned agar kartu otomatis tumbuh rapi bila
                       // judul turun baris atau ukuran font OS diperbesar).
                       ConstrainedBox(
@@ -308,7 +309,7 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
                                     fontWeight: FontWeight.w700,
                                     height: 1.24,
                                     letterSpacing: -0.3,
-                                    color: AppColors.textPrimary,
+                                    color: p.textPrimary,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
@@ -321,7 +322,7 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
                                     fontWeight: FontWeight.w400,
                                     height: 1.25,
                                     letterSpacing: 0.1,
-                                    color: AppColors.textSecondary,
+                                    color: p.textSecondary,
                                   ),
                                 ),
                               ],
@@ -343,6 +344,7 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
 
 class _PortalBannerTopAmbientPainter extends CustomPainter {
   const _PortalBannerTopAmbientPainter({
+    required this.palette,
     required this.phase,
     required this.colorPhase,
     required this.pressAmount,
@@ -350,6 +352,7 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     required this.liquidShader,
   });
 
+  final AppPalette palette;
   final double phase;
   final double colorPhase;
   final double pressAmount;
@@ -373,12 +376,12 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     shader.setFloat(2, colorPhase);
     shader.setFloat(3, pressAmount);
     shader.setFloat(4, touchXFraction);
-    setColor(5, AppColors.portalTopBase);
-    setColor(8, AppColors.portalWashSky);
-    setColor(11, AppColors.portalWashPeriwinkle);
-    setColor(14, AppColors.portalWashApricot);
-    setColor(17, AppColors.portalWashBlueGlow);
-    setColor(20, AppColors.surfaceCard);
+    setColor(5, palette.portalTopBase);
+    setColor(8, palette.portalWashSky);
+    setColor(11, palette.portalWashPeriwinkle);
+    setColor(14, palette.portalWashApricot);
+    setColor(17, palette.portalWashBlueGlow);
+    setColor(20, palette.surfaceCard);
 
     canvas.drawRect(
       Rect.fromLTWH(0, 0, w, colorZoneBottom),
@@ -386,8 +389,7 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     );
   }
 
-  /// Fallback cat air lembut (hamparan biru + 1 sorotan oren hangat tunggal)
-  /// pada frame awal sebelum GLSL shader selesai dimuat atau saat headless test.
+  /// Fallback cat air lembut pada frame awal sebelum GLSL shader selesai dimuat.
   void _paintFallbackWatercolor(
     Canvas canvas,
     double w,
@@ -397,13 +399,13 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     canvas.drawRect(
       Rect.fromLTWH(0, 0, w, colorZoneBottom),
       Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment(-0.9, -0.4),
-          end: Alignment(0.9, 0.4),
+        ..shader = LinearGradient(
+          begin: const Alignment(-0.9, -0.4),
+          end: const Alignment(0.9, 0.4),
           colors: <Color>[
-            AppColors.portalWashSky,
-            AppColors.portalWashPeriwinkle,
-            AppColors.portalWashSky,
+            palette.portalWashSky,
+            palette.portalWashPeriwinkle,
+            palette.portalWashSky,
           ],
         ).createShader(Rect.fromLTWH(0, 0, w, colorZoneBottom)),
     );
@@ -424,9 +426,9 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: <Color>[
-            AppColors.portalWashApricot.withValues(alpha: 0.92),
-            AppColors.portalWashApricot.withValues(alpha: 0.55),
-            AppColors.portalWashApricot.withValues(alpha: 0.0),
+            palette.portalWashApricot.withValues(alpha: 0.92),
+            palette.portalWashApricot.withValues(alpha: 0.55),
+            palette.portalWashApricot.withValues(alpha: 0.0),
           ],
           stops: const <double>[0.0, 0.52, 1.0],
         ).createShader(
@@ -444,8 +446,8 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
         Paint()
           ..shader = RadialGradient(
             colors: <Color>[
-              AppColors.portalWashBlueGlow.withValues(alpha: alpha),
-              AppColors.portalWashBlueGlow.withValues(alpha: 0.0),
+              palette.portalWashBlueGlow.withValues(alpha: alpha),
+              palette.portalWashBlueGlow.withValues(alpha: 0.0),
             ],
           ).createShader(Rect.fromCircle(center: center, radius: radius)),
       );
@@ -458,17 +460,11 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // Batas zona gradasi atas: 0.0..0.64 tinggi kartu agar ruang peluruhan
-    // ke putih terasa lega & tak terputus, sementara zona teks putih bawah
-    // tetap 100% murni (#FFFFFF) tanpa pernah tersentuh warna.
     final colorZoneBottom = h * 0.64;
 
-    // 1. Dasar putih murni di seluruh banner.
-    canvas.drawRect(rect, Paint()..color = AppColors.surfaceCard);
+    canvas.drawRect(rect, Paint()..color = palette.surfaceCard);
 
     final angle = colorPhase * 2 * math.pi;
-    // Bentuk geometris tipis & garis sutra tetap berputar tenang ~27 detik
-    // (2x per siklus 54 detik -> independen dari kecepatan cairan warna).
     final shapeAngle = phase * 4 * math.pi;
     final sx = math.sin(shapeAngle);
     final cx = math.cos(shapeAngle);
@@ -477,14 +473,9 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     final s3 = math.sin(shapeAngle * 3 + 1.4);
     final c3 = math.cos(shapeAngle * 3 - 0.9);
 
-    // Klip ketat seluruh kanopi warna + elemen gerak agar berhenti bersih
-    // sebelum masuk ke area putih bawah.
     canvas.save();
     canvas.clipRect(Rect.fromLTWH(0, 0, w, colorZoneBottom));
 
-    // 2. Kanopi cairan pastel GLSL per-piksel (domain-warped fluid yang
-    //    membesar-kecil seperti air & melebur mulus tanpa tepi balok),
-    //    dengan fallback cat air bernapas sebelum shader selesai dimuat.
     final activeShader = liquidShader;
     if (activeShader != null) {
       _paintFluidShader(canvas, w, colorZoneBottom, activeShader);
@@ -492,7 +483,8 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
       _paintFallbackWatercolor(canvas, w, colorZoneBottom, angle);
     }
 
-    // 3. Dua lengkung cahaya sutra lembut di dalam zona warna atas.
+    final highlightAlphaScale = palette.isDark ? 0.55 : 1.0;
+
     final ribbon1 = Path()
       ..moveTo(-w * 0.06, colorZoneBottom * (0.68 + 0.08 * sx))
       ..quadraticBezierTo(
@@ -506,7 +498,7 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.3
-        ..color = AppColors.surfaceCard.withValues(alpha: 0.62),
+        ..color = Colors.white.withValues(alpha: 0.62 * highlightAlphaScale),
     );
 
     final ribbon2 = Path()
@@ -522,13 +514,9 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
-        ..color = AppColors.surfaceCard.withValues(alpha: 0.46),
+        ..color = Colors.white.withValues(alpha: 0.46 * highlightAlphaScale),
     );
 
-    // 4. Tiga bentuk geometris tipis bergerak dengan lintasan abstrak luas
-    //    (Lissajous mulus tak-berulang secara visual namun 100% seamless)
-    //    terbatas di dalam zona warna atas:
-    //    (a) Lonjong / pil kaca miring melintas lebar kiri <-> tengah-kanan.
     canvas.save();
     final pillCenter = Offset(
       w * (0.38 + 0.28 * cx + 0.07 * s3),
@@ -542,18 +530,17 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     );
     canvas.drawRRect(
       pillRect,
-      Paint()..color = AppColors.surfaceCard.withValues(alpha: 0.23),
+      Paint()..color = Colors.white.withValues(alpha: 0.23 * highlightAlphaScale),
     );
     canvas.drawRRect(
       pillRect,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.15
-        ..color = AppColors.surfaceCard.withValues(alpha: 0.66),
+        ..color = Colors.white.withValues(alpha: 0.66 * highlightAlphaScale),
     );
     canvas.restore();
 
-    //    (b) Lingkaran halo konsentris + titik cahaya mengorbit luas kanan <-> kiri.
     final haloCenter = Offset(
       w * (0.60 - 0.27 * sx + 0.06 * c3),
       colorZoneBottom * (0.44 + 0.20 * c2 + 0.05 * sx),
@@ -561,7 +548,7 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     canvas.drawCircle(
       haloCenter,
       19,
-      Paint()..color = AppColors.surfaceCard.withValues(alpha: 0.16),
+      Paint()..color = Colors.white.withValues(alpha: 0.16 * highlightAlphaScale),
     );
     canvas.drawCircle(
       haloCenter,
@@ -569,16 +556,14 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.1
-        ..color = AppColors.surfaceCard.withValues(alpha: 0.58),
+        ..color = Colors.white.withValues(alpha: 0.58 * highlightAlphaScale),
     );
     canvas.drawCircle(
       Offset(haloCenter.dx + 6.5 * cx, haloCenter.dy + 5.0 * s2),
       3.8,
-      Paint()..color = AppColors.surfaceCard.withValues(alpha: 0.58),
+      Paint()..color = Colors.white.withValues(alpha: 0.58 * highlightAlphaScale),
     );
 
-    //    (c) Segitiga bersudut membulat lembut melayang menyilang bebas di
-    //        seluruh bentang kanopi atas tanpa menyentuh bidang putih.
     canvas.save();
     final triCenter = Offset(
       w * (0.48 + 0.30 * s2 - 0.08 * cx),
@@ -589,7 +574,7 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
     final triPath = _buildRoundedTrianglePath(radius: 17.5, cornerRadius: 4.5);
     canvas.drawPath(
       triPath,
-      Paint()..color = AppColors.surfaceCard.withValues(alpha: 0.21),
+      Paint()..color = Colors.white.withValues(alpha: 0.21 * highlightAlphaScale),
     );
     canvas.drawPath(
       triPath,
@@ -597,14 +582,10 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.15
         ..strokeJoin = StrokeJoin.round
-        ..color = AppColors.surfaceCard.withValues(alpha: 0.64),
+        ..color = Colors.white.withValues(alpha: 0.64 * highlightAlphaScale),
     );
     canvas.restore();
 
-    // 5. Saat shader aktif, peluruhan warna ke #FFFFFF sudah ditangani penuh
-    //    di dalam shader (OKLab C2 smootherstep), dan bentuk/garis putih
-    //    otomatis menyatu ke putih tanpa perlu scrim kedua yang memotong.
-    //    Scrim lembut hanya dipakai pada fallback Dart sebelum shader siap.
     if (activeShader == null) {
       final scrimPaint = Paint()
         ..shader = LinearGradient(
@@ -612,12 +593,12 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
           end: Alignment.bottomCenter,
           stops: const <double>[0.0, 0.34, 0.58, 0.80, 0.94, 1.0],
           colors: <Color>[
-            AppColors.surfaceCard.withValues(alpha: 0.0),
-            AppColors.surfaceCard.withValues(alpha: 0.02),
-            AppColors.surfaceCard.withValues(alpha: 0.28),
-            AppColors.surfaceCard.withValues(alpha: 0.76),
-            AppColors.surfaceCard.withValues(alpha: 0.97),
-            AppColors.surfaceCard,
+            palette.surfaceCard.withValues(alpha: 0.0),
+            palette.surfaceCard.withValues(alpha: 0.02),
+            palette.surfaceCard.withValues(alpha: 0.28),
+            palette.surfaceCard.withValues(alpha: 0.76),
+            palette.surfaceCard.withValues(alpha: 0.97),
+            palette.surfaceCard,
           ],
         ).createShader(Rect.fromLTWH(0, 0, w, colorZoneBottom));
       canvas.drawRect(Rect.fromLTWH(0, 0, w, colorZoneBottom), scrimPaint);
@@ -663,7 +644,8 @@ class _PortalBannerTopAmbientPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PortalBannerTopAmbientPainter oldDelegate) {
-    return oldDelegate.phase != phase ||
+    return oldDelegate.palette != palette ||
+        oldDelegate.phase != phase ||
         oldDelegate.colorPhase != colorPhase ||
         oldDelegate.pressAmount != pressAmount ||
         oldDelegate.touchXFraction != touchXFraction ||

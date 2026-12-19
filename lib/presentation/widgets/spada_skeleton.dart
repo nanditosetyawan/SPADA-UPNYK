@@ -59,6 +59,7 @@ class _SpadaShimmerState extends State<SpadaShimmer>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
@@ -78,11 +79,13 @@ class _SpadaShimmerState extends State<SpadaShimmer>
                         begin: Alignment(slide - 0.55, -0.35),
                         end: Alignment(slide + 0.55, 0.35),
                         colors: <Color>[
-                          AppColors.surfaceCard.withValues(alpha: 0.0),
-                          AppColors.skeletonHighlight.withValues(alpha: 0.62),
-                          AppColors.surfaceCard.withValues(alpha: 0.91),
-                          AppColors.skeletonHighlight.withValues(alpha: 0.62),
-                          AppColors.surfaceCard.withValues(alpha: 0.0),
+                          p.surfaceCard.withValues(alpha: 0.0),
+                          p.skeletonHighlight.withValues(alpha: 0.68),
+                          p.isDark
+                              ? p.skeletonHighlight
+                              : p.surfaceCard.withValues(alpha: 0.91),
+                          p.skeletonHighlight.withValues(alpha: 0.68),
+                          p.surfaceCard.withValues(alpha: 0.0),
                         ],
                         stops: const <double>[0.0, 0.34, 0.5, 0.66, 1.0],
                       ).createShader(bounds),
@@ -150,11 +153,12 @@ class SkeletonBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       width: circle ? height : width,
       height: height,
       decoration: BoxDecoration(
-        color: soft ? AppColors.skeletonSoft : AppColors.skeletonBase,
+        color: soft ? p.skeletonSoft : p.skeletonBase,
         shape: circle ? BoxShape.circle : BoxShape.rectangle,
         borderRadius: circle ? null : BorderRadius.circular(radius),
       ),
@@ -173,14 +177,15 @@ class DeadlineCardSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: AppColors.surfaceCard,
+          color: p.surfaceCard,
           borderRadius: BorderRadius.circular(AppRadii.cardRound),
           border: Border.all(
-            color: AppColors.portalBannerBorder,
+            color: p.portalBannerBorder,
             width: 1,
           ),
         ),
@@ -223,14 +228,15 @@ class CourseBannerCardSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: AppColors.surfaceCard,
+          color: p.surfaceCard,
           borderRadius: BorderRadius.circular(AppRadii.cardRound),
           border: Border.all(
-            color: AppColors.portalBannerBorder,
+            color: p.portalBannerBorder,
             width: 1,
           ),
         ),
@@ -241,7 +247,7 @@ class CourseBannerCardSkeleton extends StatelessWidget {
             children: [
               Container(
                 height: 62,
-                color: AppColors.skeletonSoft,
+                color: p.skeletonSoft,
                 padding: const EdgeInsets.fromLTRB(18, 12, 16, 12),
                 alignment: Alignment.topRight,
                 child: const SkeletonBox(
@@ -294,6 +300,7 @@ class AttendanceDonutSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return SoftCard(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -308,7 +315,7 @@ class AttendanceDonutSkeleton extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: AppColors.skeletonBase,
+                  color: p.skeletonBase,
                   width: 14,
                 ),
               ),
@@ -360,10 +367,11 @@ class _LegendTileSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.bgCanvas,
+        color: p.bgCanvas,
         borderRadius: BorderRadius.circular(AppRadii.thumb),
       ),
       child: const Column(
@@ -497,27 +505,32 @@ class HomePageSkeleton extends StatelessWidget {
             radius: AppRadii.pill,
           ),
           const SizedBox(height: 20),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: AppColors.surfaceCard,
-              borderRadius: BorderRadius.circular(AppRadii.cardRound),
-              border: Border.all(color: AppColors.portalBannerBorder),
-            ),
-            child: const SizedBox(
-              height: 152,
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SkeletonBox(width: 196, height: 16, radius: 7),
-                    SizedBox(height: 8),
-                    SkeletonBox(width: 94, height: 11, radius: 5, soft: true),
-                  ],
+          Builder(
+            builder: (context) {
+              final p = context.palette;
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  color: p.surfaceCard,
+                  borderRadius: BorderRadius.circular(AppRadii.cardRound),
+                  border: Border.all(color: p.portalBannerBorder),
                 ),
-              ),
-            ),
+                child: const SizedBox(
+                  height: 152,
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SkeletonBox(width: 196, height: 16, radius: 7),
+                        SizedBox(height: 8),
+                        SkeletonBox(width: 94, height: 11, radius: 5, soft: true),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 22),
           const Row(
@@ -694,6 +707,7 @@ class CourseDetailContentSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return SpadaShimmer(
       key: const ValueKey<String>('course-detail-content-skeleton'),
       child: Column(
@@ -702,9 +716,9 @@ class CourseDetailContentSkeleton extends StatelessWidget {
           const SizedBox(height: 14),
           DecoratedBox(
             decoration: BoxDecoration(
-              color: AppColors.surfaceCard,
+              color: p.surfaceCard,
               borderRadius: BorderRadius.circular(AppRadii.cardRound),
-              border: Border.all(color: AppColors.portalBannerBorder),
+              border: Border.all(color: p.portalBannerBorder),
             ),
             child: const Padding(
               padding: EdgeInsets.fromLTRB(18, 16, 16, 16),
@@ -733,9 +747,9 @@ class CourseDetailContentSkeleton extends StatelessWidget {
           const SizedBox(height: 12),
           DecoratedBox(
             decoration: BoxDecoration(
-              color: AppColors.surfaceCard,
+              color: p.surfaceCard,
               borderRadius: BorderRadius.circular(AppRadii.cardRound),
-              border: Border.all(color: AppColors.portalBannerBorder),
+              border: Border.all(color: p.portalBannerBorder),
             ),
             child: const Padding(
               padding: EdgeInsets.all(18),
@@ -765,6 +779,7 @@ class CourseDetailPageSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return ListView(
       physics: const NeverScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
@@ -778,16 +793,16 @@ class CourseDetailPageSkeleton extends StatelessWidget {
           key: const ValueKey<String>('course-detail-hero-skeleton'),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: AppColors.surfaceCard,
+              color: p.surfaceCard,
               borderRadius: BorderRadius.circular(AppRadii.cardRound),
-              border: Border.all(color: AppColors.portalBannerBorder),
+              border: Border.all(color: p.portalBannerBorder),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AppRadii.cardRound),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(height: 78, color: AppColors.skeletonSoft),
+                  Container(height: 78, color: p.skeletonSoft),
                   const Padding(
                     padding: EdgeInsets.fromLTRB(18, 14, 18, 18),
                     child: Column(

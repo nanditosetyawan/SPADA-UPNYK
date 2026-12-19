@@ -22,6 +22,7 @@ class ReauthOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return ValueListenableBuilder<ReauthProgress>(
       valueListenable: progress,
       builder: (context, value, _) {
@@ -32,12 +33,13 @@ class ReauthOverlay extends StatelessWidget {
               liveRegion: true,
               label: _label(value),
               child: ColoredBox(
-                color: AppColors.bgCanvas.withValues(alpha: 0.94),
+                color: p.bgCanvas.withValues(alpha: 0.94),
                 child: Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: SoftCard(
                       elevated: true,
+                      backgroundColor: p.surfaceElevated,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 28,
                         vertical: 24,
@@ -45,16 +47,23 @@ class ReauthOverlay extends StatelessWidget {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const CircularProgressIndicator(
-                            color: AppColors.accentBlue,
+                          CircularProgressIndicator(
+                            color: p.accentBlueFg,
                           ),
                           const SizedBox(height: 16),
-                          const Text(
+                          Text(
                             'Memulihkan sesi SPADA',
-                            style: AppTextStyles.cardTitle,
+                            style: AppTextStyles.cardTitle.copyWith(
+                              color: p.textPrimary,
+                            ),
                           ),
                           const SizedBox(height: 4),
-                          Text(_label(value), style: AppTextStyles.caption),
+                          Text(
+                            _label(value),
+                            style: AppTextStyles.caption.copyWith(
+                              color: p.textSecondary,
+                            ),
+                          ),
                         ],
                       ),
                     ),

@@ -85,14 +85,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final hasBytes = bytes != null && bytes.isNotEmpty;
     final hasFilePath = cachedPath != null && cachedPath.isNotEmpty;
 
+    final p = context.palette;
     Widget fallbackCircle() {
+      final badgeBg = account.isLoggedIn ? p.accentBlue : p.accentOrange;
+      final iconColor = (p.isDark && badgeBg.computeLuminance() > 0.20)
+          ? p.bgCanvas
+          : p.onAccentWhite;
       return Container(
         width: 88,
         height: 88,
         decoration: BoxDecoration(
-          color: account.isLoggedIn
-              ? AppColors.accentBlue
-              : AppColors.accentOrange,
+          color: badgeBg,
           shape: BoxShape.circle,
         ),
         alignment: Alignment.center,
@@ -101,7 +104,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ? AppIcons.navProfileFill
               : AppIcons.userAvatar,
           size: account.isLoggedIn ? 38 : 42,
-          color: Colors.white,
+          color: iconColor,
         ),
       );
     }
@@ -144,9 +147,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       height: 96,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: AppColors.bgCanvas,
+        color: p.bgCanvas,
         shape: BoxShape.circle,
-        boxShadow: AppShadows.card,
+        border: p.cardBorder != Colors.transparent
+            ? Border.all(color: p.cardBorder)
+            : null,
+        boxShadow: p.cardShadow,
       ),
       alignment: Alignment.center,
       child: imageContent(),
@@ -368,14 +374,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     bool syncScreenFlag = false,
   }) async {
     final vault = ref.read(secureVaultProvider);
-    final cur = await vault.readSecurityConfig();
-    final updated = transform(cur);
-    await vault.writeSecurityConfig(updated);
-    if (updated.biometricEnabled && !cur.biometricEnabled) {
+    var wasBiometric = false;
+    final updated = await vault.updateSecurityConfig((cur) {
+      wasBiometric = cur.biometricEnabled;
+      return transform(cur);
+    });
+    if (updated.biometricEnabled && !wasBiometric) {
       try {
         await vault.writeLastUnlockedAtMs(vault.nowMs());
       } catch (_) {}
-    } else if (!updated.biometricEnabled && cur.biometricEnabled) {
+    } else if (!updated.biometricEnabled && wasBiometric) {
       try {
         await vault.clearLastUnlockedAtMs();
       } catch (_) {}
@@ -431,12 +439,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           children: [
               Text(
                 account.isLoggedIn ? 'Profil Akun' : 'Masuk Akun',
-                style: AppTextStyles.homeBrandTitle,
+                style: AppTextStyles.homeBrandTitle.copyWith(
+                  color: context.palette.textPrimary,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
                 headerSubtitle,
-                style: AppTextStyles.bodyMedium,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: context.palette.textSecondary,
+                ),
               ),
               const SizedBox(height: 20),
 
@@ -490,6 +502,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               fontWeight: FontWeight.w700,
                               height: 1.14,
                               letterSpacing: -0.3,
+                              color: context.palette.textPrimary,
                             ),
                           ),
                         ),
@@ -506,6 +519,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               fontSize: 13.5,
                               fontWeight: FontWeight.w500,
                               letterSpacing: 0.3,
+                              color: context.palette.textSecondary,
                             ),
                           ),
                         ],
@@ -541,23 +555,30 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               padding: const EdgeInsets.all(18),
               onTap: () => _openCredentialsScreen(site),
               child: Row(
-                children: const [
+                children: [
                   CategoryBadge(
                     icon: AppIcons.key,
-                    color: AppColors.accentOrange,
+                    color: context.palette.accentOrange,
                     size: 42,
                     iconSize: 20,
                   ),
-                  SizedBox(width: 14),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Kredensial', style: AppTextStyles.cardTitle),
-                        SizedBox(height: 2),
+                        Text(
+                          'Kredensial',
+                          style: AppTextStyles.cardTitle.copyWith(
+                            color: context.palette.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
                         Text(
                           'Simpan otomatis kredensial anda',
-                          style: AppTextStyles.caption,
+                          style: AppTextStyles.caption.copyWith(
+                            color: context.palette.textSecondary,
+                          ),
                         ),
                       ],
                     ),
@@ -565,7 +586,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   AppSvgIcon(
                     AppIcons.chevronRight,
                     size: 20,
-                    color: AppColors.textSecondary,
+                    color: context.palette.textSecondary,
                   ),
                 ],
               ),
@@ -579,24 +600,31 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               radius: AppRadii.cardRound,
               padding: const EdgeInsets.all(18),
               onTap: () => _openSettingsScreen(site),
-              child: const Row(
+              child: Row(
                 children: [
                   CategoryBadge(
                     icon: AppIcons.settings,
-                    color: AppColors.accentBlue,
+                    color: context.palette.accentBlue,
                     size: 42,
                     iconSize: 20,
                   ),
-                  SizedBox(width: 14),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Setting', style: AppTextStyles.cardTitle),
-                        SizedBox(height: 2),
+                        Text(
+                          'Setting',
+                          style: AppTextStyles.cardTitle.copyWith(
+                            color: context.palette.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
                         Text(
                           'Mesin & notifikasi',
-                          style: AppTextStyles.caption,
+                          style: AppTextStyles.caption.copyWith(
+                            color: context.palette.textSecondary,
+                          ),
                         ),
                       ],
                     ),
@@ -604,7 +632,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   AppSvgIcon(
                     AppIcons.chevronRight,
                     size: 20,
-                    color: AppColors.textSecondary,
+                    color: context.palette.textSecondary,
                   ),
                 ],
               ),
@@ -625,22 +653,29 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         setState(() => _securityExpanded = !_securityExpanded),
                     child: Row(
                       children: [
-                        const CategoryBadge(
+                        CategoryBadge(
                           icon: AppIcons.shield,
-                          color: AppColors.accentPurple,
+                          color: context.palette.accentPurple,
                           size: 42,
                           iconSize: 20,
                         ),
                         const SizedBox(width: 14),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Keamanan', style: AppTextStyles.cardTitle),
-                              SizedBox(height: 2),
+                              Text(
+                                'Keamanan',
+                                style: AppTextStyles.cardTitle.copyWith(
+                                  color: context.palette.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
                               Text(
                                 'Lindungi data anda',
-                                style: AppTextStyles.caption,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: context.palette.textSecondary,
+                                ),
                               ),
                             ],
                           ),
@@ -649,10 +684,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           turns: _securityExpanded ? 0.25 : 0.0,
                           duration: animDuration,
                           curve: Curves.easeOutCubic,
-                          child: const AppSvgIcon(
+                          child: AppSvgIcon(
                             AppIcons.chevronRight,
                             size: 20,
-                            color: AppColors.textSecondary,
+                            color: context.palette.textSecondary,
                           ),
                         ),
                       ],
@@ -667,36 +702,59 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ? Column(
                             children: [
                               const SizedBox(height: 14),
-                              const Divider(
+                              Divider(
                                 height: 1,
-                                color: AppColors.dividerSoft,
+                                color: context.palette.dividerSoft,
                               ),
                               const SizedBox(height: 4),
-                              SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text(
-                                  'Kunci biometrik / PIN',
-                                  style: AppTextStyles.cardTitle,
+                              Theme(
+                                data: Theme.of(context).copyWith(
+                                  splashFactory: NoSplash.splashFactory,
+                                  splashColor: Colors.transparent,
+                                  highlightColor: Colors.transparent,
+                                  hoverColor: Colors.transparent,
+                                  focusColor: Colors.transparent,
                                 ),
-                                value: config.biometricEnabled,
-                                activeThumbColor: Colors.white,
-                                activeTrackColor: AppColors.accentBlue,
-                                onChanged: (v) => _updateSecurityConfig(
-                                  (c) => c.copyWith(biometricEnabled: v),
-                                ),
-                              ),
-                              SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text(
-                                  'Blokir tangkapan layar',
-                                  style: AppTextStyles.cardTitle,
-                                ),
-                                value: config.globalFlagSecure,
-                                activeThumbColor: Colors.white,
-                                activeTrackColor: AppColors.accentBlue,
-                                onChanged: (v) => _updateSecurityConfig(
-                                  (c) => c.copyWith(globalFlagSecure: v),
-                                  syncScreenFlag: true,
+                                child: Column(
+                                  children: [
+                                    SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      tileColor: Colors.transparent,
+                                      selectedTileColor: Colors.transparent,
+                                      title: Text(
+                                        'Kunci biometrik / PIN',
+                                        style: AppTextStyles.cardTitle.copyWith(
+                                          color: context.palette.textPrimary,
+                                        ),
+                                      ),
+                                      value: config.biometricEnabled,
+                                      activeThumbColor: Colors.white,
+                                      activeTrackColor:
+                                          context.palette.accentBlue,
+                                      onChanged: (v) => _updateSecurityConfig(
+                                        (c) => c.copyWith(biometricEnabled: v),
+                                      ),
+                                    ),
+                                    SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      tileColor: Colors.transparent,
+                                      selectedTileColor: Colors.transparent,
+                                      title: Text(
+                                        'Blokir tangkapan layar',
+                                        style: AppTextStyles.cardTitle.copyWith(
+                                          color: context.palette.textPrimary,
+                                        ),
+                                      ),
+                                      value: config.globalFlagSecure,
+                                      activeThumbColor: Colors.white,
+                                      activeTrackColor:
+                                          context.palette.accentBlue,
+                                      onChanged: (v) => _updateSecurityConfig(
+                                        (c) => c.copyWith(globalFlagSecure: v),
+                                        syncScreenFlag: true,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -714,8 +772,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 height: 52,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.dangerBg,
-                    foregroundColor: AppColors.dangerFg,
+                    backgroundColor: context.palette.dangerBg,
+                    foregroundColor: context.palette.dangerFg,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppRadii.cardRound),
@@ -724,10 +782,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                   onPressed:
                       _loggingOut ? null : () => _logoutSession(account),
-                  icon: const AppSvgIcon(
+                  icon: AppSvgIcon(
                     AppIcons.logout,
                     size: 19,
-                    color: AppColors.dangerFg,
+                    color: context.palette.dangerFg,
                   ),
                   label: Text(
                     _loggingOut ? 'Mengeluarkan sesi...' : 'Keluar Sesi',

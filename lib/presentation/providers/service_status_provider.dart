@@ -331,7 +331,9 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
         ? updated.copyWith(wifiOnlySync: false)
         : updated;
     if (updated.wifiOnlySync) {
-      await _vault.writeSecurityConfig(effective);
+      await _vault.updateSecurityConfig(
+        (cur) => cur.copyWith(wifiOnlySync: false),
+      );
       ref.invalidate(appSecurityConfigProvider);
     }
     state = state.copyWith(
@@ -372,14 +374,14 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
   Future<void> applyCheckPreset(BackgroundCheckPreset preset) async {
     state = state.copyWith(isBusy: true);
     try {
-      final cur = await _vault.readSecurityConfig();
-      final updated = cur.copyWith(
-        engineMode: preset.engineMode,
-        batteryMode: preset.batteryMode,
-        wifiOnlySync: false,
-        autoSyncConfigured: true,
+      final updated = await _vault.updateSecurityConfig(
+        (cur) => cur.copyWith(
+          engineMode: preset.engineMode,
+          batteryMode: preset.batteryMode,
+          wifiOnlySync: false,
+          autoSyncConfigured: true,
+        ),
       );
-      await _vault.writeSecurityConfig(updated);
       ref.invalidate(appSecurityConfigProvider);
       if (state.isRunning) {
         await applyEngineSettings(updated);
@@ -468,8 +470,8 @@ class ServiceStatusNotifier extends Notifier<ServiceStatusState> {
     // Tandai langsung sebelum dialog OS tampil agar tidak pernah loop saat
     // pengguna kembali dari pengaturan sistem atau menolak izin.
     try {
-      await _vault.writeSecurityConfig(
-        cfg.copyWith(startupPermissionsPrompted: true),
+      await _vault.updateSecurityConfig(
+        (cur) => cur.copyWith(startupPermissionsPrompted: true),
       );
       ref.invalidate(appSecurityConfigProvider);
     } catch (_) {}

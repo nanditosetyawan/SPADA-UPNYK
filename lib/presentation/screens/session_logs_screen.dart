@@ -138,10 +138,12 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
     final filtered =
         _entries.where((e) => _filter.matches(e.eventType)).toList();
 
+    final p = context.palette;
+
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       appBar: AppBar(
-        backgroundColor: AppColors.bgCanvas,
+        backgroundColor: p.bgCanvas,
         leading: IconButton(
           tooltip: 'Kembali',
           icon: const AppSvgIcon(AppIcons.back, size: 22),
@@ -163,7 +165,7 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
             icon: AppSvgIcon(
               AppIcons.trash,
               size: 20,
-              color: _entries.isEmpty ? AppColors.textMuted : AppColors.dangerFg,
+              color: _entries.isEmpty ? p.textMuted : p.dangerFg,
             ),
             onPressed: _entries.isEmpty ? null : _clearLogs,
           ),
@@ -183,15 +185,13 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
                       label: Text(f.label),
                       selected: _filter == f,
                       side: BorderSide.none,
-                      backgroundColor: AppColors.surfaceInput,
-                      selectedColor: AppColors.infoBg,
+                      backgroundColor: p.surfaceInput,
+                      selectedColor: p.infoBg,
                       labelStyle: TextStyle(
                         fontFamily: AppTextStyles.fontFamily,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: _filter == f
-                            ? AppColors.infoFg
-                            : AppColors.textPrimary,
+                        color: _filter == f ? p.infoFg : p.textPrimary,
                       ),
                       onSelected: (_) => setState(() => _filter = f),
                     ),
@@ -205,10 +205,12 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
                 : _error != null
                     ? Center(child: Text('Gagal memuat log: $_error'))
                     : filtered.isEmpty
-                        ? const Center(
+                        ? Center(
                             child: Text(
                               'Belum ada catatan untuk filter ini.',
-                              style: AppTextStyles.body,
+                              style: AppTextStyles.body.copyWith(
+                                color: p.textPrimary,
+                              ),
                             ),
                           )
                         : RefreshIndicator(
@@ -256,11 +258,9 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
                                       CategoryBadge(
                                         icon: icon,
                                         color: switch (tone) {
-                                          StatusTone.success =>
-                                            AppColors.accentBlue,
-                                          StatusTone.danger =>
-                                            AppColors.accentPink,
-                                          _ => AppColors.accentPurple,
+                                          StatusTone.success => p.accentBlue,
+                                          StatusTone.danger => p.accentPink,
+                                          _ => p.accentPurple,
                                         },
                                         size: 34,
                                         iconSize: 16,
@@ -278,20 +278,29 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
                                                     '${e.eventType.value}$statusText',
                                                     style: AppTextStyles
                                                         .cardTitle
-                                                        .copyWith(fontSize: 13.5),
+                                                        .copyWith(
+                                                          fontSize: 13.5,
+                                                          color: p.textPrimary,
+                                                        ),
                                                   ),
                                                 ),
                                                 const SizedBox(width: 10),
                                                 Text(
                                                   _formatTime(e.createdAt),
-                                                  style: AppTextStyles.caption,
+                                                  style: AppTextStyles.caption
+                                                      .copyWith(
+                                                        color: p.textSecondary,
+                                                      ),
                                                 ),
                                               ],
                                             ),
                                             const SizedBox(height: 3),
                                             Text(
                                               e.message,
-                                              style: AppTextStyles.caption,
+                                              style: AppTextStyles.caption
+                                                  .copyWith(
+                                                    color: p.textSecondary,
+                                                  ),
                                             ),
                                           ],
                                         ),

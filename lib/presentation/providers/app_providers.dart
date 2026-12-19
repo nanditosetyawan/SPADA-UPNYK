@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/app_database.dart';
@@ -11,6 +11,7 @@ import '../../core/security/secure_vault_service.dart';
 import '../../core/telemetry/chipset_image_cache.dart';
 import '../../core/telemetry/chipset_visual_resolver.dart';
 import '../../core/telemetry/power_metrics_channel.dart';
+import '../../core/theme/theme_channel.dart';
 import '../../core/utils/app_icon_channel.dart';
 import '../../core/utils/speech_search_channel.dart';
 import '../../data/models/power_telemetry.dart';
@@ -49,6 +50,16 @@ final speechSearchChannelProvider = Provider<SpeechSearchChannel>(
 
 final appIconChannelProvider = Provider<AppIconChannel>(
   (ref) => const AppIconChannel(),
+);
+
+final themeChannelProvider = Provider<ThemeChannel>(
+  (ref) => const ThemeChannel(),
+);
+
+/// Konfigurasi keamanan awal yang dibaca sebelum `runApp()` agar tema gelap
+/// dan gerbang S&K aktif sejak frame pertama tanpa kilatan layar putih.
+final initialSecurityConfigProvider = Provider<AppSecurityConfig?>(
+  (_) => null,
 );
 
 final localNotificationServiceProvider = Provider<LocalNotificationService>(
@@ -159,7 +170,7 @@ class ActiveAppIconNotifier extends AsyncNotifier<String> {
         return vaultId;
       }
       if (nativeId != vaultId) {
-        await vault.writeSecurityConfig(config.copyWith(appIconId: nativeId));
+        await vault.updateSecurityConfig((c) => c.copyWith(appIconId: nativeId));
       }
       unawaited(
         ref
@@ -187,13 +198,11 @@ class ActiveAppIconNotifier extends AsyncNotifier<String> {
     final vault = ref.read(secureVaultProvider);
 
     state = AsyncData<String>(targetId);
-    final current = await vault.readSecurityConfig();
-    final updated = current.copyWith(appIconId: targetId);
-    await vault.writeSecurityConfig(updated);
+    await vault.updateSecurityConfig((c) => c.copyWith(appIconId: targetId));
 
     final nativeResult = await channel.setActiveIcon(targetId);
     if (nativeResult == false) {
-      await vault.writeSecurityConfig(current.copyWith(appIconId: previousId));
+      await vault.updateSecurityConfig((c) => c.copyWith(appIconId: previousId));
       state = AsyncData<String>(previousId);
       ref.invalidate(appSecurityConfigProvider);
       return false;
@@ -210,6 +219,61 @@ class ActiveAppIconNotifier extends AsyncNotifier<String> {
 final activeAppIconProvider =
     AsyncNotifierProvider<ActiveAppIconNotifier, String>(
   ActiveAppIconNotifier.new,
+);
+
+/// Pengelola tema antarmuka global (Terang / Gelap).
+/// Membaca konfigurasi awal secara sinkron sebelum frame pertama dan
+/// menyinkronkan perubahan ke `SecureVaultService` serta `SharedPreferences` native.
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  bool _userChangedThisSession = false;
+  bool? _lastNativeSyncedDark;
+
+  @override
+  ThemeMode build() {
+    final initial = ref.watch(initialSecurityConfigProvider);
+    _lastNativeSyncedDark = initial?.isDarkMode;
+    return (initial?.isDarkMode ?? false) ? ThemeMode.dark : ThemeMode.light;
+  }
+
+  /// Sinkronisasi pasif saat konfigurasi vault selesai dimuat jika belum diubah manual.
+  void syncFromConfig(AppSecurityConfig config) {
+    if (_userChangedThisSession) return;
+    final desired = config.isDarkMode ? ThemeMode.dark : ThemeMode.light;
+    if (state != desired) {
+      state = desired;
+    }
+    if (_lastNativeSyncedDark != config.isDarkMode) {
+      _lastNativeSyncedDark = config.isDarkMode;
+      unawaited(ref.read(themeChannelProvider).setDarkMode(config.isDarkMode));
+    }
+  }
+
+  Future<void> setDarkMode(bool isDark) async {
+    _userChangedThisSession = true;
+    _lastNativeSyncedDark = isDark;
+    final next = isDark ? ThemeMode.dark : ThemeMode.light;
+    if (state != next) {
+      state = next;
+    }
+    final vault = ref.read(secureVaultProvider);
+    final channel = ref.read(themeChannelProvider);
+    try {
+      await Future.wait<void>([
+        channel.setDarkMode(isDark),
+        vault.updateSecurityConfig(
+          (current) => current.copyWith(themeMode: isDark ? 'dark' : 'light'),
+        ),
+      ]);
+    } catch (e) {
+      debugPrint('Gagal menyimpan preferensi tema: $e');
+    }
+  }
+
+  Future<void> toggle() => setDarkMode(state != ThemeMode.dark);
+}
+
+final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
+  ThemeModeNotifier.new,
 );
 
 class _PowerLifecycleObserver with WidgetsBindingObserver {

@@ -251,7 +251,7 @@ Future<void> _presentSyncModal(
     await showDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierColor: AppColors.textPrimary.withValues(alpha: 0.44),
+      barrierColor: AppPalette.of(context).barrierScrim,
       builder: (dialogContext) => _SpadaSyncModal(
         progressListenable: handle.progressNotifier,
         outcomeListenable: handle.outcomeNotifier,
@@ -781,6 +781,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final disableAnim = MediaQuery.disableAnimationsOf(context);
 
     return Dialog(
@@ -812,6 +813,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                   label: semanticHeadline,
                   child: SoftCard(
                     elevated: true,
+                    backgroundColor: p.surfaceElevated,
                     radius: AppRadii.cardRound,
                     padding: const EdgeInsets.fromLTRB(22, 16, 22, 22),
                     child: SingleChildScrollView(
@@ -828,13 +830,15 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                             ),
                           ),
                           if (isLoading) ...[
-                            _buildCenteredSyncIcon(!disableAnim),
+                            _buildCenteredSyncIcon(p, !disableAnim),
                             const SizedBox(height: 14),
                             Text(
                               progress.message,
                               textAlign: TextAlign.center,
-                              style: AppTextStyles.sectionHeading
-                                  .copyWith(fontSize: 17),
+                              style: AppTextStyles.sectionHeading.copyWith(
+                                fontSize: 17,
+                                color: p.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             Text(
@@ -844,7 +848,9 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                               textAlign: TextAlign.center,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.bodyMedium,
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                color: p.textSecondary,
+                              ),
                             ),
                             const SizedBox(height: 16),
                             Row(
@@ -856,8 +862,8 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                                     child: LinearProgressIndicator(
                                       value: progress.fraction,
                                       minHeight: 8,
-                                      backgroundColor: AppColors.trackEmpty,
-                                      color: AppColors.accentBlue,
+                                      backgroundColor: p.trackEmpty,
+                                      color: p.accentBlueFg,
                                     ),
                                   ),
                                 ),
@@ -866,7 +872,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                                   '$pct%',
                                   style: AppTextStyles.cardTitle.copyWith(
                                     fontSize: 13.5,
-                                    color: AppColors.accentBlue,
+                                    color: p.accentBlueFg,
                                   ),
                                 ),
                               ],
@@ -880,22 +886,24 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                             Container(
                               width: 80,
                               height: 80,
-                              decoration: const BoxDecoration(
-                                color: AppColors.successBg,
+                              decoration: BoxDecoration(
+                                color: p.successBg,
                                 shape: BoxShape.circle,
                               ),
                               alignment: Alignment.center,
-                              child: const AppSvgIcon(
+                              child: AppSvgIcon(
                                 AppIcons.checkCircle,
                                 size: 50,
-                                color: AppColors.successFg,
+                                color: p.successFg,
                               ),
                             ),
                             const SizedBox(height: 12),
-                            const Text(
+                            Text(
                               'Sukses',
                               textAlign: TextAlign.center,
-                              style: AppTextStyles.sectionHeading,
+                              style: AppTextStyles.sectionHeading.copyWith(
+                                color: p.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 14),
                             Container(
@@ -905,9 +913,12 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                                 vertical: 12,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.surfaceCard,
+                                color: p.surfaceCard,
                                 borderRadius:
                                     BorderRadius.circular(AppRadii.thumb),
+                                border: p.cardBorder != Colors.transparent
+                                    ? Border.all(color: p.cardBorder)
+                                    : null,
                               ),
                               child: LayoutBuilder(
                                 builder: (context, constraints) {
@@ -973,22 +984,26 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                               ),
                             ),
                           ] else if (isAuthExpired) ...[
-                            const AppSvgIcon(
+                            AppSvgIcon(
                               AppIcons.lock,
                               size: 40,
-                              color: AppColors.accentBlue,
+                              color: p.accentBlueFg,
                             ),
                             const SizedBox(height: 14),
-                            const Text(
+                            Text(
                               'SPADA Belum Aktif',
                               textAlign: TextAlign.center,
-                              style: AppTextStyles.sectionHeading,
+                              style: AppTextStyles.sectionHeading.copyWith(
+                                color: p.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 6),
-                            const Text(
+                            Text(
                               'Silakan login terlebih dahulu',
                               textAlign: TextAlign.center,
-                              style: AppTextStyles.bodyMedium,
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                color: p.textSecondary,
+                              ),
                             ),
                             if (widget.onLoginAction != null) ...[
                               const SizedBox(height: 20),
@@ -1002,16 +1017,18 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                               ),
                             ],
                           ] else ...[
-                            const AppSvgIcon(
+                            AppSvgIcon(
                               AppIcons.warning,
                               size: 40,
-                              color: AppColors.dangerFg,
+                              color: p.dangerFg,
                             ),
                             const SizedBox(height: 14),
-                            const Text(
+                            Text(
                               'Sinkronisasi Gagal',
                               textAlign: TextAlign.center,
-                              style: AppTextStyles.sectionHeading,
+                              style: AppTextStyles.sectionHeading.copyWith(
+                                color: p.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             Text(
@@ -1020,7 +1037,9 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                               textAlign: TextAlign.center,
                               maxLines: 4,
                               overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.bodyMedium,
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                color: p.textSecondary,
+                              ),
                             ),
                             if (widget.onLoginAction != null) ...[
                               const SizedBox(height: 18),
@@ -1047,11 +1066,11 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
     );
   }
 
-  Widget _buildCenteredSyncIcon(bool animateSpin) {
-    const icon = AppSvgIcon(
+  Widget _buildCenteredSyncIcon(AppPalette p, bool animateSpin) {
+    final icon = AppSvgIcon(
       AppIcons.sync,
       size: 36,
-      color: AppColors.accentBlue,
+      color: p.accentBlueFg,
     );
     if (!animateSpin) return icon;
     return AnimatedBuilder(
@@ -1073,12 +1092,16 @@ class _OutcomeStatBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           value,
-          style: AppTextStyles.sectionHeading.copyWith(fontSize: 19),
+          style: AppTextStyles.sectionHeading.copyWith(
+            fontSize: 19,
+            color: p.textPrimary,
+          ),
         ),
         const SizedBox(height: 2),
         Text(
@@ -1086,7 +1109,7 @@ class _OutcomeStatBlock extends StatelessWidget {
           textAlign: TextAlign.center,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: AppTextStyles.caption,
+          style: AppTextStyles.caption.copyWith(color: p.textSecondary),
         ),
       ],
     );
@@ -1099,7 +1122,7 @@ class _OutcomeDivider extends StatelessWidget {
     return Container(
       width: 1,
       height: 30,
-      color: AppColors.dividerSoft,
+      color: context.palette.dividerSoft,
     );
   }
 }

@@ -39,6 +39,7 @@ class CourseBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final c = summary.course;
     final doneTasks =
         (summary.totalTasks - summary.pendingTasks).clamp(0, summary.totalTasks);
@@ -47,17 +48,12 @@ class CourseBannerCard extends StatelessWidget {
     final double progress;
     final bool showPercent;
     if (summary.totalTasks > 0) {
-      // Ada tugas/kuis terdeteksi -> WAJIB murni doneTasks / totalTasks
-      // agar tidak pernah bocor 100% selama masih ada tugas belum selesai.
       progress = (doneTasks / summary.totalTasks).clamp(0.0, 1.0);
       showPercent = true;
     } else if (hasSyncedBaseline) {
-      // Matkul sudah dipindai penuh & benar-benar 0 tugas ("Belum ada tugas"):
-      // tampilkan 100% penuh dan abaikan completionProgress 0% dari Moodle.
       progress = 1.0;
       showPercent = true;
     } else {
-      // Belum pernah dipindai penuh -> jangan tampilkan 100% palsu.
       progress = 0.0;
       showPercent = false;
     }
@@ -65,7 +61,7 @@ class CourseBannerCard extends StatelessWidget {
     final semesterTag = _resolveSemesterTag(c);
     final category = _cleanCategory(c);
     final courseCode = _cleanShortname(c);
-    final deadlineCue = _resolveDeadlineCue();
+    final deadlineCue = _resolveDeadlineCue(p);
     final hasOpenAttendance = summary.openAttendanceSession != null;
     final hasMetaBlock = category != null || courseCode != null;
     final radius = BorderRadius.circular(AppRadii.cardRound);
@@ -74,9 +70,12 @@ class CourseBannerCard extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 14),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: AppColors.surfaceCard,
+          color: p.surfaceCard,
           borderRadius: radius,
-          boxShadow: AppShadows.card,
+          border: p.cardBorder != Colors.transparent
+              ? Border.all(color: p.cardBorder)
+              : null,
+          boxShadow: p.cardShadow,
         ),
         child: ClipRRect(
           borderRadius: radius,
@@ -119,12 +118,17 @@ class CourseBannerCard extends StatelessWidget {
                                           vertical: 5,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: AppColors.surfaceCard
+                                          color: p.surfaceElevated
                                               .withValues(alpha: 0.92),
                                           borderRadius: BorderRadius.circular(
                                             AppRadii.pill,
                                           ),
-                                          boxShadow: AppShadows.card,
+                                          border: p.isDark
+                                              ? Border.all(
+                                                  color: p.borderSubtle,
+                                                )
+                                              : null,
+                                          boxShadow: p.cardShadow,
                                         ),
                                         child: Text(
                                           semesterTag,
@@ -133,7 +137,7 @@ class CourseBannerCard extends StatelessWidget {
                                           style: AppTextStyles.caption.copyWith(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w700,
-                                            color: AppColors.textPrimary,
+                                            color: p.textPrimary,
                                           ),
                                         ),
                                       ),
@@ -166,6 +170,7 @@ class CourseBannerCard extends StatelessWidget {
                                   fontSize: 15.5,
                                   height: 1.30,
                                   letterSpacing: -0.2,
+                                  color: p.textPrimary,
                                 ),
                               ),
                               if (category != null) ...[
@@ -177,7 +182,7 @@ class CourseBannerCard extends StatelessWidget {
                                   style: AppTextStyles.caption.copyWith(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w500,
-                                    color: AppColors.textSecondary,
+                                    color: p.textSecondary,
                                   ),
                                 ),
                               ],
@@ -190,7 +195,7 @@ class CourseBannerCard extends StatelessWidget {
                                   style: AppTextStyles.caption.copyWith(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.textOnInput,
+                                    color: p.textOnInput,
                                     letterSpacing: 0.15,
                                   ),
                                 ),
@@ -239,7 +244,9 @@ class CourseBannerCard extends StatelessWidget {
                                         children: [
                                           _MetaMetric(
                                             icon: AppIcons.assignment,
-                                            iconColor: accentColor,
+                                            iconColor: p.isDark
+                                                ? p.resolveCategoryFg(accentColor)
+                                                : accentColor,
                                             label: summary.totalTasks > 0
                                                 ? '$doneTasks/${summary.totalTasks} tugas'
                                                 : 'Belum ada tugas',
@@ -247,8 +254,7 @@ class CourseBannerCard extends StatelessWidget {
                                           if (summary.materialCount > 0)
                                             _MetaMetric(
                                               icon: AppIcons.document,
-                                              iconColor:
-                                                  AppColors.textSecondary,
+                                              iconColor: p.textSecondary,
                                               label:
                                                   '${summary.materialCount} materi',
                                             ),
@@ -262,7 +268,7 @@ class CourseBannerCard extends StatelessWidget {
                                         style: AppTextStyles.caption.copyWith(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
-                                          color: AppColors.textPrimary,
+                                          color: p.textPrimary,
                                         ),
                                       ),
                                     ],
@@ -275,7 +281,7 @@ class CourseBannerCard extends StatelessWidget {
                                   child: LinearProgressIndicator(
                                     value: progress.clamp(0.0, 1.0),
                                     minHeight: 4.5,
-                                    backgroundColor: AppColors.progressTrack,
+                                    backgroundColor: p.progressTrack,
                                     valueColor: AlwaysStoppedAnimation<Color>(
                                       accentColor,
                                     ),
@@ -332,7 +338,7 @@ class CourseBannerCard extends StatelessWidget {
     return short;
   }
 
-  ({String text, Color color})? _resolveDeadlineCue() {
+  ({String text, Color color})? _resolveDeadlineCue(AppPalette p) {
     final due = summary.nextDueAt;
     if (due == null) return null;
     final countdown = formatCountdown(due, nowMs, isSubmitted: false);
@@ -342,10 +348,10 @@ class CourseBannerCard extends StatelessWidget {
         : 'Tenggat $countdown';
     final diffMs = due - nowMs;
     final color = diffMs <= const Duration(hours: 5).inMilliseconds
-        ? AppColors.dangerFg
+        ? p.dangerFg
         : diffMs <= const Duration(hours: 24).inMilliseconds
-            ? AppColors.warningFg
-            : AppColors.textSecondary;
+            ? p.warningFg
+            : p.textSecondary;
     return (text: label, color: color);
   }
 }
@@ -363,6 +369,7 @@ class _MetaMetric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -375,6 +382,7 @@ class _MetaMetric extends StatelessWidget {
           style: AppTextStyles.caption.copyWith(
             fontSize: 12,
             fontWeight: FontWeight.w500,
+            color: p.textSecondary,
           ),
         ),
       ],
@@ -397,6 +405,7 @@ class CourseCoverCanopy extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -419,13 +428,13 @@ class CourseCoverCanopy extends StatelessWidget {
                 1.0,
               ],
               colors: <Color>[
-                AppColors.surfaceCard.withValues(alpha: 0.0),
-                AppColors.surfaceCard.withValues(alpha: 0.0),
-                AppColors.surfaceCard.withValues(alpha: 0.14),
-                AppColors.surfaceCard.withValues(alpha: 0.48),
-                AppColors.surfaceCard.withValues(alpha: 0.84),
-                AppColors.surfaceCard.withValues(alpha: 0.97),
-                AppColors.surfaceCard,
+                p.surfaceCard.withValues(alpha: 0.0),
+                p.surfaceCard.withValues(alpha: 0.0),
+                p.surfaceCard.withValues(alpha: 0.14),
+                p.surfaceCard.withValues(alpha: 0.48),
+                p.surfaceCard.withValues(alpha: 0.84),
+                p.surfaceCard.withValues(alpha: 0.97),
+                p.surfaceCard,
               ],
             ),
           ),
@@ -446,11 +455,13 @@ class _CourseCoverHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final fallback = RepaintBoundary(
       child: CustomPaint(
         painter: _CourseCoverFallbackPainter(
           seed: course.remoteCourseId,
           accentColor: accentColor,
+          palette: p,
         ),
         child: const SizedBox.expand(),
       ),
@@ -477,18 +488,28 @@ class _CourseCoverFallbackPainter extends CustomPainter {
   const _CourseCoverFallbackPainter({
     required this.seed,
     required this.accentColor,
+    required this.palette,
   });
 
   final int seed;
   final Color accentColor;
+  final AppPalette palette;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final baseTop = Color.lerp(AppColors.surfaceCard, accentColor, 0.22)!;
-    final baseMid = Color.lerp(AppColors.surfaceCard, accentColor, 0.12)!;
+    final baseTop = Color.lerp(
+      palette.surfaceCard,
+      accentColor,
+      palette.isDark ? 0.28 : 0.22,
+    )!;
+    final baseMid = Color.lerp(
+      palette.surfaceCard,
+      accentColor,
+      palette.isDark ? 0.14 : 0.12,
+    )!;
     final companion = Color.lerp(
           accentColor,
-          AppColors.accentSky,
+          palette.accentSky,
           0.35,
         ) ??
         accentColor;
@@ -497,7 +518,7 @@ class _CourseCoverFallbackPainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: <Color>[baseTop, baseMid, AppColors.surfaceCard],
+        colors: <Color>[baseTop, baseMid, palette.surfaceCard],
         stops: const <double>[0.0, 0.62, 1.0],
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, bgPaint);
@@ -689,7 +710,9 @@ class _CourseCoverFallbackPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CourseCoverFallbackPainter oldDelegate) =>
-      oldDelegate.seed != seed || oldDelegate.accentColor != accentColor;
+      oldDelegate.seed != seed ||
+      oldDelegate.accentColor != accentColor ||
+      oldDelegate.palette != palette;
 }
 
 /// Menyelaraskan warna tema kartu mata kuliah di beranda, detail matkul, dan nilai.

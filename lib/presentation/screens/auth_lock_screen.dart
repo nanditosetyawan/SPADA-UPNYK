@@ -313,50 +313,48 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
     };
   }
 
-  Color get _statusDotColor {
-    if (_unlockSucceeded) return AppColors.deadlineSuccessIcon;
+  Color _statusDotColor(AppPalette p) {
+    if (_unlockSucceeded) return p.deadlineSuccessIcon;
     return switch (_result) {
-      BiometricResult.failed => AppColors.dangerFg,
-      BiometricResult.unavailable ||
-      BiometricResult.error =>
-        AppColors.warningFg,
-      BiometricResult.cancelled || _ => AppColors.accentBlue,
+      BiometricResult.failed => p.dangerFg,
+      BiometricResult.unavailable || BiometricResult.error => p.warningFg,
+      BiometricResult.cancelled || _ =>
+        p.isDark ? p.accentBlueFg : p.accentBlue,
     };
   }
 
-  Color get _statusTextColor {
-    if (_unlockSucceeded) return AppColors.deadlineSuccessText;
+  Color _statusTextColor(AppPalette p) {
+    if (_unlockSucceeded) return p.deadlineSuccessText;
     return switch (_result) {
-      BiometricResult.failed => AppColors.dangerFg,
-      BiometricResult.unavailable ||
-      BiometricResult.error =>
-        AppColors.warningFg,
-      BiometricResult.cancelled || _ => AppColors.textOnInput,
+      BiometricResult.failed => p.dangerFg,
+      BiometricResult.unavailable || BiometricResult.error => p.warningFg,
+      BiometricResult.cancelled || _ => p.textOnInput,
     };
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     // Penutup sunyi selama beberapa milidetik pemeriksaan jeda 10 menit agar
     // kembali ke aplikasi sebelum 10 menit terasa instan tanpa kedip layar kunci.
     if (_checkingGrace) {
-      return const Material(
-        color: AppColors.bgCanvas,
-        child: SizedBox.expand(),
+      return Material(
+        color: p.bgCanvas,
+        child: const SizedBox.expand(),
       );
     }
 
     return Material(
-      color: AppColors.bgCanvas,
+      color: p.bgCanvas,
       child: Stack(
         fit: StackFit.expand,
         children: [
           // Latar atmosfer pastel ringan (CustomPainter statis, 0 FPS saat diam).
-          const RepaintBoundary(
+          RepaintBoundary(
             child: IgnorePointer(
               child: CustomPaint(
-                key: ValueKey<String>('auth-lock-backdrop-painter'),
-                painter: _LockAtmosphericBackdropPainter(),
+                key: const ValueKey<String>('auth-lock-backdrop-painter'),
+                painter: _LockAtmosphericBackdropPainter(palette: p),
               ),
             ),
           ),
@@ -418,6 +416,7 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                           .copyWith(
                                         fontSize: (17.5 * scale).clamp(15.0, 20.0),
                                         letterSpacing: 0.7,
+                                        color: p.textPrimary,
                                       ),
                                     ),
                                   ),
@@ -436,7 +435,7 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                       width: 7,
                                       height: 7,
                                       decoration: BoxDecoration(
-                                        color: _statusDotColor,
+                                        color: _statusDotColor(p),
                                         shape: BoxShape.circle,
                                       ),
                                     ),
@@ -446,7 +445,7 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                       style: AppTextStyles.caption.copyWith(
                                         fontSize: (12.5 * scale).clamp(11.5, 14.0),
                                         fontWeight: FontWeight.w600,
-                                        color: _statusTextColor,
+                                        color: _statusTextColor(p),
                                       ),
                                     ),
                                   ],
@@ -536,11 +535,13 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                                     : _successCurve.value)
                                                 : 0.0;
                                             final activeAccent = _unlockSucceeded
-                                                ? AppColors.deadlineSuccessIcon
+                                                ? p.deadlineSuccessIcon
                                                 : (_result ==
                                                         BiometricResult.failed
-                                                    ? AppColors.dangerFg
-                                                    : AppColors.accentBlue);
+                                                    ? p.dangerFg
+                                                    : (p.isDark
+                                                        ? p.accentBlueFg
+                                                        : p.accentBlue));
 
                                             return CustomPaint(
                                               key: const ValueKey<String>(
@@ -555,6 +556,7 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                                         : 0.0,
                                                 successProgress: successT,
                                                 accentColor: activeAccent,
+                                                palette: p,
                                               ),
                                               child: Center(
                                                 child: Transform.translate(
@@ -589,6 +591,7 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                     fontSize: (24.0 * scale).clamp(20.0, 27.0),
                                     height: 1.2,
                                     letterSpacing: -0.4,
+                                    color: p.textPrimary,
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -597,17 +600,17 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                   style: AppTextStyles.body.copyWith(
                                     fontSize: (14.0 * scale).clamp(13.0, 15.5),
                                     height: 1.5,
-                                    color: AppColors.textOnInput,
+                                    color: p.textOnInput,
                                   ),
                                 ),
                                 const SizedBox(height: 14),
                                 Row(
                                   crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
-                                    const AppSvgIcon(
+                                    AppSvgIcon(
                                       AppIcons.clock,
                                       size: 14,
-                                      color: AppColors.textOnInput,
+                                      color: p.textOnInput,
                                     ),
                                     const SizedBox(width: 7),
                                     Expanded(
@@ -616,7 +619,7 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                         style: AppTextStyles.caption.copyWith(
                                           fontSize:
                                               (12.5 * scale).clamp(11.5, 13.5),
-                                          color: AppColors.textOnInput,
+                                          color: p.textOnInput,
                                         ),
                                       ),
                                     ),
@@ -637,7 +640,7 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                     child: TextButton(
                                       style: TextButton.styleFrom(
                                         minimumSize: const Size(0, 44),
-                                        foregroundColor: AppColors.textPrimary,
+                                        foregroundColor: p.textPrimary,
                                       ),
                                       onPressed: () {
                                         unawaited(
@@ -690,37 +693,36 @@ class _CrestMedallion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final isFailed = result == BiometricResult.failed && successProgress == 0.0;
     final isWarn =
         (result == BiometricResult.unavailable ||
             result == BiometricResult.error) &&
         successProgress == 0.0;
 
-    final baseBorder = isFailed
-        ? AppColors.deadlineBorderUrgent
-        : AppColors.lockCrestRing;
+    final baseBorder = isFailed ? p.deadlineBorderUrgent : p.lockCrestRing;
     final baseDiscBg = isFailed
-        ? AppColors.dangerBg
+        ? p.dangerBg
         : isWarn
-            ? AppColors.warningBg
-            : AppColors.lockCrestPlateFill;
+            ? p.warningBg
+            : p.lockCrestPlateFill;
     final baseIconColor = isFailed
-        ? AppColors.dangerFg
+        ? p.dangerFg
         : isWarn
-            ? AppColors.warningFg
-            : AppColors.accentBlue;
+            ? p.warningFg
+            : (p.isDark ? p.accentBlueFg : p.accentBlue);
 
     final colorT = Curves.easeOutCubic.transform(
       (successProgress / 0.65).clamp(0.0, 1.0),
     );
     final borderColor = Color.lerp(
       baseBorder,
-      AppColors.deadlineBorderSuccess,
+      p.deadlineBorderSuccess,
       colorT,
     )!;
     final discBg = Color.lerp(
       baseDiscBg,
-      AppColors.deadlineWashSuccess,
+      p.deadlineWashSuccess,
       colorT,
     )!;
     final innerDiameter = diameter * 0.68;
@@ -742,13 +744,13 @@ class _CrestMedallion extends StatelessWidget {
       width: diameter,
       height: diameter,
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         shape: BoxShape.circle,
         border: Border.all(
           color: borderColor,
           width: 1.8,
         ),
-        boxShadow: AppShadows.canvasButton,
+        boxShadow: p.isDark ? p.cardShadow : AppShadows.canvasButton,
       ),
       alignment: Alignment.center,
       child: Container(
@@ -782,7 +784,7 @@ class _CrestMedallion extends StatelessWidget {
                   size: Size.square(iconSize * 1.06),
                   painter: _AnimatedCheckmarkPainter(
                     progress: Curves.easeOutCubic.transform(checkProgress),
-                    color: AppColors.deadlineSuccessIcon,
+                    color: p.deadlineSuccessIcon,
                   ),
                 ),
               ),
@@ -865,9 +867,12 @@ class _UnlockActionButtonState extends State<_UnlockActionButton> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final radius = BorderRadius.circular(AppRadii.card);
-    final bgColor =
-        widget.succeeded ? AppColors.successFg : AppColors.inkDark;
+    final bgColor = widget.succeeded ? p.successFg : p.inkDark;
+    final fgColor = widget.succeeded
+        ? (p.isDark ? p.bgCanvas : p.onAccentWhite)
+        : (p.isDark ? p.bgCanvas : p.surfaceCard);
     final buttonHeight = (54.0 * widget.scale).clamp(48.0, 58.0);
     final labelSize = (15.0 * widget.scale).clamp(13.5, 16.0);
 
@@ -889,10 +894,10 @@ class _UnlockActionButtonState extends State<_UnlockActionButton> {
             color: bgColor,
             borderRadius: radius,
             border: Border.all(
-              color: AppColors.surfaceCard.withValues(alpha: 0.12),
+              color: fgColor.withValues(alpha: 0.12),
               width: 1,
             ),
-            boxShadow: AppShadows.canvasButton,
+            boxShadow: p.isDark ? p.cardShadow : AppShadows.canvasButton,
           ),
           child: Material(
             color: Colors.transparent,
@@ -912,18 +917,18 @@ class _UnlockActionButtonState extends State<_UnlockActionButton> {
                       widget.onPressed();
                     },
               borderRadius: radius,
-              splashColor: AppColors.surfaceCard.withValues(alpha: 0.14),
-              highlightColor: AppColors.surfaceCard.withValues(alpha: 0.06),
+              splashColor: fgColor.withValues(alpha: 0.14),
+              highlightColor: fgColor.withValues(alpha: 0.06),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     if (widget.succeeded) ...[
-                      const AppSvgIcon(
+                      AppSvgIcon(
                         AppIcons.check,
                         size: 19,
-                        color: AppColors.surfaceCard,
+                        color: fgColor,
                       ),
                       const SizedBox(width: 10),
                       Flexible(
@@ -933,7 +938,7 @@ class _UnlockActionButtonState extends State<_UnlockActionButton> {
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.cardTitle.copyWith(
                             fontSize: labelSize,
-                            color: AppColors.surfaceCard,
+                            color: fgColor,
                           ),
                         ),
                       ),
@@ -941,7 +946,7 @@ class _UnlockActionButtonState extends State<_UnlockActionButton> {
                       AppSvgIcon(
                         AppIcons.fingerprint,
                         size: (20.0 * widget.scale).clamp(18.0, 22.0),
-                        color: AppColors.surfaceCard,
+                        color: fgColor,
                       ),
                       const SizedBox(width: 10),
                       Flexible(
@@ -951,7 +956,7 @@ class _UnlockActionButtonState extends State<_UnlockActionButton> {
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.cardTitle.copyWith(
                             fontSize: labelSize,
-                            color: AppColors.surfaceCard,
+                            color: fgColor,
                           ),
                         ),
                       ),
@@ -970,12 +975,15 @@ class _UnlockActionButtonState extends State<_UnlockActionButton> {
 /// Latar atmosfer pastel ringan yang meluruh alami ke `bgCanvas`, digambar
 /// sekali dengan `CustomPainter` sehingga hemat RAM dan 0% beban GPU saat diam.
 class _LockAtmosphericBackdropPainter extends CustomPainter {
-  const _LockAtmosphericBackdropPainter();
+  const _LockAtmosphericBackdropPainter({required this.palette});
+
+  final AppPalette palette;
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
+    final skyAlpha = palette.isDark ? 0.34 : 0.28;
 
     final skyCenter = Offset(w * 0.14, h * 0.12);
     final skyRadius = w * 0.72;
@@ -985,9 +993,9 @@ class _LockAtmosphericBackdropPainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: <Color>[
-            AppColors.portalWashSky.withValues(alpha: 0.28),
-            AppColors.portalWashSky.withValues(alpha: 0.08),
-            AppColors.bgCanvas.withValues(alpha: 0.0),
+            palette.portalWashSky.withValues(alpha: skyAlpha),
+            palette.portalWashSky.withValues(alpha: 0.08),
+            palette.bgCanvas.withValues(alpha: 0.0),
           ],
           stops: const <double>[0.0, 0.52, 1.0],
         ).createShader(Rect.fromCircle(center: skyCenter, radius: skyRadius)),
@@ -1001,8 +1009,8 @@ class _LockAtmosphericBackdropPainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: <Color>[
-            AppColors.portalWashPeriwinkle.withValues(alpha: 0.24),
-            AppColors.bgCanvas.withValues(alpha: 0.0),
+            palette.portalWashPeriwinkle.withValues(alpha: 0.24),
+            palette.bgCanvas.withValues(alpha: 0.0),
           ],
           stops: const <double>[0.0, 1.0],
         ).createShader(Rect.fromCircle(center: periCenter, radius: periRadius)),
@@ -1016,8 +1024,8 @@ class _LockAtmosphericBackdropPainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: <Color>[
-            AppColors.portalWashApricot.withValues(alpha: 0.19),
-            AppColors.bgCanvas.withValues(alpha: 0.0),
+            palette.portalWashApricot.withValues(alpha: 0.19),
+            palette.bgCanvas.withValues(alpha: 0.0),
           ],
           stops: const <double>[0.0, 1.0],
         ).createShader(
@@ -1033,7 +1041,7 @@ class _LockAtmosphericBackdropPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
-        ..color = AppColors.accentBlue.withValues(alpha: 0.07),
+        ..color = palette.accentBlueFg.withValues(alpha: 0.09),
     );
 
     final arc2 = Path()
@@ -1044,13 +1052,13 @@ class _LockAtmosphericBackdropPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.9
-        ..color = AppColors.accentPurple.withValues(alpha: 0.06),
+        ..color = palette.accentPurpleFg.withValues(alpha: 0.08),
     );
   }
 
   @override
   bool shouldRepaint(covariant _LockAtmosphericBackdropPainter oldDelegate) =>
-      false;
+      oldDelegate.palette != palette;
 }
 
 /// Ilustrasi vektor segel akademik proporsional hasil kode dengan gerak melayang
@@ -1065,12 +1073,14 @@ class _AcademicVaultCrestPainter extends CustomPainter {
     required this.rippleProgress,
     required this.successProgress,
     required this.accentColor,
+    required this.palette,
   });
 
   final double floatPhase;
   final double rippleProgress;
   final double successProgress;
   final Color accentColor;
+  final AppPalette palette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1090,13 +1100,13 @@ class _AcademicVaultCrestPainter extends CustomPainter {
 
     // 1. Halo pastel belakang segel (berubah lembut ke mint hijau saat terbuka).
     final haloPrimary = Color.lerp(
-      AppColors.portalWashSky.withValues(alpha: 0.28),
-      AppColors.deadlineWashSuccess.withValues(alpha: 0.65),
+      palette.portalWashSky.withValues(alpha: 0.28),
+      palette.deadlineWashSuccess.withValues(alpha: 0.65),
       successProgress,
     )!;
     final haloSecondary = Color.lerp(
-      AppColors.portalWashPeriwinkle.withValues(alpha: 0.16),
-      AppColors.deadlineWashMint.withValues(alpha: 0.34),
+      palette.portalWashPeriwinkle.withValues(alpha: 0.16),
+      palette.deadlineWashMint.withValues(alpha: 0.34),
       successProgress,
     )!;
     canvas.drawCircle(
@@ -1107,7 +1117,7 @@ class _AcademicVaultCrestPainter extends CustomPainter {
           colors: <Color>[
             haloPrimary,
             haloSecondary,
-            AppColors.bgCanvas.withValues(alpha: 0.0),
+            palette.bgCanvas.withValues(alpha: 0.0),
           ],
           stops: const <double>[0.0, 0.58, 1.0],
         ).createShader(
@@ -1124,8 +1134,8 @@ class _AcademicVaultCrestPainter extends CustomPainter {
       ..strokeWidth = (baseRadius * 0.011).clamp(1.1, 1.6)
       ..strokeCap = StrokeCap.round
       ..color = Color.lerp(
-        AppColors.lockCrestRingOuter,
-        AppColors.deadlineBorderSuccess,
+        palette.lockCrestRingOuter,
+        palette.deadlineBorderSuccess,
         successProgress,
       )!;
     final outerRect = Rect.fromCircle(center: center, radius: outerR);
@@ -1147,8 +1157,8 @@ class _AcademicVaultCrestPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = (baseRadius * 0.010).clamp(1.0, 1.5)
         ..color = Color.lerp(
-          AppColors.lockCrestRing.withValues(alpha: 0.85),
-          AppColors.deadlineSuccessIcon.withValues(alpha: 0.35),
+          palette.lockCrestRing.withValues(alpha: 0.85),
+          palette.deadlineSuccessIcon.withValues(alpha: 0.35),
           successProgress,
         )!,
     );
@@ -1164,13 +1174,13 @@ class _AcademicVaultCrestPainter extends CustomPainter {
       Rect.fromCenter(center: Offset.zero, width: docW, height: docH),
       docRadius,
     );
-    canvas.drawRRect(docRect, Paint()..color = AppColors.lockCrestPaperFill);
+    canvas.drawRRect(docRect, Paint()..color = palette.lockCrestPaperFill);
     canvas.drawRRect(
       docRect,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.35
-        ..color = AppColors.portalIconRing,
+        ..color = palette.portalIconRing,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -1182,10 +1192,10 @@ class _AcademicVaultCrestPainter extends CustomPainter {
         ),
         Radius.circular(docH * 0.05),
       ),
-      Paint()..color = AppColors.portalWashSky.withValues(alpha: 0.84),
+      Paint()..color = palette.portalWashSky.withValues(alpha: 0.84),
     );
     final rulePaint = Paint()
-      ..color = AppColors.lockCrestRing
+      ..color = palette.lockCrestRing
       ..strokeWidth = (docH * 0.038).clamp(2.2, 3.4)
       ..strokeCap = StrokeCap.round;
     canvas.drawLine(
@@ -1216,13 +1226,13 @@ class _AcademicVaultCrestPainter extends CustomPainter {
       Rect.fromCenter(center: Offset.zero, width: calW, height: calH),
       calRadius,
     );
-    canvas.drawRRect(calRect, Paint()..color = AppColors.lockCrestApricotFill);
+    canvas.drawRRect(calRect, Paint()..color = palette.lockCrestApricotFill);
     canvas.drawRRect(
       calRect,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.35
-        ..color = AppColors.deadlineBorderWarm,
+        ..color = palette.deadlineBorderWarm,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -1234,9 +1244,9 @@ class _AcademicVaultCrestPainter extends CustomPainter {
         ),
         Radius.circular(calH * 0.075),
       ),
-      Paint()..color = AppColors.portalWashApricot.withValues(alpha: 0.88),
+      Paint()..color = palette.portalWashApricot.withValues(alpha: 0.88),
     );
-    final dotPaint = Paint()..color = AppColors.deadlineWashAmber;
+    final dotPaint = Paint()..color = palette.deadlineWashAmber;
     final dotR = (calW * 0.055).clamp(2.8, 4.4);
     for (var col = 0; col < 3; col++) {
       final dx = (-0.22 + col * 0.22) * calW;
@@ -1250,23 +1260,23 @@ class _AcademicVaultCrestPainter extends CustomPainter {
       canvas,
       Offset(cx + baseRadius * 0.64, cy - baseRadius * 0.60 + starADy),
       (baseRadius * 0.068).clamp(6.0, 10.0),
-      AppColors.portalWashBlueGlow.withValues(alpha: 0.78),
+      palette.portalWashBlueGlow.withValues(alpha: 0.78),
     );
     _drawFourPointStar(
       canvas,
       Offset(cx - baseRadius * 0.66, cy + baseRadius * 0.56 + starBDy),
       (baseRadius * 0.056).clamp(5.0, 8.5),
-      AppColors.portalWashApricot.withValues(alpha: 0.90),
+      palette.portalWashApricot.withValues(alpha: 0.90),
     );
     canvas.drawCircle(
       Offset(cx - baseRadius * 0.16, cy - baseRadius * 0.91 + starBDy * 0.5),
       (baseRadius * 0.032).clamp(3.0, 4.8),
-      Paint()..color = AppColors.portalWashPeriwinkle,
+      Paint()..color = palette.portalWashPeriwinkle,
     );
     canvas.drawCircle(
       Offset(cx + baseRadius * 0.24, cy + baseRadius * 0.90 - starADy * 0.5),
       (baseRadius * 0.028).clamp(2.8, 4.4),
-      Paint()..color = AppColors.portalWashSky,
+      Paint()..color = palette.portalWashSky,
     );
 
     // 7. Gelombang sentuh sekali jalan saat segel diketuk.
@@ -1293,7 +1303,7 @@ class _AcademicVaultCrestPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.8 * (1.0 - successProgress * 0.45)
-          ..color = AppColors.deadlineSuccessIcon.withValues(alpha: alpha),
+          ..color = palette.deadlineSuccessIcon.withValues(alpha: alpha),
       );
     }
   }
@@ -1319,6 +1329,7 @@ class _AcademicVaultCrestPainter extends CustomPainter {
     return oldDelegate.floatPhase != floatPhase ||
         oldDelegate.rippleProgress != rippleProgress ||
         oldDelegate.successProgress != successProgress ||
-        oldDelegate.accentColor != accentColor;
+        oldDelegate.accentColor != accentColor ||
+        oldDelegate.palette != palette;
   }
 }

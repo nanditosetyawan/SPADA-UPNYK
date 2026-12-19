@@ -214,6 +214,7 @@ class _InteractiveTutorialOverlayState
                 child: CustomPaint(
                   size: size,
                   painter: _WhitenedSpotlightPainter(
+                    palette: context.palette,
                     cutout: cutout,
                     radius: spec.cutoutRadius,
                   ),
@@ -274,17 +275,19 @@ class _InteractiveTutorialOverlayState
 
 class _WhitenedSpotlightPainter extends CustomPainter {
   const _WhitenedSpotlightPainter({
+    required this.palette,
     required this.cutout,
     required this.radius,
   });
 
+  final AppPalette palette;
   final Rect? cutout;
   final double radius;
 
   @override
   void paint(Canvas canvas, Size size) {
     final full = Path()..addRect(Offset.zero & size);
-    final scrimPaint = Paint()..color = AppColors.tutorialScrim;
+    final scrimPaint = Paint()..color = palette.tutorialScrim;
 
     if (cutout == null) {
       canvas.drawPath(full, scrimPaint);
@@ -299,6 +302,7 @@ class _WhitenedSpotlightPainter extends CustomPainter {
     final mask = Path.combine(PathOperation.difference, full, holePath);
     canvas.drawPath(mask, scrimPaint);
 
+    final ringColor = palette.accentBlueFg;
     final outerRing = RRect.fromRectAndRadius(
       cutout!.inflate(3.5),
       Radius.circular(radius + 3.5),
@@ -306,7 +310,7 @@ class _WhitenedSpotlightPainter extends CustomPainter {
     canvas.drawRRect(
       outerRing,
       Paint()
-        ..color = AppColors.accentBlue.withValues(alpha: 0.14)
+        ..color = ringColor.withValues(alpha: 0.16)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3,
     );
@@ -314,7 +318,7 @@ class _WhitenedSpotlightPainter extends CustomPainter {
     canvas.drawRRect(
       holeRRect,
       Paint()
-        ..color = AppColors.accentBlue.withValues(alpha: 0.72)
+        ..color = ringColor.withValues(alpha: 0.78)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.6,
     );
@@ -322,7 +326,9 @@ class _WhitenedSpotlightPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _WhitenedSpotlightPainter oldDelegate) =>
-      oldDelegate.cutout != cutout || oldDelegate.radius != radius;
+      oldDelegate.palette != palette ||
+      oldDelegate.cutout != cutout ||
+      oldDelegate.radius != radius;
 }
 
 class _TutorialCalloutCard extends StatelessWidget {
@@ -338,18 +344,21 @@ class _TutorialCalloutCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final accentColor = spec.requiresLongPress
-        ? AppColors.accentOrangeDark
-        : AppColors.inkDark;
+        ? p.accentOrange
+        : p.accentBlueFg;
 
     final cardBody = Container(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceElevated,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.searchBorder, width: 1),
+        border: Border.all(color: p.searchBorder, width: 1),
         boxShadow: [
           BoxShadow(
-            color: AppColors.inkDark.withValues(alpha: 0.08),
+            color: p.isDark
+                ? Colors.black.withValues(alpha: 0.45)
+                : AppColors.inkDark.withValues(alpha: 0.08),
             offset: const Offset(0, 6),
             blurRadius: 16,
           ),
@@ -383,7 +392,7 @@ class _TutorialCalloutCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.cardTitle.copyWith(
                             fontSize: 14.5,
-                            color: AppColors.inkDark,
+                            color: p.inkDark,
                             letterSpacing: -0.2,
                             decoration: TextDecoration.none,
                           ),
@@ -391,10 +400,10 @@ class _TutorialCalloutCard extends StatelessWidget {
                       ),
                       if (spec.requiresLongPress) ...[
                         const SizedBox(width: 8),
-                        const AppSvgIcon(
+                        AppSvgIcon(
                           AppIcons.timer,
                           size: 12,
-                          color: AppColors.warningFg,
+                          color: p.warningFg,
                         ),
                         const SizedBox(width: 4),
                         Text(
@@ -402,7 +411,7 @@ class _TutorialCalloutCard extends StatelessWidget {
                           style: AppTextStyles.caption.copyWith(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.warningFg,
+                            color: p.warningFg,
                             decoration: TextDecoration.none,
                           ),
                         ),
@@ -416,7 +425,7 @@ class _TutorialCalloutCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.bodyMedium.copyWith(
                       fontSize: 13,
-                      color: AppColors.textOnInput,
+                      color: p.textOnInput,
                       height: 1.4,
                       decoration: TextDecoration.none,
                     ),
@@ -440,6 +449,8 @@ class _TutorialCalloutCard extends StatelessWidget {
             height: 6,
             child: CustomPaint(
               painter: _CalloutPointerPainter(
+                fillColor: p.surfaceElevated,
+                borderColor: p.searchBorder,
                 tipX: pointerLocalX!,
                 pointsUp: true,
               ),
@@ -451,6 +462,8 @@ class _TutorialCalloutCard extends StatelessWidget {
             height: 6,
             child: CustomPaint(
               painter: _CalloutPointerPainter(
+                fillColor: p.surfaceElevated,
+                borderColor: p.searchBorder,
                 tipX: pointerLocalX!,
                 pointsUp: false,
               ),
@@ -463,10 +476,14 @@ class _TutorialCalloutCard extends StatelessWidget {
 
 class _CalloutPointerPainter extends CustomPainter {
   const _CalloutPointerPainter({
+    required this.fillColor,
+    required this.borderColor,
     required this.tipX,
     required this.pointsUp,
   });
 
+  final Color fillColor;
+  final Color borderColor;
   final double tipX;
   final bool pointsUp;
 
@@ -487,7 +504,7 @@ class _CalloutPointerPainter extends CustomPainter {
         ..lineTo(tipX + halfWidth, 0)
         ..close();
     }
-    canvas.drawPath(path, Paint()..color = AppColors.surfaceCard);
+    canvas.drawPath(path, Paint()..color = fillColor);
 
     final edgePath = Path();
     if (pointsUp) {
@@ -504,7 +521,7 @@ class _CalloutPointerPainter extends CustomPainter {
     canvas.drawPath(
       edgePath,
       Paint()
-        ..color = AppColors.searchBorder
+        ..color = borderColor
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0,
     );
@@ -512,7 +529,10 @@ class _CalloutPointerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CalloutPointerPainter oldDelegate) =>
-      oldDelegate.tipX != tipX || oldDelegate.pointsUp != pointsUp;
+      oldDelegate.fillColor != fillColor ||
+      oldDelegate.borderColor != borderColor ||
+      oldDelegate.tipX != tipX ||
+      oldDelegate.pointsUp != pointsUp;
 }
 
 /// Teks aksi `SKIP` murni tanpa bingkai tombol/ikon agar bersih dan kontras.
@@ -523,6 +543,7 @@ class _SkipTextAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Semantics(
       button: true,
       label: 'Lewati tutorial',
@@ -542,7 +563,7 @@ class _SkipTextAction extends StatelessWidget {
                   fontSize: 12.5,
                   fontWeight: FontWeight.w500,
                   letterSpacing: 1.4,
-                  color: AppColors.inkDark,
+                  color: p.inkDark,
                   decoration: TextDecoration.none,
                 ),
               ),

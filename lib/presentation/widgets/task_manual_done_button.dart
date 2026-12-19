@@ -39,12 +39,13 @@ class TaskManualDoneButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bgColor = completed ? AppColors.successBg : AppColors.bgCanvas;
+    final p = context.palette;
+    final bgColor = completed ? p.successBg : p.surfaceCanvasButton;
     final borderColor = completed
-        ? AppColors.successFg.withValues(alpha: 0.30)
-        : AppColors.searchBorder;
-    final fgColor = completed ? AppColors.successFg : AppColors.textPrimary;
-    final iconColor = completed ? AppColors.successFg : AppColors.textSecondary;
+        ? p.successFg.withValues(alpha: 0.30)
+        : p.searchBorder;
+    final fgColor = completed ? p.successFg : p.textPrimary;
+    final iconColor = completed ? p.successFg : p.textSecondary;
     final label = completed ? completedLabel : incompleteLabel;
 
     return Semantics(

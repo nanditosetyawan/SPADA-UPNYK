@@ -53,19 +53,20 @@ class MinimalDialogCloseButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Tooltip(
       message: tooltip,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,
-        child: const SizedBox(
+        child: SizedBox(
           width: 40,
           height: 40,
           child: Center(
             child: AppSvgIcon(
               AppIcons.close,
               size: 18,
-              color: AppColors.textSecondary,
+              color: p.textSecondary,
             ),
           ),
         ),
@@ -83,60 +84,69 @@ Future<void> showSpadaLoginRequiredDialog({
   String? targetUrl,
 }) async {
   if (!context.mounted) return;
+  final palette = AppPalette.of(context);
   final proceedToLogin = await showDialog<bool>(
     context: context,
     barrierDismissible: true,
-    barrierColor: AppColors.textPrimary.withValues(alpha: 0.44),
-    builder: (dialogContext) => Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380),
-        child: SoftCard(
-          elevated: true,
-          radius: AppRadii.cardRound,
-          padding: const EdgeInsets.fromLTRB(22, 16, 22, 22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Align(
-                alignment: Alignment.topRight,
-                child: MinimalDialogCloseButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(false),
+    barrierColor: palette.barrierScrim,
+    builder: (dialogContext) {
+      final p = dialogContext.palette;
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: SoftCard(
+            elevated: true,
+            backgroundColor: p.surfaceElevated,
+            radius: AppRadii.cardRound,
+            padding: const EdgeInsets.fromLTRB(22, 16, 22, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Align(
+                  alignment: Alignment.topRight,
+                  child: MinimalDialogCloseButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                  ),
                 ),
-              ),
-              const AppSvgIcon(
-                AppIcons.lock,
-                size: 40,
-                color: AppColors.accentBlue,
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'SPADA Belum Aktif',
-                textAlign: TextAlign.center,
-                style: AppTextStyles.sectionHeading,
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Silakan login terlebih dahulu',
-                textAlign: TextAlign.center,
-                style: AppTextStyles.bodyMedium,
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: PrimaryGradientButton(
-                  label: 'Login',
-                  icon: AppIcons.navLoginFill,
-                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                AppSvgIcon(
+                  AppIcons.lock,
+                  size: 40,
+                  color: p.accentBlueFg,
                 ),
-              ),
-            ],
+                const SizedBox(height: 14),
+                Text(
+                  'SPADA Belum Aktif',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.sectionHeading.copyWith(
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Silakan login terlebih dahulu',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: p.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  child: PrimaryGradientButton(
+                    label: 'Login',
+                    icon: AppIcons.navLoginFill,
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 
   if (proceedToLogin == true && context.mounted) {
@@ -178,10 +188,11 @@ Future<void> startSpadaLoginFlow({
     return;
   }
 
+  final palette = AppPalette.of(context);
   final choice = await showDialog<({bool openWeb, String? username})>(
     context: context,
     barrierDismissible: true,
-    barrierColor: AppColors.textPrimary.withValues(alpha: 0.44),
+    barrierColor: palette.barrierScrim,
     builder: (_) => _AntSavedLoginDialog(book: book),
   );
 
@@ -417,6 +428,7 @@ class _AntSavedLoginDialogState extends State<_AntSavedLoginDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final animDur = reducedMotion
@@ -431,6 +443,7 @@ class _AntSavedLoginDialogState extends State<_AntSavedLoginDialog> {
         constraints: const BoxConstraints(maxWidth: 400),
         child: SoftCard(
           elevated: true,
+          backgroundColor: p.surfaceElevated,
           radius: AppRadii.cardRound,
           padding: const EdgeInsets.fromLTRB(22, 16, 22, 22),
           child: SingleChildScrollView(
@@ -444,26 +457,29 @@ class _AntSavedLoginDialogState extends State<_AntSavedLoginDialog> {
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ),
-                const AppSvgIcon(
+                AppSvgIcon(
                   AppIcons.key,
                   size: 38,
-                  color: AppColors.accentBlue,
+                  color: p.accentBlueFg,
                 ),
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'Masuk Akun SPADA',
                   textAlign: TextAlign.center,
-                  style: AppTextStyles.sectionHeading,
+                  style: AppTextStyles.sectionHeading.copyWith(
+                    color: p.textPrimary,
+                  ),
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'Pilih akun tersimpan untuk masuk otomatis',
                   textAlign: TextAlign.center,
-                  style: AppTextStyles.bodyMedium,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: p.textSecondary,
+                  ),
                 ),
                 const SizedBox(height: 18),
 
-                // Ant Design styled <Select> trigger
                 _AntSelectTrigger(
                   creds: selected,
                   isOpen: _dropdownOpen,
@@ -471,7 +487,6 @@ class _AntSavedLoginDialogState extends State<_AntSavedLoginDialog> {
                   onTap: () => setState(() => _dropdownOpen = !_dropdownOpen),
                 ),
 
-                // Ant Design styled dropdown list (Nama & NIM saja, tanpa password)
                 AnimatedSize(
                   duration: animDur,
                   curve: Curves.easeOutCubic,
@@ -482,13 +497,13 @@ class _AntSavedLoginDialogState extends State<_AntSavedLoginDialog> {
                           margin: const EdgeInsets.only(top: 6),
                           constraints: const BoxConstraints(maxHeight: 196),
                           decoration: BoxDecoration(
-                            color: AppColors.surfaceCard,
+                            color: p.surfaceCard,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: AppColors.progressTrack,
+                              color: p.borderSubtle,
                               width: 1,
                             ),
-                            boxShadow: AppShadows.elevatedCard,
+                            boxShadow: p.elevatedCardShadow,
                           ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(10),
@@ -556,6 +571,7 @@ class _AntSelectTrigger extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final name = creds.displayName?.trim();
     final hasName = name != null && name.isNotEmpty;
 
@@ -570,16 +586,16 @@ class _AntSelectTrigger extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: AppColors.surfaceCard,
+            color: p.surfaceInput,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: isOpen ? AppColors.accentBlue : AppColors.progressTrack,
+              color: isOpen ? p.accentBlueFg : p.borderSubtle,
               width: isOpen ? 1.5 : 1.0,
             ),
             boxShadow: isOpen
                 ? <BoxShadow>[
                     BoxShadow(
-                      color: AppColors.accentBlue.withValues(alpha: 0.14),
+                      color: p.accentBlueFg.withValues(alpha: 0.16),
                       spreadRadius: 3,
                       blurRadius: 0,
                     ),
@@ -597,14 +613,19 @@ class _AntSelectTrigger extends StatelessWidget {
                       hasName ? name : 'Unknown',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
+                      style: AppTextStyles.cardTitle.copyWith(
+                        fontSize: 14,
+                        color: p.textPrimary,
+                      ),
                     ),
                     const SizedBox(height: 1),
                     Text(
                       creds.username,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption,
+                      style: AppTextStyles.caption.copyWith(
+                        color: p.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -616,7 +637,7 @@ class _AntSelectTrigger extends StatelessWidget {
                 child: AppSvgIcon(
                   AppIcons.chevronRight,
                   size: 18,
-                  color: isOpen ? AppColors.accentBlue : AppColors.textSecondary,
+                  color: isOpen ? p.accentBlueFg : p.textSecondary,
                 ),
               ),
             ],
@@ -642,11 +663,12 @@ class _AntDropdownOptionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final name = creds.displayName?.trim();
     final hasName = name != null && name.isNotEmpty;
 
     return Material(
-      color: selected ? AppColors.infoBg : Colors.transparent,
+      color: selected ? p.infoBg : Colors.transparent,
       child: InkWell(
         onTap: onTap,
         child: Padding(
@@ -664,9 +686,7 @@ class _AntDropdownOptionRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.cardTitle.copyWith(
                         fontSize: 13.5,
-                        color: selected
-                            ? AppColors.infoFg
-                            : AppColors.textPrimary,
+                        color: selected ? p.infoFg : p.textPrimary,
                       ),
                     ),
                     Text(
@@ -674,21 +694,19 @@ class _AntDropdownOptionRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption.copyWith(
-                        color: selected
-                            ? AppColors.infoFg
-                            : AppColors.textSecondary,
+                        color: selected ? p.infoFg : p.textSecondary,
                       ),
                     ),
                   ],
                 ),
               ),
               if (selected)
-                const Padding(
-                  padding: EdgeInsets.only(left: 8),
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
                   child: AppSvgIcon(
                     AppIcons.checkLarge,
                     size: 16,
-                    color: AppColors.infoFg,
+                    color: p.infoFg,
                   ),
                 ),
             ],

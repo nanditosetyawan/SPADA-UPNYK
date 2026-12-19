@@ -54,7 +54,7 @@ Future<SoundPickOutcome?> showCategorySoundPickerSheet(
   return showModalBottomSheet<SoundPickOutcome>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: AppColors.surfaceCard,
+    backgroundColor: AppPalette.of(context).surfaceElevated,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(
         top: Radius.circular(AppRadii.cardRound),
@@ -179,6 +179,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final customAsync = ref.watch(customSoundsProvider);
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final inTutorialPeek = ref.watch(
@@ -203,7 +204,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                     width: 38,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: AppColors.progressTrack,
+                      color: p.progressTrack,
                       borderRadius: BorderRadius.circular(AppRadii.pill),
                     ),
                   ),
@@ -216,17 +217,19 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                       child: Text(
                         widget.title,
                         textAlign: TextAlign.left,
-                        style: AppTextStyles.sectionHeading,
+                        style: AppTextStyles.sectionHeading.copyWith(
+                          color: p.textPrimary,
+                        ),
                       ),
                     ),
                     IconButton(
                       key: const ValueKey<String>('tutorial_sound_sheet_close'),
                       tooltip: 'Tutup',
                       onPressed: () => Navigator.of(context).pop(),
-                      icon: const AppSvgIcon(
+                      icon: AppSvgIcon(
                         AppIcons.close,
                         size: 18,
-                        color: AppColors.textPrimary,
+                        color: p.textPrimary,
                       ),
                     ),
                   ],
@@ -236,7 +239,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                   Text(
                     'Lihat opsi audio di sini atau tutup untuk melanjutkan tutorial.',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textOnInput,
+                      color: p.textOnInput,
                     ),
                   ),
                 ],
@@ -251,7 +254,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                           ? null
                           : () => _pickAndImport(fromSystemRingtone: false),
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.accentBlue,
+                        backgroundColor: p.accentBlue,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -282,8 +285,8 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                           ? null
                           : () => _pickAndImport(fromSystemRingtone: true),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.textPrimary,
-                        side: const BorderSide(color: AppColors.progressTrack),
+                        foregroundColor: p.textPrimary,
+                        side: BorderSide(color: p.borderSubtle),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
                           vertical: 12,
@@ -292,10 +295,10 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                           borderRadius: BorderRadius.circular(AppRadii.button),
                         ),
                       ),
-                      icon: const AppSvgIcon(
+                      icon: AppSvgIcon(
                         AppIcons.sound,
                         size: 17,
-                        color: AppColors.textPrimary,
+                        color: p.textPrimary,
                       ),
                       label: const Text('Nada Sistem HP'),
                     ),
@@ -304,7 +307,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
               ],
             ),
           ),
-          const Divider(height: 1, color: AppColors.dividerSoft),
+          Divider(height: 1, color: p.dividerSoft),
           Flexible(
             child: ListView(
               shrinkWrap: true,
@@ -312,7 +315,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
               children: [
                 if (widget.allowReset) ...[
                   Material(
-                    color: AppColors.bgCanvas,
+                    color: p.bgCanvas,
                     borderRadius: BorderRadius.circular(AppRadii.thumb),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
@@ -327,10 +330,10 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                         ),
                         child: Row(
                           children: [
-                            const AppSvgIcon(
+                            AppSvgIcon(
                               AppIcons.sync,
                               size: 18,
-                              color: AppColors.accentBlue,
+                              color: p.accentBlueFg,
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -338,7 +341,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                                 widget.resetLabel,
                                 style: AppTextStyles.cardTitle.copyWith(
                                   fontSize: 14,
-                                  color: AppColors.accentBlue,
+                                  color: p.accentBlueFg,
                                 ),
                               ),
                             ),
@@ -353,7 +356,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                   'Audio Kustom Anda',
                   style: AppTextStyles.caption.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
+                    color: p.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -364,15 +367,20 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                   ),
                   error: (e, _) => Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text('Gagal memuat: $e', style: AppTextStyles.body),
+                    child: Text(
+                      'Gagal memuat: $e',
+                      style: AppTextStyles.body.copyWith(color: p.textSecondary),
+                    ),
                   ),
                   data: (list) {
                     if (list.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
                         child: Text(
                           'Belum ada file audio kustom. Ketuk "Pilih File Audio" di atas.',
-                          style: AppTextStyles.body,
+                          style: AppTextStyles.body.copyWith(
+                            color: p.textSecondary,
+                          ),
                         ),
                       );
                     }
@@ -401,13 +409,13 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                   },
                 ),
                 const SizedBox(height: 10),
-                const Divider(height: 1, color: AppColors.dividerSoft),
+                Divider(height: 1, color: p.dividerSoft),
                 const SizedBox(height: 12),
                 Text(
                   'Suara Bawaan Aplikasi',
                   style: AppTextStyles.caption.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
+                    color: p.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -466,6 +474,7 @@ class _AudioChoiceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: _RadioDot(selected: selected),
@@ -473,13 +482,16 @@ class _AudioChoiceTile extends StatelessWidget {
         title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: AppTextStyles.cardTitle.copyWith(fontSize: 14.5),
+        style: AppTextStyles.cardTitle.copyWith(
+          fontSize: 14.5,
+          color: p.textPrimary,
+        ),
       ),
       subtitle: Text(
         subtitle,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: AppTextStyles.caption,
+        style: AppTextStyles.caption.copyWith(color: p.textSecondary),
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -490,17 +502,17 @@ class _AudioChoiceTile extends StatelessWidget {
             icon: AppSvgIcon(
               playing ? AppIcons.pause : AppIcons.play,
               size: 18,
-              color: AppColors.accentBlue,
+              color: p.accentBlueFg,
             ),
           ),
           if (onDelete != null)
             IconButton(
               tooltip: 'Hapus dari daftar',
               onPressed: onDelete,
-              icon: const AppSvgIcon(
+              icon: AppSvgIcon(
                 AppIcons.trash,
                 size: 18,
-                color: AppColors.dangerFg,
+                color: p.dangerFg,
               ),
             ),
         ],
@@ -517,14 +529,15 @@ class _RadioDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       width: 20,
       height: 20,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: selected ? AppColors.accentBlue : Colors.white,
+        color: selected ? p.accentBlue : p.surfaceCard,
         border: Border.all(
-          color: selected ? AppColors.accentBlue : AppColors.progressTrack,
+          color: selected ? p.accentBlue : p.borderSubtle,
           width: 2,
         ),
       ),

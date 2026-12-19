@@ -17,6 +17,7 @@ import '../widgets/notification_sound_sheet.dart';
 import '../widgets/soft_components.dart';
 import '../widgets/spada_auth_dialogs.dart';
 import '../widgets/spada_sync_dialog.dart';
+import '../widgets/theme_reveal_overlay.dart';
 import 'app_icon_picker_screen.dart';
 import 'permissions_onboarding_screen.dart';
 import 'session_logs_screen.dart';
@@ -34,8 +35,23 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final GlobalKey _themeToggleIconKey = GlobalKey();
   bool _academicExpanded = false;
   bool _savingAcademic = false;
+
+  Future<void> _toggleThemeWithReveal(BuildContext toggleContext) async {
+    final notifier = ref.read(themeModeProvider.notifier);
+    final reveal = ThemeRevealHost.maybeOf(toggleContext);
+    if (reveal != null) {
+      await reveal.triggerThemeTransition(
+        originContext: toggleContext,
+        originKey: _themeToggleIconKey,
+        applyTheme: () => notifier.toggle(),
+      );
+      return;
+    }
+    await notifier.toggle();
+  }
 
   String _engineShortLabel(BackgroundCheckPreset preset) => switch (preset) {
         BackgroundCheckPreset.eco30m => 'Hemat',
@@ -60,8 +76,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (current.showAllSemesters == showAll) return;
     setState(() => _savingAcademic = true);
     try {
-      final updated = current.copyWith(showAllSemesters: showAll);
-      await vault.writeSecurityConfig(updated);
+      final updated = await vault.updateSecurityConfig(
+        (cur) => cur.copyWith(showAllSemesters: showAll),
+      );
       ref.invalidate(appSecurityConfigProvider);
       await ref.read(appSecurityConfigProvider.future).catchError((_) => updated);
       invalidateSpadaAcademicProviders(ref, widget.site.id);
@@ -129,13 +146,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final activeIconId =
         ref.watch(activeAppIconProvider).value ?? securityConfig.appIconId;
     final activeIcon = AppIconCatalog.byId(activeIconId);
+    final p = context.palette;
+    final themeMode = ref.watch(themeModeProvider);
+    final isDarkMode = themeMode == ThemeMode.dark;
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final animDuration = reduceMotion
         ? const Duration(milliseconds: 1)
         : const Duration(milliseconds: 220);
 
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       body: Column(
         children: [
           SoftSubPageHeader(
@@ -171,26 +191,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         key: TutorialTargets.keyOf(
                           TutorialTargetId.settingsAutoSyncSwitch,
                         ),
-                        child: SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text(
-                            'Auto-Cek Latar',
-                            style: AppTextStyles.cardTitle,
+                        child: Theme(
+                          data: Theme.of(context).copyWith(
+                            splashFactory: NoSplash.splashFactory,
+                            splashColor: Colors.transparent,
+                            highlightColor: Colors.transparent,
+                            hoverColor: Colors.transparent,
+                            focusColor: Colors.transparent,
                           ),
-                          value: serviceStatus.isRunning,
-                          activeThumbColor: Colors.white,
-                          activeTrackColor: AppColors.accentBlue,
-                          onChanged: serviceStatus.isBusy
-                              ? null
-                              : (_) {
-                                  final nextActive = !serviceStatus.isRunning;
-                                  unawaited(serviceNotifier.toggle());
-                                  ref
-                                      .read(tutorialProvider.notifier)
-                                      .completeAutoSyncStep(
-                                        autoSyncActive: nextActive,
-                                      );
-                                },
+                          child: SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            tileColor: Colors.transparent,
+                            selectedTileColor: Colors.transparent,
+                            title: Text(
+                              'Auto-Cek Latar',
+                              style: AppTextStyles.cardTitle.copyWith(
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            value: serviceStatus.isRunning,
+                            activeThumbColor: Colors.white,
+                            activeTrackColor: p.accentBlue,
+                            onChanged: serviceStatus.isBusy
+                                ? null
+                                : (_) {
+                                    final nextActive =
+                                        !serviceStatus.isRunning;
+                                    unawaited(serviceNotifier.toggle());
+                                    ref
+                                        .read(tutorialProvider.notifier)
+                                        .completeAutoSyncStep(
+                                          autoSyncActive: nextActive,
+                                        );
+                                  },
+                          ),
                         ),
                       ),
                       TweenAnimationBuilder<double>(
@@ -232,14 +266,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const SizedBox(height: 6),
-                              const Divider(
+                              Divider(
                                 height: 1,
-                                color: AppColors.dividerSoft,
+                                color: p.dividerSoft,
                               ),
                               const SizedBox(height: 12),
-                              const Text(
+                              Text(
                                 'Mesin',
-                                style: AppTextStyles.cardTitle,
+                                style: AppTextStyles.cardTitle.copyWith(
+                                  color: p.textPrimary,
+                                ),
                               ),
                               const SizedBox(height: 10),
                               for (final opt in BackgroundCheckPreset.values)
@@ -292,6 +328,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTextStyles.cardTitle.copyWith(
                                     fontSize: 15,
+                                    color: p.textPrimary,
                                   ),
                                 ),
                               ),
@@ -302,7 +339,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   showAllSemesters ? 'Semua' : 'Semester Ini',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyles.caption,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: p.textSecondary,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -310,10 +349,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 turns: _academicExpanded ? 0.25 : 0.0,
                                 duration: animDuration,
                                 curve: Curves.easeOutCubic,
-                                child: const AppSvgIcon(
+                                child: AppSvgIcon(
                                   AppIcons.chevronRight,
                                   size: 18,
-                                  color: AppColors.textSecondary,
+                                  color: p.textSecondary,
                                 ),
                               ),
                             ],
@@ -330,15 +369,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   const SizedBox(height: 14),
-                                  const Divider(
+                                  Divider(
                                     height: 1,
-                                    color: AppColors.dividerSoft,
+                                    color: p.dividerSoft,
                                   ),
                                   const SizedBox(height: 12),
                                   Text(
                                     'Tampilan Semester',
                                     style: AppTextStyles.caption.copyWith(
                                       fontWeight: FontWeight.w600,
+                                      color: p.textSecondary,
                                     ),
                                   ),
                                   const SizedBox(height: 10),
@@ -386,8 +426,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 borderRadius: BorderRadius.circular(7),
                                 border: Border.all(
                                   color: activeIcon.isDark
-                                      ? AppColors.dividerSoft
-                                      : AppColors.searchBorder,
+                                      ? p.dividerSoft
+                                      : p.searchBorder,
                                   width: 1,
                                 ),
                               ),
@@ -397,8 +437,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 fit: BoxFit.cover,
                                 cacheWidth: 120,
                                 filterQuality: FilterQuality.high,
-                                errorBuilder: (_, __, ___) => const ColoredBox(
-                                  color: AppColors.trackEmpty,
+                                errorBuilder: (_, __, ___) => ColoredBox(
+                                  color: p.trackEmpty,
                                 ),
                               ),
                             ),
@@ -409,7 +449,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 activeIcon.label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.caption,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: p.textSecondary,
+                                ),
                               ),
                             ),
                           ],
@@ -420,7 +462,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ),
                         ),
                       ),
-                      const Divider(height: 1, color: AppColors.dividerSoft),
+                      Divider(height: 1, color: p.dividerSoft),
+                      Builder(
+                        builder: (toggleContext) => _ThemeToggleRow(
+                          iconKey: _themeToggleIconKey,
+                          isDark: isDarkMode,
+                          reduceMotion: reduceMotion,
+                          onToggle: () => _toggleThemeWithReveal(toggleContext),
+                        ),
+                      ),
+                      Divider(height: 1, color: p.dividerSoft),
                       KeyedSubtree(
                         key: TutorialTargets.keyOf(
                           TutorialTargetId.settingsNotifRow,
@@ -444,7 +495,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           },
                         ),
                       ),
-                      const Divider(height: 1, color: AppColors.dividerSoft),
+                      Divider(height: 1, color: p.dividerSoft),
                       _SettingNavRow(
                         title: 'Izin Sistem',
                         onTap: () => Navigator.of(context).push(
@@ -454,7 +505,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ),
                         ),
                       ),
-                      const Divider(height: 1, color: AppColors.dividerSoft),
+                      Divider(height: 1, color: p.dividerSoft),
                       _SettingNavRow(
                         title: 'Log Sesi',
                         onTap: () => Navigator.of(context).push(
@@ -463,7 +514,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ),
                         ),
                       ),
-                      const Divider(height: 1, color: AppColors.dividerSoft),
+                      Divider(height: 1, color: p.dividerSoft),
                       _SettingNavRow(
                         title: 'S&K',
                         onTap: () => Navigator.of(context).push(
@@ -503,11 +554,15 @@ class _SettingOptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       margin: EdgeInsets.only(bottom: bottomMargin),
       decoration: BoxDecoration(
-        color: selected ? AppColors.infoBg : AppColors.bgCanvas,
+        color: selected ? p.infoBg : p.surfaceCanvasButton,
         borderRadius: BorderRadius.circular(AppRadii.thumb),
+        border: Border.all(
+          color: selected ? p.accentBlueFg.withValues(alpha: 0.35) : p.cardBorder,
+        ),
       ),
       child: Material(
         color: Colors.transparent,
@@ -515,6 +570,12 @@ class _SettingOptionTile extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: enabled ? onTap : null,
+          splashFactory: NoSplash.splashFactory,
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          overlayColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
@@ -524,11 +585,9 @@ class _SettingOptionTile extends StatelessWidget {
                   height: 20,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: selected ? AppColors.accentBlue : Colors.white,
+                    color: selected ? p.accentBlue : p.surfaceCard,
                     border: Border.all(
-                      color: selected
-                          ? AppColors.accentBlue
-                          : AppColors.progressTrack,
+                      color: selected ? p.accentBlue : p.borderSubtle,
                       width: 2,
                     ),
                   ),
@@ -551,9 +610,7 @@ class _SettingOptionTile extends StatelessWidget {
                         label,
                         style: AppTextStyles.cardTitle.copyWith(
                           fontSize: 13.5,
-                          color: selected
-                              ? AppColors.infoFg
-                              : AppColors.textPrimary,
+                          color: selected ? p.infoFg : p.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -563,15 +620,115 @@ class _SettingOptionTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 11.5,
-                          color: selected
-                              ? AppColors.infoFg
-                              : AppColors.textSecondary,
+                          color: selected ? p.infoFg : p.textSecondary,
                         ),
                       ),
                     ],
                   ),
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemeToggleRow extends StatelessWidget {
+  const _ThemeToggleRow({
+    required this.iconKey,
+    required this.isDark,
+    required this.reduceMotion,
+    required this.onToggle,
+  });
+
+  final GlobalKey iconKey;
+  final bool isDark;
+  final bool reduceMotion;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final statusLabel = isDark ? 'Gelap' : 'Terang';
+    final iconTint = isDark ? p.accentBlueFg : p.warningFg;
+
+    return Semantics(
+      button: true,
+      toggled: isDark,
+      label: 'Tema aplikasi, $statusLabel',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadii.thumb),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey<String>('settings_theme_toggle'),
+          onTap: onToggle,
+          borderRadius: BorderRadius.circular(AppRadii.thumb),
+          splashFactory: NoSplash.splashFactory,
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          overlayColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      statusLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.cardTitle.copyWith(
+                        fontSize: 14.5,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  KeyedSubtree(
+                    key: iconKey,
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: Center(
+                        child: AnimatedSwitcher(
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 360),
+                          switchInCurve: Curves.easeOutBack,
+                          switchOutCurve: Curves.easeIn,
+                          transitionBuilder: (child, animation) {
+                            if (reduceMotion) return child;
+                            return RotationTransition(
+                              turns: Tween<double>(begin: 0.72, end: 1.0)
+                                  .animate(animation),
+                              child: ScaleTransition(
+                                scale: Tween<double>(begin: 0.55, end: 1.0)
+                                    .animate(animation),
+                                child: FadeTransition(
+                                  opacity: animation,
+                                  child: child,
+                                ),
+                              ),
+                            );
+                          },
+                          child: AppSvgIcon(
+                            isDark ? AppIcons.moon : AppIcons.sun,
+                            key: ValueKey<bool>(isDark),
+                            size: 20,
+                            color: iconTint,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -593,9 +750,16 @@ class _SettingNavRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppRadii.thumb),
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
+      hoverColor: Colors.transparent,
+      focusColor: Colors.transparent,
+      overlayColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
         child: Row(
@@ -605,7 +769,10 @@ class _SettingNavRow extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.cardTitle.copyWith(fontSize: 14.5),
+                style: AppTextStyles.cardTitle.copyWith(
+                  fontSize: 14.5,
+                  color: p.textPrimary,
+                ),
               ),
             ),
             if (trailing != null) ...[
@@ -613,10 +780,10 @@ class _SettingNavRow extends StatelessWidget {
               Flexible(flex: 0, child: trailing!),
             ],
             const SizedBox(width: 8),
-            const AppSvgIcon(
+            AppSvgIcon(
               AppIcons.chevronRight,
               size: 18,
-              color: AppColors.textSecondary,
+              color: p.textSecondary,
             ),
           ],
         ),

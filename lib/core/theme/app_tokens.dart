@@ -409,7 +409,13 @@ abstract final class AppTextStyles {
 }
 
 abstract final class AppTheme {
-  static ThemeData light() {
+  static final ThemeData _lightTheme = _buildLight();
+  static final ThemeData _darkTheme = _buildDark();
+
+  static ThemeData light() => _lightTheme;
+  static ThemeData dark() => _darkTheme;
+
+  static ThemeData _buildLight() {
     const scheme = ColorScheme.light(
       primary: AppColors.accentBlue,
       onPrimary: Colors.white,
@@ -544,6 +550,7 @@ abstract final class AppTheme {
         behavior: SnackBarBehavior.floating,
         backgroundColor: AppColors.textPrimary,
         contentTextStyle: AppTextStyles.body.copyWith(color: Colors.white),
+        actionTextColor: AppPalette.light.snackBarActionFg,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.thumb),
         ),
@@ -589,7 +596,763 @@ abstract final class AppTheme {
           ),
         ),
       ),
+      extensions: const <ThemeExtension<dynamic>>[AppPalette.light],
     );
   }
+
+  static ThemeData _buildDark() {
+    const p = AppPalette.dark;
+    final scheme = ColorScheme.dark(
+      primary: p.accentBlue,
+      onPrimary: Colors.white,
+      primaryContainer: p.infoBg,
+      onPrimaryContainer: p.infoFg,
+      secondary: p.accentOrangeDark,
+      onSecondary: Colors.white,
+      secondaryContainer: p.warningBg,
+      onSecondaryContainer: p.warningFg,
+      tertiary: p.accentPurpleFg,
+      surface: p.surfaceCard,
+      surfaceContainerLowest: p.bgCanvas,
+      surfaceContainerLow: p.surfaceCard,
+      surfaceContainer: p.surfaceElevated,
+      surfaceContainerHigh: p.surfaceInput,
+      surfaceContainerHighest: p.trackEmpty,
+      onSurface: p.textPrimary,
+      onSurfaceVariant: p.textSecondary,
+      error: p.dangerFg,
+      onError: const Color(0xFF1F0A10),
+      outline: p.borderSubtle,
+      outlineVariant: p.dividerSoft,
+    );
+
+    final baseText = Typography.englishLike2021.apply(
+      fontFamily: AppTextStyles.fontFamily,
+      bodyColor: p.textPrimary,
+      displayColor: p.textPrimary,
+    );
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: p.bgCanvas,
+      fontFamily: AppTextStyles.fontFamily,
+      textTheme: baseText.copyWith(
+        headlineMedium: AppTextStyles.displayTitle.copyWith(color: p.textPrimary),
+        headlineSmall: AppTextStyles.sectionHeading.copyWith(color: p.textPrimary),
+        titleLarge: AppTextStyles.sectionHeading.copyWith(color: p.textPrimary),
+        titleMedium: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
+        titleSmall: AppTextStyles.cardTitle.copyWith(
+          fontSize: 14,
+          color: p.textPrimary,
+        ),
+        bodyLarge: AppTextStyles.body.copyWith(color: p.textPrimary),
+        bodyMedium: AppTextStyles.body.copyWith(color: p.textSecondary),
+        bodySmall: AppTextStyles.caption.copyWith(color: p.textSecondary),
+        labelLarge: TextStyle(
+          fontFamily: AppTextStyles.fontFamily,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: p.textPrimary,
+        ),
+        labelMedium: TextStyle(
+          fontFamily: AppTextStyles.fontFamily,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: p.textSecondary,
+        ),
+        labelSmall: TextStyle(
+          fontFamily: AppTextStyles.fontFamily,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: p.textSecondary,
+        ),
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: p.bgCanvas,
+        foregroundColor: p.textPrimary,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleTextStyle: TextStyle(
+          fontFamily: AppTextStyles.fontFamily,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          color: p.textPrimary,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: p.surfaceCard,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          side: BorderSide(color: p.cardBorder),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: p.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.cardLarge),
+          side: BorderSide(color: p.borderSubtle),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: p.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppRadii.cardLarge),
+          ),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: p.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.button),
+          side: BorderSide(color: p.borderSubtle),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: p.dividerSoft,
+        thickness: 1,
+        space: 1,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: p.surfaceInput,
+        hintStyle: AppTextStyles.body.copyWith(color: p.textSecondary),
+        labelStyle: AppTextStyles.caption.copyWith(color: p.textOnInput),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadii.thumb),
+          borderSide: BorderSide(color: p.borderSubtle, width: 1),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadii.thumb),
+          borderSide: BorderSide(color: p.borderSubtle, width: 1),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadii.thumb),
+          borderSide: BorderSide(color: p.accentBlueFg, width: 1.5),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: p.snackBarBg,
+        contentTextStyle: AppTextStyles.body.copyWith(color: p.textPrimary),
+        actionTextColor: p.snackBarActionFg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.thumb),
+          side: BorderSide(color: p.borderSubtle),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: p.accentBlue,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(0, 44),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.button),
+          ),
+          textStyle: const TextStyle(
+            fontFamily: AppTextStyles.fontFamily,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: p.textPrimary,
+          minimumSize: const Size(0, 44),
+          side: BorderSide(color: p.borderSubtle),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.button),
+          ),
+          textStyle: const TextStyle(
+            fontFamily: AppTextStyles.fontFamily,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: p.accentBlueFg,
+          minimumSize: const Size(44, 44),
+          textStyle: const TextStyle(
+            fontFamily: AppTextStyles.fontFamily,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      extensions: const <ThemeExtension<dynamic>>[AppPalette.dark],
+    );
+  }
+}
+
+/// Token warna semantik berbasis tema untuk mendukung Mode Terang & Gelap terpusat.
+@immutable
+class AppPalette extends ThemeExtension<AppPalette> {
+  const AppPalette({
+    required this.isDark,
+    required this.bgCanvas,
+    required this.surfaceCard,
+    required this.surfaceElevated,
+    required this.surfaceCanvasButton,
+    required this.surfaceInput,
+    required this.searchSurfaceTop,
+    required this.searchSurfaceBottom,
+    required this.searchBorder,
+    required this.searchBorderFocused,
+    required this.trackEmpty,
+    required this.progressTrack,
+    required this.dividerSoft,
+    required this.borderSubtle,
+    required this.cardBorder,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.textOnInput,
+    required this.textMuted,
+    required this.inkDark,
+    required this.barrierScrim,
+    required this.accentBlue,
+    required this.accentBlueFg,
+    required this.accentBlueLight,
+    required this.accentBlueDark,
+    required this.accentOrange,
+    required this.accentOrangeLight,
+    required this.accentOrangeDark,
+    required this.accentOrangeFg,
+    required this.accentPurple,
+    required this.accentPurpleFg,
+    required this.accentPink,
+    required this.accentPinkFg,
+    required this.accentSky,
+    required this.accentSkyFg,
+    required this.successBg,
+    required this.successFg,
+    required this.warningBg,
+    required this.warningFg,
+    required this.dangerBg,
+    required this.dangerFg,
+    required this.infoBg,
+    required this.infoFg,
+    required this.portalBannerBorder,
+    required this.portalIconBg,
+    required this.portalIconRing,
+    required this.portalTopBase,
+    required this.portalWashSky,
+    required this.portalWashPeriwinkle,
+    required this.portalWashApricot,
+    required this.portalWashBlueGlow,
+    required this.glassHighlight,
+    required this.onAccentWhite,
+    required this.mediaPlateBg,
+    required this.deadlineBorderWarm,
+    required this.deadlineBorderUrgent,
+    required this.deadlineBorderSuccess,
+    required this.deadlineWashAmber,
+    required this.deadlineWashCoral,
+    required this.deadlineWashInfo,
+    required this.deadlineWashSuccess,
+    required this.deadlineWashMint,
+    required this.deadlineWarningIcon,
+    required this.deadlineSuccessIcon,
+    required this.deadlineSuccessText,
+    required this.lockCrestRing,
+    required this.lockCrestRingOuter,
+    required this.lockCrestPlateFill,
+    required this.lockCrestPaperFill,
+    required this.lockCrestApricotFill,
+    required this.lockCrestPeriwinkleFill,
+    required this.skeletonBase,
+    required this.skeletonSoft,
+    required this.skeletonHighlight,
+    required this.chartInactiveLine,
+    required this.tutorialScrim,
+    required this.snackBarBg,
+    required this.snackBarActionFg,
+    required this.navbarBg,
+    required this.navbarBorder,
+    required this.navbarActiveOrangeStart,
+    required this.navbarActiveOrangeEnd,
+    required this.cardShadow,
+    required this.cardPressedShadow,
+    required this.elevatedCardShadow,
+    required this.floatingNavbarShadow,
+    required this.searchBarShadow,
+    required this.searchBarFocusedShadow,
+  });
+
+  final bool isDark;
+  final Color bgCanvas;
+  final Color surfaceCard;
+  final Color surfaceElevated;
+  final Color surfaceCanvasButton;
+  final Color surfaceInput;
+  final Color searchSurfaceTop;
+  final Color searchSurfaceBottom;
+  final Color searchBorder;
+  final Color searchBorderFocused;
+  final Color trackEmpty;
+  final Color progressTrack;
+  final Color dividerSoft;
+  final Color borderSubtle;
+  final Color cardBorder;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color textOnInput;
+  final Color textMuted;
+  final Color inkDark;
+  final Color barrierScrim;
+  final Color accentBlue;
+  final Color accentBlueFg;
+  final Color accentBlueLight;
+  final Color accentBlueDark;
+  final Color accentOrange;
+  final Color accentOrangeLight;
+  final Color accentOrangeDark;
+  final Color accentOrangeFg;
+  final Color accentPurple;
+  final Color accentPurpleFg;
+  final Color accentPink;
+  final Color accentPinkFg;
+  final Color accentSky;
+  final Color accentSkyFg;
+  final Color successBg;
+  final Color successFg;
+  final Color warningBg;
+  final Color warningFg;
+  final Color dangerBg;
+  final Color dangerFg;
+  final Color infoBg;
+  final Color infoFg;
+  final Color portalBannerBorder;
+  final Color portalIconBg;
+  final Color portalIconRing;
+  final Color portalTopBase;
+  final Color portalWashSky;
+  final Color portalWashPeriwinkle;
+  final Color portalWashApricot;
+  final Color portalWashBlueGlow;
+  final Color glassHighlight;
+  final Color onAccentWhite;
+  final Color mediaPlateBg;
+  final Color deadlineBorderWarm;
+  final Color deadlineBorderUrgent;
+  final Color deadlineBorderSuccess;
+  final Color deadlineWashAmber;
+  final Color deadlineWashCoral;
+  final Color deadlineWashInfo;
+  final Color deadlineWashSuccess;
+  final Color deadlineWashMint;
+  final Color deadlineWarningIcon;
+  final Color deadlineSuccessIcon;
+  final Color deadlineSuccessText;
+  final Color lockCrestRing;
+  final Color lockCrestRingOuter;
+  final Color lockCrestPlateFill;
+  final Color lockCrestPaperFill;
+  final Color lockCrestApricotFill;
+  final Color lockCrestPeriwinkleFill;
+  final Color skeletonBase;
+  final Color skeletonSoft;
+  final Color skeletonHighlight;
+  final Color chartInactiveLine;
+  final Color tutorialScrim;
+  final Color snackBarBg;
+  final Color snackBarActionFg;
+  final Color navbarBg;
+  final Color navbarBorder;
+  final Color navbarActiveOrangeStart;
+  final Color navbarActiveOrangeEnd;
+  final List<BoxShadow> cardShadow;
+  final List<BoxShadow> cardPressedShadow;
+  final List<BoxShadow> elevatedCardShadow;
+  final List<BoxShadow> floatingNavbarShadow;
+  final List<BoxShadow> searchBarShadow;
+  final List<BoxShadow> searchBarFocusedShadow;
+
+  /// Memetakan warna kategori jenuh menjadi warna teks yang lulus kontras AA
+  /// pada kartu tema aktif.
+  Color resolveCategoryFg(Color accent) {
+    final argb = accent.toARGB32();
+    if (argb == AppColors.accentPurple.toARGB32() ||
+        argb == AppColors.accentPurpleFg.toARGB32()) {
+      return accentPurpleFg;
+    }
+    if (argb == AppColors.accentPink.toARGB32() ||
+        argb == AppColors.accentPinkFg.toARGB32()) {
+      return accentPinkFg;
+    }
+    if (argb == AppColors.accentOrange.toARGB32() ||
+        argb == AppColors.accentOrangeDark.toARGB32() ||
+        argb == AppColors.accentOrangeFg.toARGB32()) {
+      return accentOrangeFg;
+    }
+    if (argb == AppColors.accentSky.toARGB32() ||
+        argb == AppColors.accentSkyFg.toARGB32()) {
+      return accentSkyFg;
+    }
+    if (argb == AppColors.accentBlue.toARGB32() ||
+        argb == AppColors.accentBlueLight.toARGB32() ||
+        argb == AppColors.accentBlueDark.toARGB32()) {
+      return accentBlueFg;
+    }
+    return isDark ? Color.lerp(accent, Colors.white, 0.35)! : accent;
+  }
+
+  static AppPalette of(BuildContext context) {
+    final ext = Theme.of(context).extension<AppPalette>();
+    if (ext != null) return ext;
+    return Theme.of(context).brightness == Brightness.dark ? dark : light;
+  }
+
+  static const AppPalette light = AppPalette(
+    isDark: false,
+    bgCanvas: AppColors.bgCanvas,
+    surfaceCard: AppColors.surfaceCard,
+    surfaceElevated: AppColors.surfaceCard,
+    surfaceCanvasButton: AppColors.surfaceCanvasButton,
+    surfaceInput: AppColors.surfaceInput,
+    searchSurfaceTop: AppColors.searchSurfaceTop,
+    searchSurfaceBottom: AppColors.searchSurfaceBottom,
+    searchBorder: AppColors.searchBorder,
+    searchBorderFocused: AppColors.searchBorderFocused,
+    trackEmpty: AppColors.trackEmpty,
+    progressTrack: AppColors.progressTrack,
+    dividerSoft: AppColors.dividerSoft,
+    borderSubtle: AppColors.progressTrack,
+    cardBorder: Colors.transparent,
+    textPrimary: AppColors.textPrimary,
+    textSecondary: AppColors.textSecondary,
+    textOnInput: AppColors.textOnInput,
+    textMuted: AppColors.textMuted,
+    inkDark: AppColors.inkDark,
+    barrierScrim: Color(0x660F172A),
+    accentBlue: AppColors.accentBlue,
+    accentBlueFg: AppColors.accentBlue,
+    accentBlueLight: AppColors.accentBlueLight,
+    accentBlueDark: AppColors.accentBlueDark,
+    accentOrange: AppColors.accentOrange,
+    accentOrangeLight: AppColors.accentOrangeLight,
+    accentOrangeDark: AppColors.accentOrangeDark,
+    accentOrangeFg: AppColors.accentOrangeFg,
+    accentPurple: AppColors.accentPurple,
+    accentPurpleFg: AppColors.accentPurpleFg,
+    accentPink: AppColors.accentPink,
+    accentPinkFg: AppColors.accentPinkFg,
+    accentSky: AppColors.accentSky,
+    accentSkyFg: AppColors.accentSkyFg,
+    successBg: AppColors.successBg,
+    successFg: AppColors.successFg,
+    warningBg: AppColors.warningBg,
+    warningFg: AppColors.warningFg,
+    dangerBg: AppColors.dangerBg,
+    dangerFg: AppColors.dangerFg,
+    infoBg: AppColors.infoBg,
+    infoFg: AppColors.infoFg,
+    portalBannerBorder: AppColors.portalBannerBorder,
+    portalIconBg: AppColors.portalIconBg,
+    portalIconRing: AppColors.portalIconRing,
+    portalTopBase: AppColors.portalTopBase,
+    portalWashSky: AppColors.portalWashSky,
+    portalWashPeriwinkle: AppColors.portalWashPeriwinkle,
+    portalWashApricot: AppColors.portalWashApricot,
+    portalWashBlueGlow: AppColors.portalWashBlueGlow,
+    glassHighlight: Colors.white,
+    onAccentWhite: Colors.white,
+    mediaPlateBg: Colors.white,
+    deadlineBorderWarm: AppColors.deadlineBorderWarm,
+    deadlineBorderUrgent: AppColors.deadlineBorderUrgent,
+    deadlineBorderSuccess: AppColors.deadlineBorderSuccess,
+    deadlineWashAmber: AppColors.deadlineWashAmber,
+    deadlineWashCoral: AppColors.deadlineWashCoral,
+    deadlineWashInfo: AppColors.deadlineWashInfo,
+    deadlineWashSuccess: AppColors.deadlineWashSuccess,
+    deadlineWashMint: AppColors.deadlineWashMint,
+    deadlineWarningIcon: AppColors.deadlineWarningIcon,
+    deadlineSuccessIcon: AppColors.deadlineSuccessIcon,
+    deadlineSuccessText: AppColors.deadlineSuccessText,
+    lockCrestRing: AppColors.lockCrestRing,
+    lockCrestRingOuter: AppColors.lockCrestRingOuter,
+    lockCrestPlateFill: AppColors.lockCrestPlateFill,
+    lockCrestPaperFill: AppColors.lockCrestPaperFill,
+    lockCrestApricotFill: AppColors.lockCrestApricotFill,
+    lockCrestPeriwinkleFill: AppColors.lockCrestPeriwinkleFill,
+    skeletonBase: AppColors.skeletonBase,
+    skeletonSoft: AppColors.skeletonSoft,
+    skeletonHighlight: AppColors.skeletonHighlight,
+    chartInactiveLine: AppColors.chartInactiveLine,
+    tutorialScrim: AppColors.tutorialScrim,
+    snackBarBg: AppColors.textPrimary,
+    snackBarActionFg: Color(0xFF7DD3FC),
+    navbarBg: AppColors.surfaceCard,
+    navbarBorder: AppColors.progressTrack,
+    navbarActiveOrangeStart: AppColors.accentOrangeLight,
+    navbarActiveOrangeEnd: AppColors.accentOrangeDark,
+    cardShadow: AppShadows.card,
+    cardPressedShadow: AppShadows.cardPressed,
+    elevatedCardShadow: AppShadows.elevatedCard,
+    floatingNavbarShadow: AppShadows.floatingNavbar,
+    searchBarShadow: AppShadows.searchBar3d,
+    searchBarFocusedShadow: AppShadows.searchBar3dFocused,
+  );
+
+  static const AppPalette dark = AppPalette(
+    isDark: true,
+    bgCanvas: Color(0xFF0D1117),
+    surfaceCard: Color(0xFF161B26),
+    surfaceElevated: Color(0xFF1E2534),
+    surfaceCanvasButton: Color(0xFF1B2230),
+    surfaceInput: Color(0xFF1F2737),
+    searchSurfaceTop: Color(0xFF1A2130),
+    searchSurfaceBottom: Color(0xFF161B26),
+    searchBorder: Color(0xFF2D394E),
+    searchBorderFocused: Color(0x9960A5FA),
+    trackEmpty: Color(0xFF232D3F),
+    progressTrack: Color(0xFF283347),
+    dividerSoft: Color(0xFF222B3B),
+    borderSubtle: Color(0xFF283449),
+    cardBorder: Color(0xFF232D3F),
+    textPrimary: Color(0xFFF1F5F9),
+    textSecondary: Color(0xFF94A3B8),
+    textOnInput: Color(0xFFCBD5E1),
+    textMuted: Color(0xFF8494AA),
+    inkDark: Color(0xFFF8FAFC),
+    barrierScrim: Color(0xB305080F),
+    accentBlue: Color(0xFF2563EB),
+    accentBlueFg: Color(0xFF60A5FA),
+    accentBlueLight: Color(0xFF3B82F6),
+    accentBlueDark: Color(0xFF1D4ED8),
+    accentOrange: Color(0xFFFB923C),
+    accentOrangeLight: Color(0xFFFDBA74),
+    accentOrangeDark: Color(0xFFEA580C),
+    accentOrangeFg: Color(0xFFFDBA74),
+    accentPurple: Color(0xFFA78BFA),
+    accentPurpleFg: Color(0xFFC4B5FD),
+    accentPink: Color(0xFFF472B6),
+    accentPinkFg: Color(0xFFF9A8D4),
+    accentSky: Color(0xFF38BDF8),
+    accentSkyFg: Color(0xFF7DD3FC),
+    successBg: Color(0xFF102920),
+    successFg: Color(0xFF34D399),
+    warningBg: Color(0xFF2B1D0E),
+    warningFg: Color(0xFFFBBF24),
+    dangerBg: Color(0xFF2D141C),
+    dangerFg: Color(0xFFFB7185),
+    infoBg: Color(0xFF14233E),
+    infoFg: Color(0xFF60A5FA),
+    portalBannerBorder: Color(0xFF263144),
+    portalIconBg: Color(0xFF172540),
+    portalIconRing: Color(0xFF263E6B),
+    portalTopBase: Color(0xFF162338),
+    portalWashSky: Color(0xFF245582),
+    portalWashPeriwinkle: Color(0xFF3B4485),
+    portalWashApricot: Color(0xFF7C4722),
+    portalWashBlueGlow: Color(0xFF265CA0),
+    glassHighlight: Color(0x2EFFFFFF),
+    onAccentWhite: Colors.white,
+    mediaPlateBg: Color(0xFFF1F5F9),
+    deadlineBorderWarm: Color(0xFF3F2D21),
+    deadlineBorderUrgent: Color(0xFF47232C),
+    deadlineBorderSuccess: Color(0xFF1E3D2E),
+    deadlineWashAmber: Color(0xFF3D2716),
+    deadlineWashCoral: Color(0xFF421D26),
+    deadlineWashInfo: Color(0xFF192B4A),
+    deadlineWashSuccess: Color(0xFF143324),
+    deadlineWashMint: Color(0xFF123528),
+    deadlineWarningIcon: Color(0xFFFB923C),
+    deadlineSuccessIcon: Color(0xFF4ADE80),
+    deadlineSuccessText: Color(0xFF4ADE80),
+    lockCrestRing: Color(0xFF24385B),
+    lockCrestRingOuter: Color(0xFF1E2C45),
+    lockCrestPlateFill: Color(0xFF182438),
+    lockCrestPaperFill: Color(0xFF1B2333),
+    lockCrestApricotFill: Color(0xFF2B1F16),
+    lockCrestPeriwinkleFill: Color(0xFF1E223A),
+    skeletonBase: Color(0xFF1E2636),
+    skeletonSoft: Color(0xFF252E40),
+    skeletonHighlight: Color(0xFF323E54),
+    chartInactiveLine: Color(0xFF3B4861),
+    tutorialScrim: Color(0xE0070B12),
+    snackBarBg: Color(0xFF252F42),
+    snackBarActionFg: Color(0xFF7DD3FC),
+    navbarBg: Color(0xFF181F2D),
+    navbarBorder: Color(0xFF283449),
+    navbarActiveOrangeStart: Color(0xFFC94A09),
+    navbarActiveOrangeEnd: Color(0xFFB33D05),
+    cardShadow: <BoxShadow>[
+      BoxShadow(
+        color: Color(0x47000000),
+        offset: Offset(0, 8),
+        blurRadius: 24,
+      ),
+    ],
+    cardPressedShadow: <BoxShadow>[
+      BoxShadow(
+        color: Color(0x33000000),
+        offset: Offset(0, 4),
+        blurRadius: 12,
+      ),
+    ],
+    elevatedCardShadow: <BoxShadow>[
+      BoxShadow(
+        color: Color(0x66000000),
+        offset: Offset(0, 14),
+        blurRadius: 34,
+      ),
+    ],
+    floatingNavbarShadow: <BoxShadow>[
+      BoxShadow(
+        color: Color(0x66000000),
+        offset: Offset(0, 12),
+        blurRadius: 30,
+      ),
+      BoxShadow(
+        color: Color(0x33000000),
+        offset: Offset(0, 2),
+        blurRadius: 8,
+      ),
+    ],
+    searchBarShadow: <BoxShadow>[
+      BoxShadow(
+        color: Color(0x4D000000),
+        offset: Offset(0, 6),
+        blurRadius: 18,
+        spreadRadius: -2,
+      ),
+    ],
+    searchBarFocusedShadow: <BoxShadow>[
+      BoxShadow(
+        color: Color(0x3D3B82F6),
+        offset: Offset(0, 0),
+        blurRadius: 0,
+        spreadRadius: 3,
+      ),
+      BoxShadow(
+        color: Color(0x66000000),
+        offset: Offset(0, 8),
+        blurRadius: 22,
+        spreadRadius: -3,
+      ),
+    ],
+  );
+
+  @override
+  AppPalette copyWith({bool? isDark}) {
+    if (isDark == null) return this;
+    return isDark ? dark : light;
+  }
+
+  @override
+  AppPalette lerp(ThemeExtension<AppPalette>? other, double t) {
+    if (other is! AppPalette) return this;
+    return AppPalette(
+      isDark: t < 0.5 ? isDark : other.isDark,
+      bgCanvas: Color.lerp(bgCanvas, other.bgCanvas, t)!,
+      surfaceCard: Color.lerp(surfaceCard, other.surfaceCard, t)!,
+      surfaceElevated: Color.lerp(surfaceElevated, other.surfaceElevated, t)!,
+      surfaceCanvasButton: Color.lerp(surfaceCanvasButton, other.surfaceCanvasButton, t)!,
+      surfaceInput: Color.lerp(surfaceInput, other.surfaceInput, t)!,
+      searchSurfaceTop: Color.lerp(searchSurfaceTop, other.searchSurfaceTop, t)!,
+      searchSurfaceBottom: Color.lerp(searchSurfaceBottom, other.searchSurfaceBottom, t)!,
+      searchBorder: Color.lerp(searchBorder, other.searchBorder, t)!,
+      searchBorderFocused: Color.lerp(searchBorderFocused, other.searchBorderFocused, t)!,
+      trackEmpty: Color.lerp(trackEmpty, other.trackEmpty, t)!,
+      progressTrack: Color.lerp(progressTrack, other.progressTrack, t)!,
+      dividerSoft: Color.lerp(dividerSoft, other.dividerSoft, t)!,
+      borderSubtle: Color.lerp(borderSubtle, other.borderSubtle, t)!,
+      cardBorder: Color.lerp(cardBorder, other.cardBorder, t)!,
+      textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
+      textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
+      textOnInput: Color.lerp(textOnInput, other.textOnInput, t)!,
+      textMuted: Color.lerp(textMuted, other.textMuted, t)!,
+      inkDark: Color.lerp(inkDark, other.inkDark, t)!,
+      barrierScrim: Color.lerp(barrierScrim, other.barrierScrim, t)!,
+      accentBlue: Color.lerp(accentBlue, other.accentBlue, t)!,
+      accentBlueFg: Color.lerp(accentBlueFg, other.accentBlueFg, t)!,
+      accentBlueLight: Color.lerp(accentBlueLight, other.accentBlueLight, t)!,
+      accentBlueDark: Color.lerp(accentBlueDark, other.accentBlueDark, t)!,
+      accentOrange: Color.lerp(accentOrange, other.accentOrange, t)!,
+      accentOrangeLight: Color.lerp(accentOrangeLight, other.accentOrangeLight, t)!,
+      accentOrangeDark: Color.lerp(accentOrangeDark, other.accentOrangeDark, t)!,
+      accentOrangeFg: Color.lerp(accentOrangeFg, other.accentOrangeFg, t)!,
+      accentPurple: Color.lerp(accentPurple, other.accentPurple, t)!,
+      accentPurpleFg: Color.lerp(accentPurpleFg, other.accentPurpleFg, t)!,
+      accentPink: Color.lerp(accentPink, other.accentPink, t)!,
+      accentPinkFg: Color.lerp(accentPinkFg, other.accentPinkFg, t)!,
+      accentSky: Color.lerp(accentSky, other.accentSky, t)!,
+      accentSkyFg: Color.lerp(accentSkyFg, other.accentSkyFg, t)!,
+      successBg: Color.lerp(successBg, other.successBg, t)!,
+      successFg: Color.lerp(successFg, other.successFg, t)!,
+      warningBg: Color.lerp(warningBg, other.warningBg, t)!,
+      warningFg: Color.lerp(warningFg, other.warningFg, t)!,
+      dangerBg: Color.lerp(dangerBg, other.dangerBg, t)!,
+      dangerFg: Color.lerp(dangerFg, other.dangerFg, t)!,
+      infoBg: Color.lerp(infoBg, other.infoBg, t)!,
+      infoFg: Color.lerp(infoFg, other.infoFg, t)!,
+      portalBannerBorder: Color.lerp(portalBannerBorder, other.portalBannerBorder, t)!,
+      portalIconBg: Color.lerp(portalIconBg, other.portalIconBg, t)!,
+      portalIconRing: Color.lerp(portalIconRing, other.portalIconRing, t)!,
+      portalTopBase: Color.lerp(portalTopBase, other.portalTopBase, t)!,
+      portalWashSky: Color.lerp(portalWashSky, other.portalWashSky, t)!,
+      portalWashPeriwinkle: Color.lerp(portalWashPeriwinkle, other.portalWashPeriwinkle, t)!,
+      portalWashApricot: Color.lerp(portalWashApricot, other.portalWashApricot, t)!,
+      portalWashBlueGlow: Color.lerp(portalWashBlueGlow, other.portalWashBlueGlow, t)!,
+      glassHighlight: Color.lerp(glassHighlight, other.glassHighlight, t)!,
+      onAccentWhite: Color.lerp(onAccentWhite, other.onAccentWhite, t)!,
+      mediaPlateBg: Color.lerp(mediaPlateBg, other.mediaPlateBg, t)!,
+      deadlineBorderWarm: Color.lerp(deadlineBorderWarm, other.deadlineBorderWarm, t)!,
+      deadlineBorderUrgent: Color.lerp(deadlineBorderUrgent, other.deadlineBorderUrgent, t)!,
+      deadlineBorderSuccess: Color.lerp(deadlineBorderSuccess, other.deadlineBorderSuccess, t)!,
+      deadlineWashAmber: Color.lerp(deadlineWashAmber, other.deadlineWashAmber, t)!,
+      deadlineWashCoral: Color.lerp(deadlineWashCoral, other.deadlineWashCoral, t)!,
+      deadlineWashInfo: Color.lerp(deadlineWashInfo, other.deadlineWashInfo, t)!,
+      deadlineWashSuccess: Color.lerp(deadlineWashSuccess, other.deadlineWashSuccess, t)!,
+      deadlineWashMint: Color.lerp(deadlineWashMint, other.deadlineWashMint, t)!,
+      deadlineWarningIcon: Color.lerp(deadlineWarningIcon, other.deadlineWarningIcon, t)!,
+      deadlineSuccessIcon: Color.lerp(deadlineSuccessIcon, other.deadlineSuccessIcon, t)!,
+      deadlineSuccessText: Color.lerp(deadlineSuccessText, other.deadlineSuccessText, t)!,
+      lockCrestRing: Color.lerp(lockCrestRing, other.lockCrestRing, t)!,
+      lockCrestRingOuter: Color.lerp(lockCrestRingOuter, other.lockCrestRingOuter, t)!,
+      lockCrestPlateFill: Color.lerp(lockCrestPlateFill, other.lockCrestPlateFill, t)!,
+      lockCrestPaperFill: Color.lerp(lockCrestPaperFill, other.lockCrestPaperFill, t)!,
+      lockCrestApricotFill: Color.lerp(lockCrestApricotFill, other.lockCrestApricotFill, t)!,
+      lockCrestPeriwinkleFill: Color.lerp(lockCrestPeriwinkleFill, other.lockCrestPeriwinkleFill, t)!,
+      skeletonBase: Color.lerp(skeletonBase, other.skeletonBase, t)!,
+      skeletonSoft: Color.lerp(skeletonSoft, other.skeletonSoft, t)!,
+      skeletonHighlight: Color.lerp(skeletonHighlight, other.skeletonHighlight, t)!,
+      chartInactiveLine: Color.lerp(chartInactiveLine, other.chartInactiveLine, t)!,
+      tutorialScrim: Color.lerp(tutorialScrim, other.tutorialScrim, t)!,
+      snackBarBg: Color.lerp(snackBarBg, other.snackBarBg, t)!,
+      snackBarActionFg: Color.lerp(snackBarActionFg, other.snackBarActionFg, t)!,
+      navbarBg: Color.lerp(navbarBg, other.navbarBg, t)!,
+      navbarBorder: Color.lerp(navbarBorder, other.navbarBorder, t)!,
+      navbarActiveOrangeStart: Color.lerp(navbarActiveOrangeStart, other.navbarActiveOrangeStart, t)!,
+      navbarActiveOrangeEnd: Color.lerp(navbarActiveOrangeEnd, other.navbarActiveOrangeEnd, t)!,
+      cardShadow: BoxShadow.lerpList(cardShadow, other.cardShadow, t) ?? cardShadow,
+      cardPressedShadow: BoxShadow.lerpList(cardPressedShadow, other.cardPressedShadow, t) ?? cardPressedShadow,
+      elevatedCardShadow: BoxShadow.lerpList(elevatedCardShadow, other.elevatedCardShadow, t) ?? elevatedCardShadow,
+      floatingNavbarShadow: BoxShadow.lerpList(floatingNavbarShadow, other.floatingNavbarShadow, t) ?? floatingNavbarShadow,
+      searchBarShadow: BoxShadow.lerpList(searchBarShadow, other.searchBarShadow, t) ?? searchBarShadow,
+      searchBarFocusedShadow: BoxShadow.lerpList(searchBarFocusedShadow, other.searchBarFocusedShadow, t) ?? searchBarFocusedShadow,
+    );
+  }
+}
+
+extension AppPaletteBuildContext on BuildContext {
+  AppPalette get palette => AppPalette.of(this);
+  bool get isDarkMode => Theme.of(this).brightness == Brightness.dark;
 }
 
