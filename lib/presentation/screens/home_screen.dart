@@ -142,7 +142,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         action: completed
             ? SnackBarAction(
                 label: 'Urungkan',
-                textColor: AppColors.accentSky,
+                textColor: context.palette.snackBarActionFg,
                 onPressed: () => unawaited(
                   _toggleTaskDone(
                     site,
@@ -610,14 +610,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const FittedBox(
+                  FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
                       'SPADA UPNYK',
                       maxLines: 1,
                       softWrap: false,
-                      style: AppTextStyles.homeBrandTitle,
+                      style: AppTextStyles.homeBrandTitle.copyWith(
+                        color: context.palette.textPrimary,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -625,7 +627,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     headerSubtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.bodyMedium,
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: context.palette.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -804,12 +808,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     width: double.infinity,
                                     child: DecoratedBox(
                                       decoration: BoxDecoration(
-                                        color: AppColors.surfaceCard,
+                                        color: context.palette.surfaceCard,
                                         borderRadius: BorderRadius.circular(
                                           AppRadii.cardRound,
                                         ),
                                         border: Border.all(
-                                          color: AppColors.portalBannerBorder,
+                                          color: context.palette.portalBannerBorder,
                                           width: 1,
                                         ),
                                       ),
@@ -819,7 +823,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           sortedTasks.isEmpty
                                               ? 'Belum ada tugas terdeteksi. Tarik ke bawah untuk sinkronisasi SPADA.'
                                               : 'Semua tugas semester ini sudah selesai atau ditutup.',
-                                          style: AppTextStyles.body,
+                                          style: AppTextStyles.body.copyWith(
+                                            color: context.palette.textSecondary,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -990,14 +996,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'Belum ada data tersinkron.',
-                              style: AppTextStyles.cardTitle,
+                              style: AppTextStyles.cardTitle.copyWith(
+                                color: context.palette.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 6),
-                            const Text(
+                            Text(
                               'Masuk lewat portal SPADA atau ketuk Sinkronkan untuk mengambil mata kuliah semester ini.',
-                              style: AppTextStyles.body,
+                              style: AppTextStyles.body.copyWith(
+                                color: context.palette.textSecondary,
+                              ),
                             ),
                             const SizedBox(height: 14),
                             LayoutBuilder(
@@ -1101,12 +1111,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   children: [
                     Text(
                       'Tidak ada yang cocok dengan "$q".',
-                      style: AppTextStyles.cardTitle,
+                      style: AppTextStyles.cardTitle.copyWith(
+                        color: context.palette.textPrimary,
+                      ),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Ubah kata kunci pencarian untuk mencoba lagi.',
-                      style: AppTextStyles.body,
+                      style: AppTextStyles.body.copyWith(
+                        color: context.palette.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -1222,24 +1236,25 @@ class _InlineRetryBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.dangerBg,
+        color: p.dangerBg,
         borderRadius: BorderRadius.circular(AppRadii.thumb),
       ),
       child: Row(
         children: [
-          const AppSvgIcon(
+          AppSvgIcon(
             AppIcons.warning,
             size: 18,
-            color: AppColors.dangerFg,
+            color: p.dangerFg,
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
-              style: AppTextStyles.body.copyWith(color: AppColors.dangerFg),
+              style: AppTextStyles.body.copyWith(color: p.dangerFg),
             ),
           ),
           TextButton(
@@ -1263,6 +1278,7 @@ class _HomeErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -1270,22 +1286,22 @@ class _HomeErrorView extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CategoryBadge(
+              CategoryBadge(
                 icon: AppIcons.warning,
-                color: AppColors.accentPink,
+                color: p.accentPink,
                 size: 48,
                 iconSize: 22,
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Database lokal sedang dimuat ulang',
-                style: AppTextStyles.cardTitle,
+                style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),
               Text(
                 message,
-                style: AppTextStyles.body,
+                style: AppTextStyles.body.copyWith(color: p.textSecondary),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),

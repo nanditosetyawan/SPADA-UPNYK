@@ -279,18 +279,22 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Presensi Kuliah',
-                        style: AppTextStyles.homeBrandTitle,
+                        style: AppTextStyles.homeBrandTitle.copyWith(
+                          color: context.palette.textPrimary,
+                        ),
                       ),
-                      SizedBox(height: 4),
+                      const SizedBox(height: 4),
                       Text(
                         'Lihat statistik kehadiran anda',
-                        style: AppTextStyles.bodyMedium,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: context.palette.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -342,17 +346,23 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                   );
                 }
                 if (sessionsAsync.hasError && sessions.isEmpty) {
+                  final p = context.palette;
                   return SoftCard(
                     child: Row(
                       children: [
-                        const AppSvgIcon(
+                        AppSvgIcon(
                           AppIcons.warning,
                           size: 20,
-                          color: AppColors.dangerFg,
+                          color: p.dangerFg,
                         ),
                         const SizedBox(width: 10),
-                        const Expanded(
-                          child: Text('Gagal membaca riwayat presensi lokal.'),
+                        Expanded(
+                          child: Text(
+                            'Gagal membaca riwayat presensi lokal.',
+                            style: AppTextStyles.body.copyWith(
+                              color: p.textPrimary,
+                            ),
+                          ),
                         ),
                         TextButton(
                           onPressed: () async {
@@ -401,9 +411,9 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const CategoryBadge(
+                            CategoryBadge(
                               icon: AppIcons.attendance,
-                              color: AppColors.accentPink,
+                              color: context.palette.accentPink,
                               size: 38,
                               iconSize: 18,
                             ),
@@ -416,14 +426,18 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                                     entry.course.fullname,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyles.cardTitle,
+                                    style: AppTextStyles.cardTitle.copyWith(
+                                      color: context.palette.textPrimary,
+                                    ),
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
                                     '${formatEpochReadable(entry.session.startAt)} · ${entry.session.description}',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyles.caption,
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: context.palette.textSecondary,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -502,18 +516,22 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                     !hasPendingActive &&
                     !hasPendingPast &&
                     !showInitialSkeleton) {
-                  return const SoftCard(
+                  return SoftCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Belum ada jadwal presensi',
-                          style: AppTextStyles.cardTitle,
+                          style: AppTextStyles.cardTitle.copyWith(
+                            color: context.palette.textPrimary,
+                          ),
                         ),
-                        SizedBox(height: 4),
+                        const SizedBox(height: 4),
                         Text(
                           'Sinkronkan SPADA terlebih dahulu untuk menampilkan jadwal pengingat serta progres kehadiran tiap mata kuliah.',
-                          style: AppTextStyles.body,
+                          style: AppTextStyles.body.copyWith(
+                            color: context.palette.textSecondary,
+                          ),
                         ),
                       ],
                     ),
@@ -566,10 +584,12 @@ class _AttendanceHubScreenState extends ConsumerState<AttendanceHubScreen> {
                     if (readyActive.isEmpty &&
                         !hasPendingActive &&
                         !showInitialSkeleton)
-                      const SoftCard(
+                      SoftCard(
                         child: Text(
                           'Belum ada jadwal presensi pada semester aktif.',
-                          style: AppTextStyles.body,
+                          style: AppTextStyles.body.copyWith(
+                            color: context.palette.textSecondary,
+                          ),
                         ),
                       )
                     else ...[
@@ -642,6 +662,7 @@ class _UnifiedAttendanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final course = entry.course;
     final s = entry.schedule;
     final elapsed = entry.sessions
@@ -678,9 +699,6 @@ class _UnifiedAttendanceCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Zona 1: Kotak hari ringkas (`SEN`, `JUM`, dll.) di kiri tanpa jam
-            // duplikat, sejajar dengan judul matkul, rentang jam, pengingat,
-            // dan tombol portal SPADA.
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -688,10 +706,10 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.12),
+                    color: p.resolveCategoryFg(accentColor).withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: accentColor.withValues(alpha: 0.20),
+                      color: p.resolveCategoryFg(accentColor).withValues(alpha: 0.24),
                       width: 1,
                     ),
                   ),
@@ -700,19 +718,21 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                       ? Text(
                           dayShort,
                           maxLines: 1,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: AppTextStyles.fontFamily,
                             fontSize: 12.5,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.3,
                             height: 1.1,
-                            color: AppColors.textPrimary,
+                            color: p.textPrimary,
                           ),
                         )
                       : AppSvgIcon(
                           AppIcons.attendance,
                           size: 19,
-                          color: accentColor,
+                          color: p.isDark
+                              ? p.resolveCategoryFg(accentColor)
+                              : accentColor,
                         ),
                 ),
                 const SizedBox(width: 12),
@@ -727,6 +747,7 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                         style: AppTextStyles.cardTitle.copyWith(
                           fontSize: 14.5,
                           height: 1.25,
+                          color: p.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -737,7 +758,7 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.caption.copyWith(
                             fontSize: 12.5,
-                            color: AppColors.textOnInput,
+                            color: p.textOnInput,
                             fontWeight: FontWeight.w600,
                             fontFeatures: const <FontFeature>[
                               FontFeature.tabularFigures(),
@@ -751,7 +772,7 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.caption.copyWith(
                             fontSize: 11.5,
-                            color: AppColors.textSecondary,
+                            color: p.textSecondary,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -762,7 +783,7 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.caption.copyWith(
                             fontSize: 12,
-                            color: AppColors.textSecondary,
+                            color: p.textSecondary,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -776,16 +797,15 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                     minHeight: 44,
                   ),
                   onPressed: onOpenWeb,
-                  icon: const AppSvgIcon(
+                  icon: AppSvgIcon(
                     AppIcons.external,
                     size: 18,
-                    color: AppColors.accentBlue,
+                    color: p.accentBlueFg,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            // Zona 2: Ringkasan sesi hadir + batang progres berwarna
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: Column(
@@ -800,7 +820,7 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.caption.copyWith(
                             fontSize: 12,
-                            color: AppColors.textSecondary,
+                            color: p.textSecondary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -811,7 +831,7 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                           '$pct%',
                           style: AppTextStyles.caption.copyWith(
                             fontSize: 12,
-                            color: AppColors.textPrimary,
+                            color: p.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -824,7 +844,7 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                     child: LinearProgressIndicator(
                       value: progress.clamp(0.0, 1.0),
                       minHeight: 5,
-                      backgroundColor: AppColors.progressTrack,
+                      backgroundColor: p.progressTrack,
                       valueColor: AlwaysStoppedAnimation<Color>(accentColor),
                     ),
                   ),

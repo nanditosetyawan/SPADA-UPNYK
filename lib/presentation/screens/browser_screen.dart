@@ -941,8 +941,41 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     await _exitToApp();
   }
 
+  InAppWebViewSettings _buildWebViewSettings(bool isDark) =>
+      InAppWebViewSettings(
+        userAgent: _userAgent,
+        javaScriptEnabled: true,
+        domStorageEnabled: true,
+        databaseEnabled: true,
+        cacheEnabled: true,
+        cacheMode: widget.manualLoginMode
+            ? CacheMode.LOAD_NO_CACHE
+            : CacheMode.LOAD_DEFAULT,
+        thirdPartyCookiesEnabled: true,
+        mixedContentMode: MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
+        supportZoom: false,
+        algorithmicDarkeningAllowed: isDark,
+        forceDark: isDark ? ForceDark.ON : ForceDark.OFF,
+        forceDarkStrategy:
+            ForceDarkStrategy.PREFER_WEB_THEME_OVER_USER_AGENT_DARKENING,
+      );
+
+  Future<void> _syncLiveWebViewTheme(bool isDark) async {
+    final ctrl = _controller;
+    if (ctrl == null || widget.webContentBuilder != null) return;
+    try {
+      await ctrl.setSettings(settings: _buildWebViewSettings(isDark));
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<ThemeMode>(themeModeProvider, (prev, next) {
+      if (prev != next) {
+        unawaited(_syncLiveWebViewTheme(next == ThemeMode.dark));
+      }
+    });
+    final p = context.palette;
     final session = ref.watch(browserSessionProvider(_site.id));
     final host = Uri.tryParse(session.currentUrl ?? _site.baseUrl)?.host ?? '';
 
@@ -952,12 +985,13 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
         if (!didPop) unawaited(_handleSystemBack());
       },
       child: Scaffold(
-        backgroundColor: AppColors.bgCanvas,
+        backgroundColor: p.bgCanvas,
         appBar: AppBar(
-          backgroundColor: AppColors.surfaceCard,
+          backgroundColor: p.surfaceCard,
+          foregroundColor: p.textPrimary,
           leading: IconButton(
             tooltip: 'Kembali ke aplikasi',
-            icon: const AppSvgIcon(AppIcons.back, size: 22),
+            icon: AppSvgIcon(AppIcons.back, size: 22, color: p.textPrimary),
             onPressed: _exitToApp,
           ),
           titleSpacing: 0,
@@ -966,16 +1000,26 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
             children: [
               Text(
                 _site.name,
-                style: AppTextStyles.cardTitle.copyWith(fontSize: 15.5),
+                style: AppTextStyles.cardTitle.copyWith(
+                  fontSize: 15.5,
+                  color: p.textPrimary,
+                ),
               ),
-              Text(host, style: AppTextStyles.caption),
+              Text(
+                host,
+                style: AppTextStyles.caption.copyWith(color: p.textSecondary),
+              ),
             ],
           ),
           actions: [
             if (SpadaParser.isMoodleSite(_site))
               IconButton(
                 tooltip: 'Deadline Prioritas',
-                icon: const AppSvgIcon(AppIcons.assignment, size: 20),
+                icon: AppSvgIcon(
+                  AppIcons.assignment,
+                  size: 20,
+                  color: p.textPrimary,
+                ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => CoursesScreen(site: _site),
@@ -984,7 +1028,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
               ),
             IconButton(
               tooltip: 'Muat ulang',
-              icon: const AppSvgIcon(AppIcons.sync, size: 20),
+              icon: AppSvgIcon(AppIcons.sync, size: 20, color: p.textPrimary),
               onPressed: _retryLoad,
             ),
             session.isSyncingCookies
@@ -998,10 +1042,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
                   )
                 : IconButton(
                     tooltip: 'Sinkronkan cookie sekarang',
-                    icon: const AppSvgIcon(
+                    icon: AppSvgIcon(
                       AppIcons.shield,
                       size: 20,
-                      color: AppColors.accentBlue,
+                      color: p.accentBlueFg,
                     ),
                     onPressed: _forceSync,
                   ),
@@ -1012,8 +1056,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
                 ? LinearProgressIndicator(
                     value: session.progress > 0 ? session.progress : null,
                     minHeight: 3,
-                    color: AppColors.accentBlue,
-                    backgroundColor: AppColors.trackEmpty,
+                    color: p.accentBlueFg,
+                    backgroundColor: p.trackEmpty,
                   )
                 : const SizedBox(height: 3),
           ),
@@ -1056,20 +1100,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
                               initialUrlRequest:
                                   URLRequest(url: WebUri(_startUrl)),
                               initialUserScripts: _userScripts,
-                              initialSettings: InAppWebViewSettings(
-                                userAgent: _userAgent,
-                                javaScriptEnabled: true,
-                                domStorageEnabled: true,
-                                databaseEnabled: true,
-                                cacheEnabled: true,
-                                cacheMode: widget.manualLoginMode
-                                    ? CacheMode.LOAD_NO_CACHE
-                                    : CacheMode.LOAD_DEFAULT,
-                                thirdPartyCookiesEnabled: true,
-                                mixedContentMode:
-                                    MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
-                                supportZoom: false,
-                              ),
+                              initialSettings:
+                                  _buildWebViewSettings(p.isDark),
                               shouldInterceptRequest: (c, request) async {
                                 final host = request.url.host.toLowerCase();
                                 if (_blockedTrackerHosts.contains(host)) {
@@ -1250,10 +1282,11 @@ class _BrowserInitialCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final hasError = errorMessage != null && errorMessage!.isNotEmpty;
 
     return ColoredBox(
-      color: AppColors.bgCanvas,
+      color: p.bgCanvas,
       child: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -1270,36 +1303,40 @@ class _BrowserInitialCover extends StatelessWidget {
                     Container(
                       width: 60,
                       height: 60,
-                      decoration: const BoxDecoration(
-                        color: AppColors.warningBg,
+                      decoration: BoxDecoration(
+                        color: p.warningBg,
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
-                      child: const AppSvgIcon(
+                      child: AppSvgIcon(
                         AppIcons.warning,
                         size: 28,
-                        color: AppColors.warningFg,
+                        color: p.warningFg,
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Text(
+                    Text(
                       'Gagal Terhubung ke SPADA',
                       textAlign: TextAlign.center,
-                      style: AppTextStyles.sectionHeading,
+                      style: AppTextStyles.sectionHeading.copyWith(
+                        color: p.textPrimary,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Text(
                       errorMessage!,
                       textAlign: TextAlign.center,
-                      style: AppTextStyles.bodyMedium,
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: p.textSecondary,
+                      ),
                     ),
                   ] else ...[
-                    const SizedBox(
+                    SizedBox(
                       width: 34,
                       height: 34,
                       child: CircularProgressIndicator(
                         strokeWidth: 3,
-                        color: AppColors.accentBlue,
+                        color: p.accentBlueFg,
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -1308,14 +1345,19 @@ class _BrowserInitialCover extends StatelessWidget {
                           ? 'Server SPADA Belum Merespons'
                           : 'Menghubungkan ke SPADA...',
                       textAlign: TextAlign.center,
-                      style: AppTextStyles.cardTitle.copyWith(fontSize: 16),
+                      style: AppTextStyles.cardTitle.copyWith(
+                        fontSize: 16,
+                        color: p.textPrimary,
+                      ),
                     ),
                     if (slowServerWarning) ...[
                       const SizedBox(height: 8),
-                      const Text(
+                      Text(
                         'Server kampus sedang lambat atau maintenance. Anda dapat memuat ulang atau kembali dulu.',
                         textAlign: TextAlign.center,
-                        style: AppTextStyles.caption,
+                        style: AppTextStyles.caption.copyWith(
+                          color: p.textSecondary,
+                        ),
                       ),
                     ],
                   ],

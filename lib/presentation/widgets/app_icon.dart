@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import '../../core/theme/app_tokens.dart';
-
 /// Indeks aset SVG Coolicons 5.5.0 Round (`assets/icons/`).
 abstract final class AppIcons {
   static const String _dir = 'assets/icons';
@@ -85,6 +83,8 @@ abstract final class AppIcons {
   static const String sortAz = '$_dir/ic_sort_az.svg';
   static const String sortDesc = '$_dir/ic_sort_desc.svg';
   static const String sortZa = '$_dir/ic_sort_za.svg';
+  static const String sun = '$_dir/ic_sun.svg';
+  static const String moon = '$_dir/ic_moon.svg';
   static const String sync = '$_dir/ic_sync.svg';
   static const String trash = '$_dir/ic_trash.svg';
   static const String undo = '$_dir/ic_undo.svg';
@@ -99,24 +99,27 @@ class AppSvgIcon extends StatelessWidget {
     this.asset, {
     super.key,
     this.size = 20,
-    this.color = AppColors.textPrimary,
+    this.color,
     this.semanticLabel,
   });
 
   final String asset;
   final double size;
-  final Color color;
+  final Color? color;
   final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
+    final resolvedColor = color ??
+        IconTheme.of(context).color ??
+        Theme.of(context).colorScheme.onSurface;
     return SvgPicture.asset(
       asset,
       width: size,
       height: size,
       semanticsLabel: semanticLabel,
       excludeFromSemantics: semanticLabel == null,
-      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      colorFilter: ColorFilter.mode(resolvedColor, BlendMode.srcIn),
     );
   }
 }
@@ -138,6 +141,11 @@ class CategoryBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Pastikan ikon di atas lencana pastel mode gelap tetap kontras >= 6.2:1.
+    final iconColor = (isDark && color.computeLuminance() > 0.20)
+        ? const Color(0xFF0D1117)
+        : Colors.white;
     return Container(
       width: size,
       height: size,
@@ -149,7 +157,7 @@ class CategoryBadge extends StatelessWidget {
       child: AppSvgIcon(
         icon,
         size: iconSize,
-        color: Colors.white,
+        color: iconColor,
       ),
     );
   }

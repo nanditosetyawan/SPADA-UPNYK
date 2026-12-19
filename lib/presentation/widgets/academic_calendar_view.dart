@@ -290,6 +290,7 @@ class _MonthlyGridCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final firstWeekday =
         DateTime(displayedMonth.year, displayedMonth.month, 1).weekday;
     final leadingBlanks = firstWeekday - 1;
@@ -300,10 +301,10 @@ class _MonthlyGridCard extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.cardRound),
         border: Border.all(
-          color: AppColors.portalBannerBorder,
+          color: p.portalBannerBorder,
           width: 1,
         ),
       ),
@@ -329,7 +330,10 @@ class _MonthlyGridCard extends StatelessWidget {
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.cardTitle.copyWith(fontSize: 16),
+                    style: AppTextStyles.cardTitle.copyWith(
+                      fontSize: 16,
+                      color: p.textPrimary,
+                    ),
                   ),
                 ),
                 if (!isCurrentMonth || selectedDate != today)
@@ -342,8 +346,8 @@ class _MonthlyGridCard extends StatelessWidget {
                         horizontal: 10,
                         vertical: 6,
                       ),
-                      backgroundColor: AppColors.infoBg,
-                      foregroundColor: AppColors.infoFg,
+                      backgroundColor: p.infoBg,
+                      foregroundColor: p.infoFg,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(AppRadii.pill),
                       ),
@@ -373,9 +377,7 @@ class _MonthlyGridCard extends StatelessWidget {
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: i >= 5
-                              ? AppColors.textMuted
-                              : AppColors.textSecondary,
+                          color: i >= 5 ? p.textMuted : p.textSecondary,
                         ),
                       ),
                     ),
@@ -391,6 +393,7 @@ class _MonthlyGridCard extends StatelessWidget {
                     for (var c = 0; c < 7; c++)
                       Expanded(
                         child: _buildCell(
+                          p,
                           cellIndex: r * 7 + c,
                           leadingBlanks: leadingBlanks,
                           daysInMonth: daysInMonth,
@@ -402,9 +405,9 @@ class _MonthlyGridCard extends StatelessWidget {
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.only(top: 10),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(
-                  top: BorderSide(color: AppColors.dividerSoft, width: 1),
+                  top: BorderSide(color: p.dividerSoft, width: 1),
                 ),
               ),
               child: SizedBox(
@@ -414,17 +417,17 @@ class _MonthlyGridCard extends StatelessWidget {
                   runSpacing: 6,
                   alignment: WrapAlignment.spaceEvenly,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  children: const [
+                  children: [
                     _DotLegend(
-                      color: AppColors.accentBlue,
+                      color: p.accentBlueFg,
                       label: 'Kuliah',
                     ),
                     _DotLegend(
-                      color: AppColors.accentOrange,
+                      color: p.accentOrange,
                       label: 'Deadline',
                     ),
                     _DotLegend(
-                      color: AppColors.deadlineSuccessIcon,
+                      color: p.deadlineSuccessIcon,
                       label: 'Selesai',
                     ),
                   ],
@@ -446,7 +449,7 @@ class _MonthlyGridCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption.copyWith(
                         fontSize: 11.5,
-                        color: AppColors.textSecondary,
+                        color: p.textSecondary,
                       ),
                     ),
                   ),
@@ -471,7 +474,8 @@ class _MonthlyGridCard extends StatelessWidget {
     );
   }
 
-  Widget _buildCell({
+  Widget _buildCell(
+    AppPalette p, {
     required int cellIndex,
     required int leadingBlanks,
     required int daysInMonth,
@@ -487,17 +491,17 @@ class _MonthlyGridCard extends StatelessWidget {
     final isSelected = date == selectedDate;
 
     final dots = <Color>[
-      if (summary?.hasClassOrAttendance == true) AppColors.accentBlue,
-      if (summary?.hasPendingDeadline == true) AppColors.accentOrange,
-      if (summary?.hasCompletedActivity == true) AppColors.deadlineSuccessIcon,
+      if (summary?.hasClassOrAttendance == true) p.accentBlueFg,
+      if (summary?.hasPendingDeadline == true) p.accentOrange,
+      if (summary?.hasCompletedActivity == true) p.deadlineSuccessIcon,
     ];
 
     final bgColor = isSelected
-        ? AppColors.accentBlue
-        : (isToday ? AppColors.infoBg : Colors.transparent);
+        ? p.accentBlue
+        : (isToday ? p.infoBg : Colors.transparent);
     final textColor = isSelected
         ? Colors.white
-        : (isToday ? AppColors.infoFg : AppColors.textPrimary);
+        : (isToday ? p.infoFg : p.textPrimary);
 
     return Material(
       color: Colors.transparent,
@@ -597,7 +601,7 @@ class _MonthStepButton extends StatelessWidget {
               child: AppSvgIcon(
                 icon,
                 size: 18,
-                color: AppColors.textPrimary,
+                color: context.palette.textPrimary,
               ),
             ),
           ),
@@ -634,7 +638,7 @@ class _DotLegend extends StatelessWidget {
           label,
           style: AppTextStyles.caption.copyWith(
             fontSize: 11.5,
-            color: AppColors.textSecondary,
+            color: context.palette.textSecondary,
           ),
         ),
       ],
@@ -660,7 +664,10 @@ class _AgendaSectionHeader extends StatelessWidget {
       label,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      style: AppTextStyles.sectionHeading.copyWith(fontSize: 15.5),
+      style: AppTextStyles.sectionHeading.copyWith(
+        fontSize: 15.5,
+        color: context.palette.textPrimary,
+      ),
     );
   }
 }
@@ -672,11 +679,12 @@ class _EmptyDayAgendaCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.cardRound),
-        border: Border.all(color: AppColors.portalBannerBorder, width: 1),
+        border: Border.all(color: p.portalBannerBorder, width: 1),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
@@ -686,14 +694,14 @@ class _EmptyDayAgendaCard extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: AppColors.bgCanvas,
+                color: p.bgCanvas,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Center(
+              child: Center(
                 child: AppSvgIcon(
                   AppIcons.attendance,
                   size: 18,
-                  color: AppColors.textSecondary,
+                  color: p.textSecondary,
                 ),
               ),
             ),
@@ -701,7 +709,7 @@ class _EmptyDayAgendaCard extends StatelessWidget {
             Expanded(
               child: Text(
                 'Tidak ada jadwal kuliah atau deadline pada tanggal ${date.day}.',
-                style: AppTextStyles.body,
+                style: AppTextStyles.body.copyWith(color: p.textSecondary),
               ),
             ),
           ],
@@ -722,6 +730,7 @@ class _CalendarScheduleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final bool done = entry.isCompleted;
     final bool open = !done && entry.isOpenNow;
 
@@ -733,27 +742,27 @@ class _CalendarScheduleCard extends StatelessWidget {
     final String cornerIcon;
     final String statusIcon;
     if (done) {
-      borderColor = AppColors.deadlineBorderSuccess;
-      primaryWash = AppColors.deadlineWashSuccess;
-      secondaryWash = AppColors.deadlineWashMint;
-      accentColor = AppColors.deadlineSuccessIcon;
-      statusColor = AppColors.deadlineSuccessText;
+      borderColor = p.deadlineBorderSuccess;
+      primaryWash = p.deadlineWashSuccess;
+      secondaryWash = p.deadlineWashMint;
+      accentColor = p.deadlineSuccessIcon;
+      statusColor = p.deadlineSuccessText;
       cornerIcon = AppIcons.wavyCheck;
       statusIcon = AppIcons.check;
     } else if (open) {
-      borderColor = AppColors.deadlineBorderWarm;
-      primaryWash = AppColors.deadlineWashAmber;
-      secondaryWash = AppColors.deadlineWashCoral;
-      accentColor = AppColors.deadlineWarningIcon;
-      statusColor = AppColors.warningFg;
+      borderColor = p.deadlineBorderWarm;
+      primaryWash = p.deadlineWashAmber;
+      secondaryWash = p.deadlineWashCoral;
+      accentColor = p.deadlineWarningIcon;
+      statusColor = p.warningFg;
       cornerIcon = AppIcons.attendance;
       statusIcon = AppIcons.clock;
     } else {
-      borderColor = AppColors.portalIconRing;
-      primaryWash = AppColors.deadlineWashInfo;
-      secondaryWash = AppColors.portalTopBase;
-      accentColor = AppColors.accentBlue;
-      statusColor = AppColors.infoFg;
+      borderColor = p.portalIconRing;
+      primaryWash = p.deadlineWashInfo;
+      secondaryWash = p.portalTopBase;
+      accentColor = p.accentBlueFg;
+      statusColor = p.infoFg;
       cornerIcon = AppIcons.attendance;
       statusIcon = AppIcons.attendance;
     }
@@ -798,23 +807,24 @@ class _CalendarTaskEventCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final done = entry.isCompleted;
     final urgent = !done && entry.isUrgent;
     final borderColor = done
-        ? AppColors.deadlineBorderSuccess
-        : (urgent ? AppColors.deadlineBorderUrgent : AppColors.deadlineBorderWarm);
+        ? p.deadlineBorderSuccess
+        : (urgent ? p.deadlineBorderUrgent : p.deadlineBorderWarm);
     final primaryWash = done
-        ? AppColors.deadlineWashSuccess
-        : (urgent ? AppColors.deadlineWashCoral : AppColors.deadlineWashAmber);
+        ? p.deadlineWashSuccess
+        : (urgent ? p.deadlineWashCoral : p.deadlineWashAmber);
     final secondaryWash = done
-        ? AppColors.deadlineWashMint
-        : (urgent ? AppColors.deadlineWashAmber : AppColors.deadlineWashInfo);
+        ? p.deadlineWashMint
+        : (urgent ? p.deadlineWashAmber : p.deadlineWashInfo);
     final accentColor = done
-        ? AppColors.deadlineSuccessIcon
-        : (urgent ? AppColors.dangerFg : AppColors.deadlineWarningIcon);
+        ? p.deadlineSuccessIcon
+        : (urgent ? p.dangerFg : p.deadlineWarningIcon);
     final statusColor = done
-        ? AppColors.deadlineSuccessText
-        : (urgent ? AppColors.dangerFg : AppColors.warningFg);
+        ? p.deadlineSuccessText
+        : (urgent ? p.dangerFg : p.warningFg);
 
     return _CalendarBeaconCardSurface(
       borderColor: borderColor,
@@ -868,6 +878,7 @@ class _CalendarBeaconCardSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final radius = BorderRadius.circular(AppRadii.cardRound);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -875,7 +886,7 @@ class _CalendarBeaconCardSurface extends StatelessWidget {
         width: double.infinity,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: AppColors.surfaceCard,
+            color: p.surfaceCard,
             borderRadius: radius,
             border: Border.all(color: borderColor, width: 1),
           ),
@@ -886,7 +897,7 @@ class _CalendarBeaconCardSurface extends StatelessWidget {
               child: InkWell(
                 onTap: onTap,
                 borderRadius: radius,
-                splashColor: accentColor.withValues(alpha: 0.06),
+                splashColor: accentColor.withValues(alpha: 0.08),
                 highlightColor: primaryWash.withValues(alpha: 0.24),
                 child: Stack(
                   children: [
@@ -894,6 +905,7 @@ class _CalendarBeaconCardSurface extends StatelessWidget {
                       child: IgnorePointer(
                         child: CustomPaint(
                           painter: PriorityCornerBeaconPainter(
+                            cardSurface: p.surfaceCard,
                             primaryWash: primaryWash,
                             secondaryWash: secondaryWash,
                             arcTint: accentColor,
@@ -974,7 +986,7 @@ class _CalendarBeaconCardSurface extends StatelessWidget {
                                       fontSize: 15,
                                       height: 1.25,
                                       letterSpacing: -0.2,
-                                      color: AppColors.textPrimary,
+                                      color: p.textPrimary,
                                     ),
                                   ),
                                 ),
@@ -988,7 +1000,7 @@ class _CalendarBeaconCardSurface extends StatelessWidget {
                                     style: AppTextStyles.bodyMedium.copyWith(
                                       fontSize: 12.5,
                                       height: 1.3,
-                                      color: AppColors.textSecondary,
+                                      color: p.textSecondary,
                                     ),
                                   ),
                                 ],
@@ -1006,7 +1018,7 @@ class _CalendarBeaconCardSurface extends StatelessWidget {
                                     fontSize: 12,
                                     height: 1.25,
                                     fontWeight: FontWeight.w500,
-                                    color: AppColors.textSecondary,
+                                    color: p.textSecondary,
                                   ),
                                 ),
                               ],

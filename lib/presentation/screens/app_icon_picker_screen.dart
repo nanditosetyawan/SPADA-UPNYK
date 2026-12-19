@@ -57,11 +57,12 @@ class _AppIconPickerScreenState extends ConsumerState<AppIconPickerScreen> {
         : const Duration(milliseconds: 180);
 
     const icons = AppIconCatalog.all;
+    final p = context.palette;
     const columns = 3;
     final rowCount = (icons.length / columns).ceil();
 
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       body: Column(
         children: [
           const SoftSubPageHeader(
@@ -119,12 +120,12 @@ class _AppIconPickerScreenState extends ConsumerState<AppIconPickerScreen> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Padding(
-                        padding: EdgeInsets.only(top: 1),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
                         child: AppSvgIcon(
                           AppIcons.info,
                           size: 18,
-                          color: AppColors.accentBlue,
+                          color: p.isDark ? p.accentBlueFg : p.accentBlue,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -132,7 +133,7 @@ class _AppIconPickerScreenState extends ConsumerState<AppIconPickerScreen> {
                         child: Text(
                           'Pilihan ikon tersimpan otomatis di perangkat dan tidak kembali ke Default sendiri. Peluncur Android memperbarui ikon dalam 1 sampai 2 detik.',
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textSecondary,
+                            color: p.textSecondary,
                             height: 1.45,
                           ),
                         ),
@@ -166,6 +167,7 @@ class _AppIconGridTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Semantics(
       button: true,
       selected: selected,
@@ -189,8 +191,7 @@ class _AppIconGridTile extends StatelessWidget {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(22),
                     border: Border.all(
-                      color:
-                          selected ? AppColors.accentBlue : Colors.transparent,
+                      color: selected ? p.accentBlue : Colors.transparent,
                       width: 2.2,
                     ),
                   ),
@@ -205,8 +206,8 @@ class _AppIconGridTile extends StatelessWidget {
                               borderRadius: BorderRadius.circular(18),
                               border: Border.all(
                                 color: option.isDark
-                                    ? AppColors.dividerSoft
-                                    : AppColors.searchBorder,
+                                    ? p.dividerSoft
+                                    : p.searchBorder,
                                 width: 1,
                               ),
                             ),
@@ -217,8 +218,8 @@ class _AppIconGridTile extends StatelessWidget {
                                 fit: BoxFit.cover,
                                 cacheWidth: 320,
                                 filterQuality: FilterQuality.high,
-                                errorBuilder: (_, __, ___) => const ColoredBox(
-                                  color: AppColors.trackEmpty,
+                                errorBuilder: (_, __, ___) => ColoredBox(
+                                  color: p.trackEmpty,
                                 ),
                               ),
                             ),
@@ -235,18 +236,18 @@ class _AppIconGridTile extends StatelessWidget {
                               width: 22,
                               height: 22,
                               decoration: BoxDecoration(
-                                color: AppColors.accentBlue,
+                                color: p.accentBlue,
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: AppColors.surfaceCard,
+                                  color: p.surfaceCard,
                                   width: 2,
                                 ),
                               ),
                               alignment: Alignment.center,
-                              child: const AppSvgIcon(
+                              child: AppSvgIcon(
                                 AppIcons.check,
                                 size: 11,
-                                color: Colors.white,
+                                color: p.onAccentWhite,
                               ),
                             ),
                           ),
@@ -264,8 +265,8 @@ class _AppIconGridTile extends StatelessWidget {
                     fontSize: 12,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: selected
-                        ? AppColors.accentBlue
-                        : AppColors.textPrimary,
+                        ? (p.isDark ? p.accentBlueFg : p.accentBlue)
+                        : p.textPrimary,
                   ),
                 ),
               ],

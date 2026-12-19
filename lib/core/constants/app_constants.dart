@@ -20,6 +20,7 @@ abstract final class AppConstants {
   // Method channel native (harus sama dengan MainActivity.kt).
   static const String secureChannelName = 'webvault/secure';
   static const String soundChannelName = 'webvault/sounds';
+  static const String themeChannelName = 'webvault/theme';
 
   // Nama handler JavaScript bridge.
   static const String jsHandlerWebNotification = 'onWebNotification';

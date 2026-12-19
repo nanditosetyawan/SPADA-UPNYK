@@ -55,11 +55,12 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reportAsync = ref.watch(powerReport24hProvider);
     final serviceStatus = ref.watch(serviceStatusProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       body: Column(
         children: [
           const SoftSubPageHeader(
@@ -75,7 +76,7 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
                   child: Text(
                     'Gagal membaca spesifikasi perangkat: $e',
                     textAlign: TextAlign.center,
-                    style: AppTextStyles.body,
+                    style: AppTextStyles.body.copyWith(color: p.textPrimary),
                   ),
                 ),
               ),
@@ -122,6 +123,7 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
                             fontWeight: FontWeight.w700,
                             height: 1.25,
                             letterSpacing: -0.2,
+                            color: p.textPrimary,
                           ),
                         ),
                       ),
@@ -344,7 +346,7 @@ class _ChipsetAuraHeroState extends State<_ChipsetAuraHero>
               offset: const Offset(0, 8),
             ),
             BoxShadow(
-              color: AppColors.inkDark.withValues(alpha: 0.24),
+              color: Colors.black.withValues(alpha: 0.28),
               blurRadius: 18,
               offset: const Offset(0, 10),
             ),
@@ -371,7 +373,7 @@ class _ChipsetAuraHeroState extends State<_ChipsetAuraHero>
                     fontSize: 20,
                     fontWeight: FontWeight.w500,
                     letterSpacing: 1.0,
-                    color: AppColors.surfaceCard,
+                    color: Colors.white,
                   ),
                 ),
               ),
@@ -409,7 +411,7 @@ class _ChipsetAuraHeroState extends State<_ChipsetAuraHero>
             offset: const Offset(0, 8),
           ),
           BoxShadow(
-            color: AppColors.inkDark.withValues(alpha: 0.20),
+            color: Colors.black.withValues(alpha: 0.24),
             blurRadius: 18,
             offset: const Offset(0, 10),
           ),
@@ -616,10 +618,10 @@ class _ActiveArchitectureCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                       ] else ...[
-                        const AppSvgIcon(
+                        AppSvgIcon(
                           AppIcons.bolt,
                           size: 16,
-                          color: AppColors.textPrimary,
+                          color: context.palette.textPrimary,
                         ),
                         const SizedBox(width: 8),
                       ],
@@ -662,6 +664,7 @@ class _SpecRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -669,7 +672,7 @@ class _SpecRow extends StatelessWidget {
           flex: 5,
           child: Text(
             label,
-            style: AppTextStyles.bodyMedium,
+            style: AppTextStyles.bodyMedium.copyWith(color: p.textSecondary),
           ),
         ),
         const SizedBox(width: 12),
@@ -679,7 +682,7 @@ class _SpecRow extends StatelessWidget {
             value,
             textAlign: TextAlign.end,
             style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textPrimary,
+              color: p.textPrimary,
               fontWeight: FontWeight.w600,
             ),
           ),

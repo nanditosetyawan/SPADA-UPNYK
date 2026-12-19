@@ -285,12 +285,13 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
 
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final barrierAlpha = context.isDarkMode ? 0.45 : 0.14;
 
     final result = await showGeneralDialog<({DeadlineSortMode? mode})>(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Tutup pilihan sortir',
-      barrierColor: Colors.black.withValues(alpha: 0.14),
+      barrierColor: Colors.black.withValues(alpha: barrierAlpha),
       transitionDuration: reducedMotion
           ? Duration.zero
           : const Duration(milliseconds: 210),
@@ -413,10 +414,11 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
     final tasksAsync = ref.watch(
       siteTasksProvider((siteId: activeSite.id, currentOnly: true)),
     );
+    final p = context.palette;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       body: Column(
         children: [
           SoftSubPageHeader(
@@ -505,19 +507,21 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                         children: [
                           DecoratedBox(
                             decoration: BoxDecoration(
-                              color: AppColors.surfaceCard,
+                              color: p.surfaceCard,
                               borderRadius:
                                   BorderRadius.circular(AppRadii.cardRound),
                               border: Border.all(
-                                color: AppColors.portalBannerBorder,
+                                color: p.portalBannerBorder,
                                 width: 1,
                               ),
                             ),
-                            child: const Padding(
-                              padding: EdgeInsets.all(20),
+                            child: Padding(
+                              padding: const EdgeInsets.all(20),
                               child: Text(
                                 'Belum ada daftar tugas terdeteksi. Tarik ke bawah untuk menyinkronkan SPADA.',
-                                style: AppTextStyles.body,
+                                style: AppTextStyles.body.copyWith(
+                                  color: p.textPrimary,
+                                ),
                               ),
                             ),
                           ),
@@ -588,15 +592,16 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
   }
 
   Widget _buildDbErrorView(Object error) {
+    final p = context.palette;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: AppColors.surfaceCard,
+            color: p.surfaceCard,
             borderRadius: BorderRadius.circular(AppRadii.cardRound),
             border: Border.all(
-              color: AppColors.portalBannerBorder,
+              color: p.portalBannerBorder,
               width: 1,
             ),
           ),
@@ -608,7 +613,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                 Text(
                   'Gagal memuat: $error',
                   textAlign: TextAlign.center,
-                  style: AppTextStyles.body,
+                  style: AppTextStyles.body.copyWith(color: p.textPrimary),
                 ),
                 const SizedBox(height: 12),
                 PrimaryGradientButton(
@@ -649,13 +654,16 @@ class _SortHeaderButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Tooltip(
       message: 'Urutkan deadline',
       child: Material(
-        color: active ? AppColors.infoBg : AppColors.surfaceCard,
+        color: active ? p.infoBg : p.surfaceCard,
         shape: CircleBorder(
           side: BorderSide(
-            color: active ? AppColors.portalIconRing : Colors.transparent,
+            color: active
+                ? p.portalIconRing
+                : (p.isDark ? p.cardBorder : Colors.transparent),
             width: 1,
           ),
         ),
@@ -663,7 +671,7 @@ class _SortHeaderButton extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            boxShadow: active ? null : AppShadows.card,
+            boxShadow: (active || p.isDark) ? null : AppShadows.card,
           ),
           child: InkWell(
             key: const ValueKey<String>('deadline_sort_button'),
@@ -676,7 +684,9 @@ class _SortHeaderButton extends StatelessWidget {
                 child: AppSvgIcon(
                   icon,
                   size: 20,
-                  color: active ? AppColors.accentBlue : AppColors.textPrimary,
+                  color: active
+                      ? (p.isDark ? p.accentBlueFg : p.accentBlue)
+                      : p.textPrimary,
                 ),
               ),
             ),
@@ -722,6 +732,7 @@ class _DeadlineSortPopover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final radius = BorderRadius.circular(18);
     return Material(
       color: Colors.transparent,
@@ -729,10 +740,18 @@ class _DeadlineSortPopover extends StatelessWidget {
         constraints: const BoxConstraints(minWidth: 208, maxWidth: 248),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: AppColors.surfaceCard,
+            color: p.surfaceCard,
             borderRadius: radius,
-            border: Border.all(color: AppColors.portalBannerBorder, width: 1),
-            boxShadow: AppShadows.elevatedCard,
+            border: Border.all(color: p.portalBannerBorder, width: 1),
+            boxShadow: p.isDark
+                ? <BoxShadow>[
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.42),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ]
+                : AppShadows.elevatedCard,
           ),
           child: ClipRRect(
             borderRadius: radius,
@@ -775,9 +794,10 @@ class _SortOptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final radius = BorderRadius.circular(12);
     return Material(
-      color: selected ? AppColors.infoBg : Colors.transparent,
+      color: selected ? p.infoBg : Colors.transparent,
       borderRadius: radius,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -792,7 +812,7 @@ class _SortOptionTile extends StatelessWidget {
                 AppSvgIcon(
                   icon,
                   size: 16,
-                  color: selected ? AppColors.infoFg : AppColors.textSecondary,
+                  color: selected ? p.infoFg : p.textSecondary,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -803,17 +823,16 @@ class _SortOptionTile extends StatelessWidget {
                     style: AppTextStyles.caption.copyWith(
                       fontSize: 13,
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color:
-                          selected ? AppColors.infoFg : AppColors.textPrimary,
+                      color: selected ? p.infoFg : p.textPrimary,
                     ),
                   ),
                 ),
                 if (selected) ...[
                   const SizedBox(width: 8),
-                  const AppSvgIcon(
+                  AppSvgIcon(
                     AppIcons.check,
                     size: 15,
-                    color: AppColors.infoFg,
+                    color: p.infoFg,
                   ),
                 ],
               ],
@@ -836,13 +855,14 @@ class _DeadlineViewSegmentedBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCanvasButton,
+        color: p.surfaceCanvasButton,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.portalBannerBorder, width: 1),
+        border: Border.all(color: p.portalBannerBorder, width: 1),
       ),
       child: Padding(
         padding: const EdgeInsets.all(4),
@@ -890,6 +910,7 @@ class _SegmentItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -902,12 +923,10 @@ class _SegmentItem extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 40),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? AppColors.surfaceCard : Colors.transparent,
+            color: selected ? p.surfaceCard : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: selected
-                  ? AppColors.portalBannerBorder
-                  : Colors.transparent,
+              color: selected ? p.portalBannerBorder : Colors.transparent,
               width: 1,
             ),
           ),
@@ -919,7 +938,7 @@ class _SegmentItem extends StatelessWidget {
             style: AppTextStyles.caption.copyWith(
               fontSize: 13,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+              color: selected ? p.textPrimary : p.textSecondary,
             ),
           ),
         ),

@@ -47,8 +47,9 @@ class _PermissionsOnboardingScreenState
     final status = ref.watch(serviceStatusProvider);
     final notifier = ref.read(serviceStatusProvider.notifier);
 
+    final p = context.palette;
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       body: Column(
         children: [
           const SoftSubPageHeader(
@@ -66,7 +67,7 @@ class _PermissionsOnboardingScreenState
               children: [
                 _PermissionCard(
                   icon: AppIcons.bellRing,
-                  badgeColor: AppColors.accentOrange,
+                  badgeColor: p.accentOrange,
                   title: 'Izin Notifikasi',
                   description:
                       'Kompatibel Android 8 hingga terbaru agar pemberitahuan materi, tugas, dan presensi masuk tepat waktu.',
@@ -98,7 +99,7 @@ class _PermissionsOnboardingScreenState
                 const SizedBox(height: 12),
                 _PermissionCard(
                   icon: AppIcons.battery,
-                  badgeColor: AppColors.accentPurple,
+                  badgeColor: p.accentPurple,
                   title: 'Abaikan Optimasi Baterai',
                   description:
                       'Menjaga layanan latar dan pengingat tidak dihentikan paksa saat layar mati.',
@@ -115,7 +116,7 @@ class _PermissionsOnboardingScreenState
                 const SizedBox(height: 12),
                 _PermissionCard(
                   icon: AppIcons.clock,
-                  badgeColor: AppColors.accentPink,
+                  badgeColor: p.accentPink,
                   title: 'Alarm & Pengingat Tepat Waktu',
                   description:
                       'Memastikan pengingat H-5 jam dan jam presensi matkul bunyi tepat menitnya.',
@@ -137,9 +138,7 @@ class _PermissionsOnboardingScreenState
                         icon: status.isRunning
                             ? AppIcons.checkCircle
                             : AppIcons.shield,
-                        color: status.isRunning
-                            ? AppColors.accentBlue
-                            : AppColors.accentOrange,
+                        color: status.isRunning ? p.accentBlue : p.accentOrange,
                         size: 40,
                         iconSize: 18,
                       ),
@@ -150,15 +149,19 @@ class _PermissionsOnboardingScreenState
                           children: [
                             Text(
                               status.engineMode.label,
-                              style:
-                                  AppTextStyles.cardTitle.copyWith(fontSize: 14),
+                              style: AppTextStyles.cardTitle.copyWith(
+                                fontSize: 14,
+                                color: p.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               status.isRunning
                                   ? 'Pemantauan latar aktif (${status.activeSiteCount} situs).'
                                   : 'Pemantauan latar belum berjalan.',
-                              style: AppTextStyles.caption,
+                              style: AppTextStyles.caption.copyWith(
+                                color: p.textSecondary,
+                              ),
                             ),
                           ],
                         ),
@@ -207,6 +210,7 @@ class _PermissionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return SoftCard(
       radius: AppRadii.cardRound,
       child: Column(
@@ -226,7 +230,7 @@ class _PermissionCard extends StatelessWidget {
                   title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.cardTitle,
+                  style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
                 ),
               ),
               const SizedBox(width: 8),
@@ -240,7 +244,10 @@ class _PermissionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Text(description, style: AppTextStyles.body),
+          Text(
+            description,
+            style: AppTextStyles.body.copyWith(color: p.textPrimary),
+          ),
           if (onAction != null) ...[
             const SizedBox(height: 12),
             Align(

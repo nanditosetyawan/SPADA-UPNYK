@@ -143,6 +143,7 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final item = widget.entry.item;
@@ -162,35 +163,35 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
     final String cornerIcon;
     final double cornerIconSize;
     if (done) {
-      borderColor = AppColors.deadlineBorderSuccess;
-      cornerWashPrimary = AppColors.deadlineWashSuccess;
-      cornerWashSecondary = AppColors.deadlineWashMint;
-      accentColor = AppColors.deadlineSuccessIcon;
-      statusColor = AppColors.deadlineSuccessText;
+      borderColor = p.deadlineBorderSuccess;
+      cornerWashPrimary = p.deadlineWashSuccess;
+      cornerWashSecondary = p.deadlineWashMint;
+      accentColor = p.deadlineSuccessIcon;
+      statusColor = p.deadlineSuccessText;
       cornerIcon = AppIcons.wavyCheck;
       cornerIconSize = 19;
     } else if (isUrgent) {
-      borderColor = AppColors.deadlineBorderUrgent;
-      cornerWashPrimary = AppColors.deadlineWashCoral;
-      cornerWashSecondary = AppColors.deadlineWashAmber;
-      accentColor = AppColors.dangerFg;
-      statusColor = AppColors.dangerFg;
+      borderColor = p.deadlineBorderUrgent;
+      cornerWashPrimary = p.deadlineWashCoral;
+      cornerWashSecondary = p.deadlineWashAmber;
+      accentColor = p.dangerFg;
+      statusColor = p.dangerFg;
       cornerIcon = AppIcons.warning;
       cornerIconSize = 18;
     } else if (isOverdue) {
-      borderColor = AppColors.deadlineBorderWarm;
-      cornerWashPrimary = AppColors.deadlineWashAmber;
-      cornerWashSecondary = AppColors.deadlineWashCoral;
-      accentColor = AppColors.deadlineWarningIcon;
-      statusColor = AppColors.warningFg;
+      borderColor = p.deadlineBorderWarm;
+      cornerWashPrimary = p.deadlineWashAmber;
+      cornerWashSecondary = p.deadlineWashCoral;
+      accentColor = p.deadlineWarningIcon;
+      statusColor = p.warningFg;
       cornerIcon = AppIcons.warning;
       cornerIconSize = 18;
     } else {
-      borderColor = AppColors.portalBannerBorder;
-      cornerWashPrimary = AppColors.deadlineWashAmber;
-      cornerWashSecondary = AppColors.deadlineWashInfo;
-      accentColor = AppColors.deadlineWarningIcon;
-      statusColor = AppColors.infoFg;
+      borderColor = p.portalBannerBorder;
+      cornerWashPrimary = p.deadlineWashAmber;
+      cornerWashSecondary = p.deadlineWashInfo;
+      accentColor = p.deadlineWarningIcon;
+      statusColor = p.infoFg;
       cornerIcon = AppIcons.warning;
       cornerIconSize = 18;
     }
@@ -219,14 +220,14 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
       child: DecoratedBox(
         key: _cardKey,
         decoration: BoxDecoration(
-          color: AppColors.surfaceCard,
+          color: p.surfaceCard,
           borderRadius: radius,
           border: Border.all(
             color: borderColor,
             width: 1,
           ),
           boxShadow: widget.highlightedPreview
-              ? AppShadows.floatingNavbar
+              ? p.floatingNavbarShadow
               : null,
         ),
         child: ClipRRect(
@@ -235,22 +236,19 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
             color: Colors.transparent,
             child: InkWell(
               onTap: widget.highlightedPreview ? null : widget.onTap,
-              // Tahan gesture long-press agar menahan kartu yang sudah
-              // dikumpulkan tidak salah memicu onTap (buka WebView) saat dilepas.
               onLongPress: widget.highlightedPreview
                   ? null
                   : (widget.onLongPress != null ? _triggerLongPress : () {}),
               borderRadius: radius,
-              splashColor: accentColor.withValues(alpha: 0.06),
+              splashColor: accentColor.withValues(alpha: 0.08),
               highlightColor: cornerWashPrimary.withValues(alpha: 0.24),
               child: Stack(
                 children: [
-                  // Aksen warna spesial sudut kanan atas (spotlight lembut +
-                  // dua busur suar tipis) agar berbeda dari kanopi atas lain.
                   Positioned.fill(
                     child: IgnorePointer(
                       child: CustomPaint(
                         painter: PriorityCornerBeaconPainter(
+                          cardSurface: p.surfaceCard,
                           primaryWash: cornerWashPrimary,
                           secondaryWash: cornerWashSecondary,
                           arcTint: accentColor,
@@ -259,14 +257,13 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                     ),
                   ),
 
-                  // Ikon polos di sudut kanan atas (segitiga peringatan atau
-                  // segel centang kalem) dengan kilau cahaya diagonal berkala.
                   Positioned(
                     top: 18,
                     right: 20,
                     child: IgnorePointer(
-                      child: AnimatedBuilder(
-                        animation: _glintController,
+                      child: RepaintBoundary(
+                        child: AnimatedBuilder(
+                          animation: _glintController,
                         builder: (context, child) {
                           final glint = reducedMotion
                               ? null
@@ -286,11 +283,11 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                                 (center + 0.34).clamp(0.0, 1.0),
                               ],
                               colors: <Color>[
-                                AppColors.surfaceCard.withValues(alpha: 0.0),
-                                AppColors.surfaceCard.withValues(alpha: 0.56),
-                                AppColors.surfaceCard,
-                                AppColors.surfaceCard.withValues(alpha: 0.56),
-                                AppColors.surfaceCard.withValues(alpha: 0.0),
+                                Colors.white.withValues(alpha: 0.0),
+                                Colors.white.withValues(alpha: 0.62),
+                                Colors.white,
+                                Colors.white.withValues(alpha: 0.62),
+                                Colors.white.withValues(alpha: 0.0),
                               ],
                             ).createShader(bounds),
                             child: child,
@@ -303,6 +300,7 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                         ),
                       ),
                     ),
+                  ),
                   ),
 
                   // Konten utama penuh-lebar: status di atas, lalu judul +
@@ -378,7 +376,7 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                                     fontSize: widget.compact ? 15 : 16,
                                     height: 1.25,
                                     letterSpacing: -0.2,
-                                    color: AppColors.textPrimary,
+                                    color: p.textPrimary,
                                   ),
                                 ),
                               ),
@@ -392,7 +390,7 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                                   style: AppTextStyles.bodyMedium.copyWith(
                                     fontSize: 12.5,
                                     height: 1.3,
-                                    color: AppColors.textSecondary,
+                                    color: p.textSecondary,
                                   ),
                                 ),
                               ],
@@ -405,7 +403,7 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                                   fontSize: 12,
                                   height: 1.25,
                                   fontWeight: FontWeight.w500,
-                                  color: AppColors.textSecondary,
+                                  color: p.textSecondary,
                                 ),
                               ),
                             ],
@@ -533,6 +531,7 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final media = MediaQuery.of(context);
     final screen = media.size;
     final safeTop = media.padding.top + 16.0;
@@ -600,7 +599,7 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
         : (isMarkedDone ? 'Batal tandai selesai' : 'Tandai selesai');
     final actionIcon = isMarkedDone ? AppIcons.undo : AppIcons.wavyCheck;
     final actionIconColor =
-        isMarkedDone ? AppColors.textPrimary : AppColors.deadlineSuccessIcon;
+        isMarkedDone ? p.textPrimary : p.deadlineSuccessIcon;
 
     final flyActionButton = ConstrainedBox(
       constraints: BoxConstraints(
@@ -610,9 +609,10 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
       ),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: AppColors.surfaceCard,
+          color: p.surfaceElevated,
           borderRadius: BorderRadius.circular(AppRadii.card),
-          boxShadow: AppShadows.floatingNavbar,
+          border: p.isDark ? Border.all(color: p.borderSubtle) : null,
+          boxShadow: p.floatingNavbarShadow,
         ),
         child: Material(
           color: Colors.transparent,
@@ -627,12 +627,12 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_busy)
-                    const SizedBox(
+                    SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppColors.textPrimary,
+                        color: p.textPrimary,
                       ),
                     )
                   else
@@ -649,7 +649,7 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.cardTitle.copyWith(
                         fontSize: 15,
-                        color: AppColors.textPrimary,
+                        color: p.textPrimary,
                       ),
                     ),
                   ),
@@ -671,19 +671,20 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
               width: cardWidth,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.surfaceCard,
+                color: p.surfaceElevated,
                 borderRadius: BorderRadius.circular(AppRadii.card),
-                boxShadow: AppShadows.card,
+                border: p.isDark ? Border.all(color: p.borderSubtle) : null,
+                boxShadow: p.cardShadow,
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 1),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
                     child: AppSvgIcon(
                       AppIcons.warning,
                       size: 16,
-                      color: AppColors.dangerFg,
+                      color: p.dangerFg,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -691,7 +692,7 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
                     child: Text(
                       _errorNotice!,
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.dangerFg,
+                        color: p.dangerFg,
                         height: 1.35,
                       ),
                     ),
@@ -736,7 +737,9 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
               animation: curved,
               builder: (context, child) {
                 final blurSigma = 10.5 * curved.value;
-                final tintAlpha = 0.22 * curved.value;
+                final scrimColor = p.isDark
+                    ? Colors.black.withValues(alpha: 0.56 * curved.value)
+                    : AppColors.textPrimary.withValues(alpha: 0.22 * curved.value);
                 return Stack(
                   fit: StackFit.expand,
                   children: [
@@ -750,10 +753,7 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
                             sigmaX: blurSigma,
                             sigmaY: blurSigma,
                           ),
-                          child: ColoredBox(
-                            color: AppColors.textPrimary
-                                .withValues(alpha: tintAlpha),
-                          ),
+                          child: ColoredBox(color: scrimColor),
                         ),
                       ),
                     ),
@@ -818,11 +818,13 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
 /// Pelukis kanopi sudut kanan atas untuk kartu agenda & deadline prioritas.
 class PriorityCornerBeaconPainter extends CustomPainter {
   const PriorityCornerBeaconPainter({
+    this.cardSurface = AppColors.surfaceCard,
     required this.primaryWash,
     required this.secondaryWash,
     required this.arcTint,
   });
 
+  final Color cardSurface;
   final Color primaryWash;
   final Color secondaryWash;
   final Color arcTint;
@@ -834,7 +836,7 @@ class PriorityCornerBeaconPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    canvas.drawRect(rect, Paint()..color = AppColors.surfaceCard);
+    canvas.drawRect(rect, Paint()..color = cardSurface);
 
     final cornerCenter = Offset(w * 0.96, h * 0.08);
     final primaryRadius = w * 0.44;
@@ -892,7 +894,8 @@ class PriorityCornerBeaconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant PriorityCornerBeaconPainter oldDelegate) {
-    return oldDelegate.primaryWash != primaryWash ||
+    return oldDelegate.cardSurface != cardSurface ||
+        oldDelegate.primaryWash != primaryWash ||
         oldDelegate.secondaryWash != secondaryWash ||
         oldDelegate.arcTint != arcTint;
   }

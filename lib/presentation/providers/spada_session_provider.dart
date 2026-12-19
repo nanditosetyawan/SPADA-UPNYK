@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/spada_preset.dart';
-import '../../core/security/secure_vault_service.dart';
 import '../../core/security/tls_trust_helper.dart';
 import '../../data/models/site_credentials.dart';
 import '../../data/models/site_profile.dart';
@@ -224,14 +223,14 @@ final spadaProfileServiceProvider = Provider<SpadaProfileService>((ref) {
 /// Seluruh sesi presensi SPADA mengikuti pengaturan semester aktif/semua.
 final siteAttendanceSessionsProvider = FutureProvider.autoDispose
     .family<List<AttendanceSessionWithCourse>, String>((ref, siteId) async {
-  final cfg = await ref.watch(appSecurityConfigProvider.future).catchError(
-        (_) => const AppSecurityConfig(),
-      );
+  final showAllSemesters = await ref
+      .watch(appSecurityConfigProvider.selectAsync((c) => c.showAllSemesters))
+      .catchError((_) => false);
   return ref
       .watch(academicRepositoryProvider)
       .getAttendanceSessionsForSite(
         siteId,
-        currentSemesterOnly: !cfg.showAllSemesters,
+        currentSemesterOnly: !showAllSemesters,
       );
 });
 

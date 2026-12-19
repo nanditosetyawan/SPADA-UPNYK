@@ -110,6 +110,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final config = ref.watch(appSecurityConfigProvider).value;
     final lockedAccepted =
         (config?.termsAccepted ?? false) && !widget.isOnboardingGate;
@@ -125,7 +126,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
     return PopScope(
       canPop: !widget.isOnboardingGate,
       child: Scaffold(
-        backgroundColor: AppColors.bgCanvas,
+        backgroundColor: p.bgCanvas,
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -148,7 +149,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.displayTitle.copyWith(
                         fontSize: 23,
-                        color: AppColors.inkDark,
+                        color: p.inkDark,
                         letterSpacing: -0.4,
                       ),
                     ),
@@ -158,7 +159,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.bodyMedium.copyWith(
-                        color: AppColors.textOnInput,
+                        color: p.textOnInput,
                       ),
                     ),
                   ],
@@ -189,7 +190,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: AppColors.portalBannerBorder,
+                                  color: p.portalBannerBorder,
                                   width: 1,
                                 ),
                               ),
@@ -210,7 +211,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTextStyles.cardTitle.copyWith(
                                       fontSize: 15,
-                                      color: AppColors.inkDark,
+                                      color: p.inkDark,
                                       height: 1.25,
                                     ),
                                   ),
@@ -221,7 +222,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTextStyles.bodyMedium.copyWith(
                                       fontSize: 12.5,
-                                      color: AppColors.textOnInput,
+                                      color: p.textOnInput,
                                     ),
                                   ),
                                 ],
@@ -230,7 +231,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        const Divider(height: 1, color: AppColors.dividerSoft),
+                        Divider(height: 1, color: p.dividerSoft),
                         const SizedBox(height: 12),
                         Semantics(
                           button: true,
@@ -242,10 +243,10 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                               padding: const EdgeInsets.symmetric(vertical: 2),
                               child: Row(
                                 children: [
-                                  const AppSvgIcon(
+                                  AppSvgIcon(
                                     AppIcons.github,
                                     size: 17,
-                                    color: AppColors.inkDark,
+                                    color: p.inkDark,
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
@@ -254,7 +255,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: AppTextStyles.bodyMedium.copyWith(
-                                        color: AppColors.inkDark,
+                                        color: p.inkDark,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
@@ -276,7 +277,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                         Text(
                           'Ketentuan Penggunaan',
                           style: AppTextStyles.sectionHeading.copyWith(
-                            color: AppColors.inkDark,
+                            color: p.inkDark,
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -285,7 +286,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                           'bukan berasal dari pihak resmi instansi terkait, dan '
                           'tidak diperuntukkan untuk tujuan komersial.',
                           style: AppTextStyles.body.copyWith(
-                            color: AppColors.textPrimary,
+                            color: p.textPrimary,
                             height: 1.5,
                           ),
                         ),
@@ -295,7 +296,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                           'aplikasi ini untuk kepentingan komersial tanpa izin '
                           'tertulis dari pengembang.',
                           style: AppTextStyles.body.copyWith(
-                            color: AppColors.textPrimary,
+                            color: p.textPrimary,
                             height: 1.5,
                           ),
                         ),
@@ -306,12 +307,12 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                           'penggunaannya serta membebaskan kreator dari segala '
                           'bentuk tanggung jawab dan tuntutan.',
                           style: AppTextStyles.body.copyWith(
-                            color: AppColors.textPrimary,
+                            color: p.textPrimary,
                             height: 1.5,
                           ),
                         ),
                         const SizedBox(height: 14),
-                        const Divider(height: 1, color: AppColors.dividerSoft),
+                        Divider(height: 1, color: p.dividerSoft),
                         const SizedBox(height: 8),
                         _TermsCheckboxRow(
                           key: ValueKey<String>(
@@ -366,11 +367,12 @@ class _LegalPaperBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.searchBorder, width: 1),
+        border: Border.all(color: p.searchBorder, width: 1),
       ),
       padding: padding,
       child: child,
@@ -392,8 +394,9 @@ class _TermsCheckboxRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = checked ? AppColors.accentBlue : AppColors.textSecondary;
-    final fillColor = checked ? AppColors.accentBlue : AppColors.surfaceCard;
+    final p = context.palette;
+    final borderColor = checked ? p.accentBlue : p.textSecondary;
+    final fillColor = checked ? p.accentBlue : p.surfaceCard;
 
     return Semantics(
       checked: checked,
@@ -424,10 +427,10 @@ class _TermsCheckboxRow extends StatelessWidget {
                   duration: const Duration(milliseconds: 150),
                   curve: Curves.easeOutCubic,
                   child: checked
-                      ? const AppSvgIcon(
+                      ? AppSvgIcon(
                           AppIcons.check,
                           size: 12,
-                          color: Colors.white,
+                          color: p.onAccentWhite,
                         )
                       : null,
                 ),
@@ -439,7 +442,7 @@ class _TermsCheckboxRow extends StatelessWidget {
                       ? 'Saya telah membaca dan menyetujui S&K di atas.'
                       : 'Saya menyetujui S&K serta membebaskan kreator dari tanggung jawab.',
                   style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textPrimary,
+                    color: p.textPrimary,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -468,6 +471,7 @@ class _MorphingContinueButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final dur = reduceMotion
         ? const Duration(milliseconds: 10)
@@ -480,17 +484,18 @@ class _MorphingContinueButton extends StatelessWidget {
     final Color borderColor;
     final Color fgColor;
     if (isSuccess) {
+      // Lingkaran hijau tua + centang putih menjaga kontras >= 5.1:1 di Light & Dark.
       bgColor = AppColors.deadlineSuccessText;
       borderColor = AppColors.deadlineSuccessText;
-      fgColor = Colors.white;
+      fgColor = p.onAccentWhite;
     } else if (isLoading || enabled) {
-      bgColor = AppColors.accentBlue;
-      borderColor = AppColors.accentBlue;
-      fgColor = Colors.white;
+      bgColor = p.accentBlue;
+      borderColor = p.accentBlue;
+      fgColor = p.onAccentWhite;
     } else {
-      bgColor = AppColors.surfaceCard;
-      borderColor = AppColors.progressTrack;
-      fgColor = AppColors.textSecondary;
+      bgColor = p.surfaceCard;
+      borderColor = p.progressTrack;
+      fgColor = p.textSecondary;
     }
 
     return LayoutBuilder(
@@ -540,20 +545,20 @@ class _MorphingContinueButton extends StatelessWidget {
                             color: fgColor,
                           ),
                         ),
-                      _ConfirmAnimStage.shrinkingLoading => const SizedBox(
-                          key: ValueKey<String>('terms_btn_loading_spinner'),
+                      _ConfirmAnimStage.shrinkingLoading => SizedBox(
+                          key: const ValueKey<String>('terms_btn_loading_spinner'),
                           width: 20,
                           height: 20,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.3,
-                            color: Colors.white,
+                            color: p.onAccentWhite,
                           ),
                         ),
-                      _ConfirmAnimStage.successCheck => const AppSvgIcon(
-                          key: ValueKey<String>('terms_btn_success_check'),
+                      _ConfirmAnimStage.successCheck => AppSvgIcon(
+                          key: const ValueKey<String>('terms_btn_success_check'),
                           AppIcons.check,
                           size: 22,
-                          color: Colors.white,
+                          color: p.onAccentWhite,
                         ),
                     },
                   ),

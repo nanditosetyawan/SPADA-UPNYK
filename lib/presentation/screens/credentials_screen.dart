@@ -350,8 +350,9 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       body: Column(
         children: [
           SoftSubPageHeader(
@@ -397,14 +398,19 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
                     radius: AppRadii.cardRound,
                     child: Row(
                       children: [
-                        const AppSvgIcon(
+                        AppSvgIcon(
                           AppIcons.warning,
                           size: 20,
-                          color: AppColors.dangerFg,
+                          color: p.dangerFg,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Text(_error!, style: AppTextStyles.body),
+                          child: Text(
+                            _error!,
+                            style: AppTextStyles.body.copyWith(
+                              color: p.textPrimary,
+                            ),
+                          ),
                         ),
                         TextButton(
                           onPressed: _load,
@@ -463,14 +469,15 @@ class _DashedAddCredentialCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final radius = BorderRadius.circular(AppRadii.cardRound);
     return CustomPaint(
       foregroundPainter: _DashedRRectPainter(
-        color: AppColors.textMuted,
+        color: p.textMuted,
         radius: AppRadii.cardRound,
       ),
       child: Material(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         borderRadius: radius,
         child: InkWell(
           onTap: onTap,
@@ -486,14 +493,14 @@ class _DashedAddCredentialCard extends StatelessWidget {
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(
-                    color: AppColors.accentBlue.withValues(alpha: 0.12),
+                    color: p.infoBg,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   alignment: Alignment.center,
-                  child: const AppSvgIcon(
+                  child: AppSvgIcon(
                     AppIcons.plus,
                     size: 18,
-                    color: AppColors.accentBlue,
+                    color: p.isDark ? p.accentBlueFg : p.accentBlue,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -503,7 +510,7 @@ class _DashedAddCredentialCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.cardTitle.copyWith(
-                      color: AppColors.textSecondary,
+                      color: p.textSecondary,
                       fontSize: 15,
                     ),
                   ),
@@ -576,6 +583,7 @@ class _CredentialAccountTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final duration =
@@ -596,11 +604,12 @@ class _CredentialAccountTile extends StatelessWidget {
       duration: duration,
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         borderRadius: outerRadius,
+        border: p.isDark ? Border.all(color: p.cardBorder, width: 1) : null,
         boxShadow: highlightedPreview
-            ? AppShadows.floatingNavbar
-            : (selected ? AppShadows.elevatedCard : AppShadows.card),
+            ? p.floatingNavbarShadow
+            : (selected ? p.elevatedCardShadow : p.cardShadow),
       ),
       child: Material(
         color: Colors.transparent,
@@ -632,7 +641,7 @@ class _CredentialAccountTile extends StatelessWidget {
                     heightFactor: t,
                     child: CustomPaint(
                       painter: _TopPelisirPainter(
-                        color: AppColors.inkDark.withValues(alpha: t),
+                        color: p.inkDark.withValues(alpha: t),
                         earDrop: 14 * t,
                       ),
                       child: Opacity(opacity: t, child: child),
@@ -666,8 +675,8 @@ class _CredentialAccountTile extends StatelessWidget {
                               fontSize: 15,
                               height: 1.25,
                               color: hasDisplayName
-                                  ? AppColors.textPrimary
-                                  : AppColors.textSecondary,
+                                  ? p.textPrimary
+                                  : p.textSecondary,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -675,7 +684,9 @@ class _CredentialAccountTile extends StatelessWidget {
                             creds.username,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.caption,
+                            style: AppTextStyles.caption.copyWith(
+                              color: p.textSecondary,
+                            ),
                           ),
                         ],
                       ),
@@ -685,10 +696,10 @@ class _CredentialAccountTile extends StatelessWidget {
                       IconButton(
                         tooltip: 'Hapus kredensial ${creds.username}',
                         onPressed: onDelete,
-                        icon: const AppSvgIcon(
+                        icon: AppSvgIcon(
                           AppIcons.trash,
                           size: 18,
-                          color: AppColors.dangerFg,
+                          color: p.dangerFg,
                         ),
                       ),
                     ],
@@ -709,6 +720,7 @@ class _TopPelisirLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 7, 18, 6),
       child: Align(
@@ -716,7 +728,7 @@ class _TopPelisirLabel extends StatelessWidget {
         child: Text(
           'Default',
           style: AppTextStyles.caption.copyWith(
-            color: Colors.white,
+            color: p.isDark ? p.bgCanvas : p.onAccentWhite,
             fontSize: 11.5,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.25,
@@ -791,6 +803,7 @@ class _AddCredentialDialogState extends State<_AddCredentialDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -810,7 +823,10 @@ class _AddCredentialDialogState extends State<_AddCredentialDialog> {
                   children: [
                     Text(
                       'Tambah Kredensial',
-                      style: AppTextStyles.sectionHeading.copyWith(fontSize: 18),
+                      style: AppTextStyles.sectionHeading.copyWith(
+                        fontSize: 18,
+                        color: p.textPrimary,
+                      ),
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -841,7 +857,7 @@ class _AddCredentialDialogState extends State<_AddCredentialDialog> {
                           icon: AppSvgIcon(
                             _obscure ? AppIcons.eye : AppIcons.eyeOff,
                             size: 18,
-                            color: AppColors.textOnInput,
+                            color: p.textOnInput,
                           ),
                         ),
                       ),
@@ -1071,8 +1087,11 @@ class _CredentialFocusBlurOverlayState
                         sigmaY: blurSigma,
                       ),
                       child: ColoredBox(
-                        color:
-                            AppColors.textPrimary.withValues(alpha: tintAlpha),
+                        color: context.isDarkMode
+                            ? Colors.black.withValues(alpha: tintAlpha * 2.1)
+                            : context.palette.textPrimary.withValues(
+                                alpha: tintAlpha,
+                              ),
                       ),
                     ),
                   ),
@@ -1126,12 +1145,14 @@ class _CredentialFocusBlurOverlayState
       ),
     );
 
+    final p = context.palette;
     final editFlyButton = Container(
       constraints: const BoxConstraints(minWidth: 132, minHeight: 48),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceElevated,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        boxShadow: AppShadows.floatingNavbar,
+        border: p.isDark ? Border.all(color: p.borderSubtle, width: 1) : null,
+        boxShadow: p.floatingNavbarShadow,
       ),
       child: Material(
         color: Colors.transparent,
@@ -1146,24 +1167,27 @@ class _CredentialFocusBlurOverlayState
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (_verifying)
-                  const SizedBox(
+                  SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: AppColors.textPrimary,
+                      color: p.textPrimary,
                     ),
                   )
                 else
-                  const AppSvgIcon(
+                  AppSvgIcon(
                     AppIcons.edit,
                     size: 18,
-                    color: AppColors.textPrimary,
+                    color: p.textPrimary,
                   ),
                 const SizedBox(width: 10),
                 Text(
                   _verifying ? 'Verifikasi...' : 'Edit',
-                  style: AppTextStyles.cardTitle.copyWith(fontSize: 15),
+                  style: AppTextStyles.cardTitle.copyWith(
+                    fontSize: 15,
+                    color: p.textPrimary,
+                  ),
                 ),
               ],
             ),
@@ -1182,19 +1206,22 @@ class _CredentialFocusBlurOverlayState
               width: cardWidth,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.surfaceCard,
+                color: p.surfaceElevated,
                 borderRadius: BorderRadius.circular(AppRadii.card),
-                boxShadow: AppShadows.card,
+                border: p.isDark
+                    ? Border.all(color: p.borderSubtle, width: 1)
+                    : null,
+                boxShadow: p.cardShadow,
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 1),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
                     child: AppSvgIcon(
                       AppIcons.warning,
                       size: 16,
-                      color: AppColors.dangerFg,
+                      color: p.dangerFg,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1202,7 +1229,7 @@ class _CredentialFocusBlurOverlayState
                     child: Text(
                       _authNotice!,
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.dangerFg,
+                        color: p.dangerFg,
                         height: 1.35,
                       ),
                     ),
@@ -1307,6 +1334,7 @@ class _CredentialFocusBlurOverlayState
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.sectionHeading.copyWith(
                           fontSize: 17,
+                          color: context.palette.textPrimary,
                         ),
                       ),
                     ),
@@ -1339,7 +1367,7 @@ class _CredentialFocusBlurOverlayState
                       icon: AppSvgIcon(
                         _obscure ? AppIcons.eye : AppIcons.eyeOff,
                         size: 18,
-                        color: AppColors.textOnInput,
+                        color: context.palette.textOnInput,
                       ),
                     ),
                   ),

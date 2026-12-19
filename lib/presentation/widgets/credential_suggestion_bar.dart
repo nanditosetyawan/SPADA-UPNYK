@@ -41,13 +41,17 @@ class CredentialSuggestionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     if (!showSavePrompt && !showSuggestion) return const SizedBox.shrink();
 
     if (showSavePrompt && pendingUsername != null) {
       return Container(
         decoration: BoxDecoration(
-          color: AppColors.surfaceCard,
-          boxShadow: AppShadows.elevatedCard,
+          color: p.surfaceElevated,
+          border: p.isDark
+              ? Border(top: BorderSide(color: p.borderSubtle))
+              : null,
+          boxShadow: p.elevatedCardShadow,
         ),
         child: SafeArea(
           top: false,
@@ -55,9 +59,9 @@ class CredentialSuggestionBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
               children: [
-                const CategoryBadge(
+                CategoryBadge(
                   icon: AppIcons.key,
-                  color: AppColors.accentBlue,
+                  color: p.accentBlue,
                   size: 36,
                   iconSize: 17,
                 ),
@@ -71,13 +75,18 @@ class CredentialSuggestionBar extends StatelessWidget {
                         isUpdatingExisting
                             ? 'Perbarui kata sandi $siteName?'
                             : 'Simpan login untuk $siteName?',
-                        style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
+                        style: AppTextStyles.cardTitle.copyWith(
+                          fontSize: 14,
+                          color: p.textPrimary,
+                        ),
                       ),
                       Text(
                         'Akun: $pendingUsername · Disimpan terenkripsi',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.caption,
+                        style: AppTextStyles.caption.copyWith(
+                          color: p.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -99,8 +108,11 @@ class CredentialSuggestionBar extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
-        boxShadow: AppShadows.elevatedCard,
+        color: p.surfaceElevated,
+        border: p.isDark
+            ? Border(top: BorderSide(color: p.borderSubtle))
+            : null,
+        boxShadow: p.elevatedCardShadow,
       ),
       child: SafeArea(
         top: false,
@@ -108,9 +120,9 @@ class CredentialSuggestionBar extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             children: [
-              const CategoryBadge(
+              CategoryBadge(
                 icon: AppIcons.lock,
-                color: AppColors.accentOrange,
+                color: p.accentOrange,
                 size: 32,
                 iconSize: 15,
               ),
@@ -122,14 +134,17 @@ class CredentialSuggestionBar extends StatelessWidget {
                         child: Row(
                           children: [
                             ActionChip(
-                              backgroundColor: AppColors.surfaceInput,
+                              backgroundColor: p.surfaceInput,
                               side: BorderSide.none,
-                              avatar: const AppSvgIcon(
+                              avatar: AppSvgIcon(
                                 AppIcons.navProfileOutline,
                                 size: 15,
-                                color: AppColors.textPrimary,
+                                color: p.textPrimary,
                               ),
-                              label: Text('Isi: $savedUsername'),
+                              label: Text(
+                                'Isi: $savedUsername',
+                                style: TextStyle(color: p.textPrimary),
+                              ),
                               onPressed: onFillOnly,
                             ),
                             const SizedBox(width: 8),
@@ -156,7 +171,9 @@ class CredentialSuggestionBar extends StatelessWidget {
                                   : 'Masuk sekali, tanpa login ulang',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.caption,
+                              style: AppTextStyles.caption.copyWith(
+                                color: p.textSecondary,
+                              ),
                             ),
                           ),
                           if (hasOtherAccounts)
@@ -169,10 +186,10 @@ class CredentialSuggestionBar extends StatelessWidget {
               ),
               IconButton(
                 tooltip: 'Tutup saran',
-                icon: const AppSvgIcon(
+                icon: AppSvgIcon(
                   AppIcons.close,
                   size: 18,
-                  color: AppColors.textSecondary,
+                  color: p.textSecondary,
                 ),
                 onPressed: onDismissSuggestion,
               ),

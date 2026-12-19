@@ -10,9 +10,11 @@ import 'app.dart';
 import 'core/notifications/custom_sound_channel.dart';
 import 'core/security/log_sanitizer.dart';
 import 'core/security/secure_vault_service.dart';
+import 'core/theme/theme_channel.dart';
 import 'engine/background/background_sync_runner.dart';
 import 'engine/background/watchdog_service.dart';
 import 'engine/notifications/local_notification_service.dart';
+import 'presentation/providers/app_providers.dart';
 
 /// Entrypoint terpisah untuk eksekusi singkat Android `WebVaultJobService`.
 @pragma('vm:entry-point')
@@ -65,6 +67,7 @@ Future<void> main() async {
     return true;
   };
 
+  AppSecurityConfig? initialConfig;
   try {
     final vault = SecureVaultService();
     LocalNotificationService.instance.configureUrgentSettingsReader(() async {
@@ -81,10 +84,19 @@ Future<void> main() async {
       cfg = cfg.copyWith(urgentDndPolicyGrantedCached: dndProbed);
       await vault.writeSecurityConfig(cfg);
     }
+    initialConfig = cfg;
+    unawaited(const ThemeChannel().setDarkMode(cfg.isDarkMode));
     if (cfg.engineMode == WatchdogEngineMode.foreground) {
       await WatchdogService.configure();
     }
   } catch (_) {}
 
-  runApp(const ProviderScope(child: WebVaultApp()));
+  runApp(
+    ProviderScope(
+      overrides: [
+        initialSecurityConfigProvider.overrideWithValue(initialConfig),
+      ],
+      child: const WebVaultApp(),
+    ),
+  );
 }

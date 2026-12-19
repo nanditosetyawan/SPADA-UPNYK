@@ -232,11 +232,12 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
     final account = ref.watch(spadaAccountProvider).asData?.value;
     final activeSite = account?.site ?? widget.site;
     final isLoggedIn = _canInteractiveNavigate(account, activeSite);
+    final p = context.palette;
     final detailAsync = ref.watch(courseDetailProvider(widget.courseId));
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       body: Column(
         children: [
           SoftSubPageHeader(
@@ -263,7 +264,9 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                         Text(
                           'Gagal memuat: $e',
                           textAlign: TextAlign.center,
-                          style: AppTextStyles.body,
+                          style: AppTextStyles.body.copyWith(
+                            color: p.textPrimary,
+                          ),
                         ),
                         const SizedBox(height: 14),
                         _CourseActionButton(
@@ -282,10 +285,10 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
               ),
               data: (data) {
                 if (data == null) {
-                  return const Center(
+                  return Center(
                     child: Text(
                       'Mata kuliah tidak ditemukan.',
-                      style: AppTextStyles.body,
+                      style: AppTextStyles.body.copyWith(color: p.textPrimary),
                     ),
                   );
                 }
@@ -431,11 +434,13 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                       ),
                       const SizedBox(height: 8),
                       if (tasks.isEmpty)
-                        const _EditorialSurfaceCard(
-                          padding: EdgeInsets.all(18),
+                        _EditorialSurfaceCard(
+                          padding: const EdgeInsets.all(18),
                           child: Text(
                             'Belum ada tugas atau kuis.',
-                            style: AppTextStyles.body,
+                            style: AppTextStyles.body.copyWith(
+                              color: p.textPrimary,
+                            ),
                           ),
                         )
                       else
@@ -510,13 +515,14 @@ class _EditorialSurfaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final radius = BorderRadius.circular(AppRadii.cardRound);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         borderRadius: radius,
         border: Border.all(
-          color: AppColors.portalBannerBorder,
+          color: p.portalBannerBorder,
           width: 1,
         ),
       ),
@@ -552,6 +558,7 @@ class _CourseHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final semesterYear =
         course.semesterCode != null && course.semesterCode!.trim().isNotEmpty
             ? SiteCourse.formatSemesterYearLabel(course.semesterCode!)
@@ -580,6 +587,7 @@ class _CourseHeroCard extends StatelessWidget {
                     fontSize: 19,
                     height: 1.24,
                     letterSpacing: -0.35,
+                    color: p.textPrimary,
                   ),
                 ),
                 if (shortname.isNotEmpty) ...[
@@ -590,7 +598,7 @@ class _CourseHeroCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.caption.copyWith(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: p.textSecondary,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -604,7 +612,7 @@ class _CourseHeroCard extends StatelessWidget {
                     style: AppTextStyles.caption.copyWith(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textOnInput,
+                      color: p.textOnInput,
                     ),
                   ),
                 ],
@@ -649,10 +657,10 @@ class _CourseHeroCard extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(
+          Divider(
             height: 1,
             thickness: 1,
-            color: AppColors.dividerSoft,
+            color: p.dividerSoft,
           ),
           _HeroQuickAccessStrip(
             onOpenGrades: onOpenGrades,
@@ -680,6 +688,7 @@ class _HeroQuickAccessStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return LayoutBuilder(
       builder: (context, constraints) {
         final narrow = constraints.maxWidth < 310;
@@ -689,7 +698,7 @@ class _HeroQuickAccessStrip extends StatelessWidget {
           key: const ValueKey<String>('course_detail_grades_btn'),
           label: 'Nilai',
           icon: AppIcons.award,
-          iconColor: AppColors.accentBlue,
+          iconColor: p.isDark ? p.accentBlueFg : p.accentBlue,
           compact: narrow && !stack,
           onTap: onOpenGrades,
         );
@@ -697,7 +706,9 @@ class _HeroQuickAccessStrip extends StatelessWidget {
           key: const ValueKey<String>('course_detail_participants_btn'),
           label: 'Partisipan',
           icon: AppIcons.usersGroup,
-          iconColor: AppColors.accentPurple,
+          iconColor: p.isDark
+              ? p.resolveCategoryFg(p.accentPurple)
+              : p.accentPurple,
           compact: narrow && !stack,
           onTap: onOpenParticipants,
         );
@@ -705,7 +716,9 @@ class _HeroQuickAccessStrip extends StatelessWidget {
           key: const ValueKey<String>('course_detail_forum_btn'),
           label: 'Forum & Pengumuman',
           icon: AppIcons.feedback,
-          iconColor: AppColors.accentOrange,
+          iconColor: p.isDark
+              ? p.resolveCategoryFg(p.accentOrange)
+              : p.accentOrange,
           compact: false,
           onTap: onOpenForum,
         );
@@ -714,16 +727,16 @@ class _HeroQuickAccessStrip extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               gradesItem,
-              const Divider(
+              Divider(
                 height: 1,
                 thickness: 1,
-                color: AppColors.dividerSoft,
+                color: p.dividerSoft,
               ),
               participantsItem,
-              const Divider(
+              Divider(
                 height: 1,
                 thickness: 1,
-                color: AppColors.dividerSoft,
+                color: p.dividerSoft,
               ),
               forumItem,
             ],
@@ -737,21 +750,21 @@ class _HeroQuickAccessStrip extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(child: gradesItem),
-                  const VerticalDivider(
+                  VerticalDivider(
                     width: 1,
                     thickness: 1,
                     indent: 10,
                     endIndent: 10,
-                    color: AppColors.dividerSoft,
+                    color: p.dividerSoft,
                   ),
                   Expanded(child: participantsItem),
                 ],
               ),
             ),
-            const Divider(
+            Divider(
               height: 1,
               thickness: 1,
-              color: AppColors.dividerSoft,
+              color: p.dividerSoft,
             ),
             forumItem,
           ],
@@ -779,6 +792,7 @@ class _HeroQuickAccessCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -803,16 +817,16 @@ class _HeroQuickAccessCell extends StatelessWidget {
                     style: AppTextStyles.caption.copyWith(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                      color: p.textPrimary,
                     ),
                   ),
                 ),
                 if (!compact) ...[
                   const SizedBox(width: 3),
-                  const AppSvgIcon(
+                  AppSvgIcon(
                     AppIcons.chevronRight,
                     size: 13,
-                    color: AppColors.textMuted,
+                    color: p.textMuted,
                   ),
                 ],
               ],
@@ -841,9 +855,10 @@ class _CourseActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final radius = BorderRadius.circular(14);
-    final bgColor = primary ? AppColors.accentBlue : AppColors.infoBg;
-    final fgColor = primary ? Colors.white : AppColors.infoFg;
+    final bgColor = primary ? p.accentBlue : p.infoBg;
+    final fgColor = primary ? p.onAccentWhite : p.infoFg;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: bgColor,
@@ -851,7 +866,7 @@ class _CourseActionButton extends StatelessWidget {
         border: primary
             ? null
             : Border.all(
-                color: AppColors.portalIconRing,
+                color: p.portalIconRing,
                 width: 1,
               ),
       ),
@@ -958,22 +973,23 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard>
     final openCount =
         sessions.where((s) => s.canSubmitNow && !s.isRecordedPresent).length;
 
+    final p = context.palette;
     final sessionList = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(
+        Divider(
           height: 1,
           thickness: 1,
-          color: AppColors.dividerSoft,
+          color: p.dividerSoft,
         ),
         for (var i = 0; i < sessions.length; i++) ...[
           if (i > 0)
-            const Divider(
+            Divider(
               height: 1,
               thickness: 1,
               indent: 18,
               endIndent: 18,
-              color: AppColors.dividerSoft,
+              color: p.dividerSoft,
             ),
           _SessionLedgerRow(
             session: sessions[i],
@@ -1010,6 +1026,7 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard>
                               style: AppTextStyles.cardTitle.copyWith(
                                 fontSize: 15,
                                 height: 1.25,
+                                color: p.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 3),
@@ -1022,8 +1039,8 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard>
                               style: AppTextStyles.caption.copyWith(
                                 fontSize: 12,
                                 color: openCount > 0
-                                    ? AppColors.dangerFg
-                                    : AppColors.textSecondary,
+                                    ? p.dangerFg
+                                    : p.textSecondary,
                                 fontWeight: openCount > 0
                                     ? FontWeight.w600
                                     : FontWeight.w500,
@@ -1037,10 +1054,10 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard>
                         width: 32,
                         height: 32,
                         decoration: BoxDecoration(
-                          color: AppColors.bgCanvas,
+                          color: p.bgCanvas,
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: AppColors.dividerSoft,
+                            color: p.dividerSoft,
                             width: 1,
                           ),
                         ),
@@ -1048,10 +1065,10 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard>
                         child: RotationTransition(
                           turns: Tween<double>(begin: 0.0, end: 0.25)
                               .animate(_expandAnim),
-                          child: const AppSvgIcon(
+                          child: AppSvgIcon(
                             AppIcons.chevronRight,
                             size: 16,
-                            color: AppColors.textOnInput,
+                            color: p.textOnInput,
                           ),
                         ),
                       ),
@@ -1119,6 +1136,7 @@ class _SessionLedgerRow extends StatelessWidget {
             lower.contains('ijin') ||
             lower.contains('sakit'));
 
+    final p = context.palette;
     final String statusIcon;
     final Color iconColor;
     final Color tagBg;
@@ -1126,33 +1144,33 @@ class _SessionLedgerRow extends StatelessWidget {
     final String statusLabel;
     if (present) {
       statusIcon = AppIcons.wavyCheck;
-      iconColor = AppColors.deadlineSuccessIcon;
-      tagBg = AppColors.successBg;
-      tagFg = AppColors.deadlineSuccessText;
+      iconColor = p.deadlineSuccessIcon;
+      tagBg = p.successBg;
+      tagFg = p.deadlineSuccessText;
       statusLabel = rawStatus.isEmpty ? 'Hadir' : rawStatus;
     } else if (isOpen) {
       statusIcon = AppIcons.attendance;
-      iconColor = AppColors.accentBlue;
-      tagBg = AppColors.infoBg;
-      tagFg = AppColors.infoFg;
+      iconColor = p.isDark ? p.accentBlueFg : p.accentBlue;
+      tagBg = p.infoBg;
+      tagFg = p.infoFg;
       statusLabel = 'Dibuka';
     } else if (isAbsent) {
       statusIcon = AppIcons.circleClose;
-      iconColor = AppColors.dangerFg;
-      tagBg = AppColors.dangerBg;
-      tagFg = AppColors.dangerFg;
+      iconColor = p.dangerFg;
+      tagBg = p.dangerBg;
+      tagFg = p.dangerFg;
       statusLabel = rawStatus;
     } else if (isWarning) {
       statusIcon = AppIcons.clock;
-      iconColor = AppColors.warningFg;
-      tagBg = AppColors.warningBg;
-      tagFg = AppColors.warningFg;
+      iconColor = p.warningFg;
+      tagBg = p.warningBg;
+      tagFg = p.warningFg;
       statusLabel = rawStatus;
     } else {
       statusIcon = AppIcons.clock;
-      iconColor = AppColors.textSecondary;
-      tagBg = AppColors.bgCanvas;
-      tagFg = AppColors.textOnInput;
+      iconColor = p.textSecondary;
+      tagBg = p.bgCanvas;
+      tagFg = p.textOnInput;
       statusLabel =
           (rawStatus.isEmpty || rawStatus == '?' || rawStatus == '-')
               ? 'Belum'
@@ -1181,6 +1199,7 @@ class _SessionLedgerRow extends StatelessWidget {
                   style: AppTextStyles.cardTitle.copyWith(
                     fontSize: 13,
                     height: 1.25,
+                    color: p.textPrimary,
                     fontFeatures: const <FontFeature>[
                       FontFeature.tabularFigures(),
                     ],
@@ -1194,7 +1213,7 @@ class _SessionLedgerRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.caption.copyWith(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: p.textSecondary,
                     ),
                   ),
                 ],
@@ -1204,7 +1223,7 @@ class _SessionLedgerRow extends StatelessWidget {
           const SizedBox(width: 10),
           if (isOpen)
             Material(
-              color: AppColors.accentBlue,
+              color: p.accentBlue,
               borderRadius: BorderRadius.circular(10),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
@@ -1222,7 +1241,7 @@ class _SessionLedgerRow extends StatelessWidget {
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                          color: p.onAccentWhite,
                         ),
                       ),
                     ),
@@ -1265,12 +1284,13 @@ class _MaterialsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     if (materials.isEmpty) {
-      return const _EditorialSurfaceCard(
-        padding: EdgeInsets.all(18),
+      return _EditorialSurfaceCard(
+        padding: const EdgeInsets.all(18),
         child: Text(
           'Belum ada materi terdeteksi.',
-          style: AppTextStyles.body,
+          style: AppTextStyles.body.copyWith(color: p.textPrimary),
         ),
       );
     }
@@ -1303,15 +1323,16 @@ class _MaterialItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final section = material.sectionName?.trim();
     final hasSection = section != null && section.isNotEmpty;
     final radius = BorderRadius.circular(AppRadii.card);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         borderRadius: radius,
         border: Border.all(
-          color: AppColors.portalBannerBorder,
+          color: p.portalBannerBorder,
           width: 1,
         ),
       ),
@@ -1328,9 +1349,9 @@ class _MaterialItemCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Row(
                 children: [
-                  const CategoryBadge(
+                  CategoryBadge(
                     icon: AppIcons.document,
-                    color: AppColors.accentPurple,
+                    color: p.accentPurple,
                     size: 34,
                     iconSize: 16,
                   ),
@@ -1344,7 +1365,10 @@ class _MaterialItemCard extends StatelessWidget {
                           material.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.cardTitle.copyWith(fontSize: 14),
+                          style: AppTextStyles.cardTitle.copyWith(
+                            fontSize: 14,
+                            color: p.textPrimary,
+                          ),
                         ),
                         if (hasSection) ...[
                           const SizedBox(height: 2),
@@ -1352,7 +1376,9 @@ class _MaterialItemCard extends StatelessWidget {
                             section,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.caption,
+                            style: AppTextStyles.caption.copyWith(
+                              color: p.textSecondary,
+                            ),
                           ),
                         ],
                       ],

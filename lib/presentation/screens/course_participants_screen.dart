@@ -137,10 +137,11 @@ class _CourseParticipantsScreenState
   Widget build(BuildContext context) {
     final participantsAsync =
         ref.watch(courseParticipantsProvider(_providerKey));
+    final p = context.palette;
     final isLoading = participantsAsync.isLoading || _refreshing;
 
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       body: Column(
         children: [
           SoftSubPageHeader(
@@ -160,8 +161,8 @@ class _CourseParticipantsScreenState
               loading: () => const _ParticipantsLoadingSkeleton(),
               error: (err, _) => _ParticipantsStateView(
                 icon: AppIcons.info,
-                iconBg: AppColors.dangerBg,
-                iconFg: AppColors.dangerFg,
+                iconBg: p.dangerBg,
+                iconFg: p.dangerFg,
                 title: 'Gagal memuat partisipan',
                 message: '$err',
                 primaryLabel: 'Coba lagi',
@@ -171,8 +172,8 @@ class _CourseParticipantsScreenState
                 if (res.authExpired) {
                   return _ParticipantsStateView(
                     icon: AppIcons.lock,
-                    iconBg: AppColors.warningBg,
-                    iconFg: AppColors.warningFg,
+                    iconBg: p.warningBg,
+                    iconFg: p.warningFg,
                     title: 'Sesi SPADA kedaluwarsa',
                     message: res.errorMessage ??
                         'Silakan masuk kembali ke SPADA untuk melihat daftar partisipan.',
@@ -186,8 +187,8 @@ class _CourseParticipantsScreenState
                 if (!res.ok || res.report == null) {
                   return _ParticipantsStateView(
                     icon: AppIcons.info,
-                    iconBg: AppColors.dangerBg,
-                    iconFg: AppColors.dangerFg,
+                    iconBg: p.dangerBg,
+                    iconFg: p.dangerFg,
                     title: 'Daftar partisipan belum tersedia',
                     message: res.errorMessage ??
                         'Terjadi gangguan saat membaca SPADA.',
@@ -245,7 +246,7 @@ class _CourseParticipantsScreenState
                           '${report.totalFound} partisipan terdaftar',
                           style: AppTextStyles.sectionMetaTag.copyWith(
                             fontSize: 11.5,
-                            color: AppColors.textSecondary,
+                            color: p.textSecondary,
                           ),
                         ),
                       const SizedBox(height: 14),
@@ -256,14 +257,18 @@ class _CourseParticipantsScreenState
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'Belum ada data partisipan',
-                              style: AppTextStyles.cardTitle,
+                              style: AppTextStyles.cardTitle.copyWith(
+                                color: p.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 6),
-                            const Text(
+                            Text(
                               'Daftar peserta tidak ditampilkan untuk mata kuliah ini.',
-                              style: AppTextStyles.body,
+                              style: AppTextStyles.body.copyWith(
+                                color: p.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 12),
                             TextButton(
@@ -279,7 +284,9 @@ class _CourseParticipantsScreenState
                         padding: const EdgeInsets.all(18),
                         child: Text(
                           'Tidak ada partisipan yang cocok dengan "$_query".',
-                          style: AppTextStyles.body,
+                          style: AppTextStyles.body.copyWith(
+                            color: p.textPrimary,
+                          ),
                         ),
                       )
                     else
@@ -313,12 +320,13 @@ class _ParticipantSurfaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final radius = BorderRadius.circular(AppRadii.card);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         borderRadius: radius,
-        border: Border.all(color: AppColors.portalBannerBorder, width: 1),
+        border: Border.all(color: p.portalBannerBorder, width: 1),
       ),
       child: Padding(padding: padding, child: child),
     );
@@ -347,11 +355,12 @@ class _RoleSegmentedBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.trackEmpty,
+        color: p.trackEmpty,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Padding(
@@ -415,6 +424,7 @@ class _RoleSegmentTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final dur =
         reducedMotion ? Duration.zero : const Duration(milliseconds: 220);
     final radius = BorderRadius.circular(10);
@@ -426,17 +436,16 @@ class _RoleSegmentTab extends StatelessWidget {
         duration: dur,
         curve: Curves.easeOutCubic,
         decoration: BoxDecoration(
-          color: selected ? AppColors.surfaceCard : Colors.transparent,
+          color: selected ? p.surfaceCard : Colors.transparent,
           borderRadius: radius,
           border: Border.all(
-            color:
-                selected ? AppColors.portalBannerBorder : Colors.transparent,
+            color: selected ? p.portalBannerBorder : Colors.transparent,
             width: 1,
           ),
-          boxShadow: selected
+          boxShadow: selected && !p.isDark
               ? <BoxShadow>[
                   BoxShadow(
-                    color: AppColors.inkDark.withValues(alpha: 0.05),
+                    color: p.inkDark.withValues(alpha: 0.05),
                     offset: const Offset(0, 2),
                     blurRadius: 8,
                   ),
@@ -466,9 +475,7 @@ class _RoleSegmentTab extends StatelessWidget {
                           fontSize: 12.5,
                           fontWeight:
                               selected ? FontWeight.w600 : FontWeight.w500,
-                          color: selected
-                              ? AppColors.textPrimary
-                              : AppColors.textSecondary,
+                          color: selected ? p.textPrimary : p.textSecondary,
                         ),
                         child: Text(
                           label,
@@ -503,7 +510,7 @@ class _RoleSegmentTab extends StatelessWidget {
                           style: AppTextStyles.sectionMetaTag.copyWith(
                             fontSize: 10,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.accentBlue,
+                            color: p.accentBlueFg,
                             height: 1.0,
                           ),
                         ),
@@ -529,18 +536,19 @@ class _ParticipantCard extends StatelessWidget {
   final SiteProfile site;
   final CourseParticipant participant;
 
-  Color get _recencyColor => switch (participant.activityRecency) {
-        ParticipantActivityRecency.recent => AppColors.deadlineSuccessText,
-        ParticipantActivityRecency.moderate => AppColors.dangerFg,
-        ParticipantActivityRecency.stale => AppColors.textSecondary,
+  Color _resolveRecencyColor(AppPalette p) => switch (participant.activityRecency) {
+        ParticipantActivityRecency.recent => p.deadlineSuccessText,
+        ParticipantActivityRecency.moderate => p.dangerFg,
+        ParticipantActivityRecency.stale => p.textSecondary,
       };
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final isTeacher = participant.isTeacher;
-    final roleBg = isTeacher ? AppColors.infoBg : AppColors.bgCanvas;
-    final roleFg = isTeacher ? AppColors.infoFg : AppColors.textOnInput;
-    final recencyColor = _recencyColor;
+    final roleBg = isTeacher ? p.infoBg : p.bgCanvas;
+    final roleFg = isTeacher ? p.infoFg : p.textOnInput;
+    final recencyColor = _resolveRecencyColor(p);
 
     return _ParticipantSurfaceCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -564,6 +572,7 @@ class _ParticipantCard extends StatelessWidget {
                       style: AppTextStyles.cardTitle.copyWith(
                         fontSize: 14.5,
                         height: 1.25,
+                        color: p.textPrimary,
                       ),
                     ),
                     Container(
@@ -575,9 +584,7 @@ class _ParticipantCard extends StatelessWidget {
                         color: roleBg,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: isTeacher
-                              ? AppColors.portalIconRing
-                              : AppColors.dividerSoft,
+                          color: isTeacher ? p.portalIconRing : p.dividerSoft,
                           width: 1,
                         ),
                       ),
@@ -600,10 +607,10 @@ class _ParticipantCard extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const AppSvgIcon(
+                        AppSvgIcon(
                           AppIcons.usersGroup,
                           size: 13,
-                          color: AppColors.textSecondary,
+                          color: p.textSecondary,
                         ),
                         const SizedBox(width: 5),
                         Flexible(
@@ -613,7 +620,7 @@ class _ParticipantCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: AppTextStyles.caption.copyWith(
                               fontSize: 12,
-                              color: AppColors.textSecondary,
+                              color: p.textSecondary,
                             ),
                           ),
                         ),
@@ -710,6 +717,7 @@ class _ParticipantAvatar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
     final placeholder = _EmptyAvatarCircle(isTeacher: participant.isTeacher);
     if (!participant.hasCustomAvatar) {
       return placeholder;
@@ -737,9 +745,8 @@ class _ParticipantAvatar extends ConsumerWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: participant.isTeacher
-                      ? AppColors.portalIconRing
-                      : AppColors.dividerSoft,
+                  color:
+                      participant.isTeacher ? p.portalIconRing : p.dividerSoft,
                   width: 1.5,
                 ),
               ),
@@ -853,15 +860,15 @@ class _EmptyAvatarCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       width: 44,
       height: 44,
       decoration: BoxDecoration(
-        color: isTeacher ? AppColors.infoBg : AppColors.bgCanvas,
+        color: isTeacher ? p.infoBg : p.bgCanvas,
         shape: BoxShape.circle,
         border: Border.all(
-          color:
-              isTeacher ? AppColors.portalIconRing : AppColors.portalBannerBorder,
+          color: isTeacher ? p.portalIconRing : p.portalBannerBorder,
           width: 1,
         ),
       ),
@@ -869,7 +876,7 @@ class _EmptyAvatarCircle extends StatelessWidget {
       child: AppSvgIcon(
         AppIcons.userAvatar,
         size: 20,
-        color: isTeacher ? AppColors.infoFg : AppColors.textMuted,
+        color: isTeacher ? p.infoFg : p.textMuted,
       ),
     );
   }
@@ -900,6 +907,7 @@ class _ParticipantsStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -922,13 +930,13 @@ class _ParticipantsStateView extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: AppTextStyles.cardTitle,
+                style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
               ),
               const SizedBox(height: 6),
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: AppTextStyles.body,
+                style: AppTextStyles.body.copyWith(color: p.textPrimary),
               ),
               const SizedBox(height: 16),
               PrimaryGradientButton(

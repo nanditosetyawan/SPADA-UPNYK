@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/constants/app_constants.dart';
@@ -18,6 +19,7 @@ import 'presentation/screens/browser_screen.dart';
 import 'presentation/screens/terms_screen.dart';
 import 'presentation/widgets/interactive_tutorial_overlay.dart';
 import 'presentation/widgets/spada_sync_dialog.dart';
+import 'presentation/widgets/theme_reveal_overlay.dart';
 
 class WebVaultApp extends ConsumerStatefulWidget {
   const WebVaultApp({super.key});
@@ -230,6 +232,10 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
 
     ref.listen<AsyncValue<AppSecurityConfig>>(appSecurityConfigProvider,
         (prev, next) {
+      final nextCfg = next.value;
+      if (nextCfg != null) {
+        ref.read(themeModeProvider.notifier).syncFromConfig(nextCfg);
+      }
       final nowAccepted = next.value?.termsAccepted ?? false;
       final wasAccepted = prev?.value?.termsAccepted ?? false;
       if (nowAccepted && !wasAccepted) {
@@ -244,8 +250,10 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       }
     });
 
+    final themeMode = ref.watch(themeModeProvider);
+    final isDark = themeMode == ThemeMode.dark;
     final secAsync = ref.watch(appSecurityConfigProvider);
-    final secConfig = secAsync.value;
+    final secConfig = secAsync.value ?? ref.watch(initialSecurityConfigProvider);
 
     final Widget activeMaterialApp;
     if (secConfig == null && !secAsync.hasError) {
@@ -256,7 +264,10 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
         title: AppConstants.appName,
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
-        home: const Scaffold(backgroundColor: AppColors.bgCanvas),
+        darkTheme: AppTheme.dark(),
+        themeMode: themeMode,
+        themeAnimationDuration: Duration.zero,
+        home: const _ThemeLoadingScaffold(),
       );
     } else if (secConfig == null || !secConfig.termsAccepted) {
       activeMaterialApp = MaterialApp(
@@ -264,6 +275,9 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
         title: AppConstants.appName,
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: themeMode,
+        themeAnimationDuration: Duration.zero,
         home: const TermsScreen(isOnboardingGate: true),
       );
     } else {
@@ -274,6 +288,9 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
         title: AppConstants.appName,
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: themeMode,
+        themeAnimationDuration: Duration.zero,
         home: const AppShell(),
         builder: (context, child) {
           final locked = ref.watch(appLockProvider);
@@ -289,19 +306,44 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       );
     }
 
+    final overlayStyle = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+      systemNavigationBarContrastEnforced: false,
+    );
+
     // Pengaman baterai UI: saat aplikasi pindah ke Recents (inactive),
     // diminimalkan (hidden/paused), atau ditutup total (detached), seluruh
     // Ticker & AnimationController UI (termasuk shader GLSL, kilau, denyut)
     // langsung dibekukan penuh (0 FPS / 0 GPU) tanpa mengganggu backend.
-    return TickerMode(
-      enabled: _isUiForeground,
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 340),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        child: activeMaterialApp,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: TickerMode(
+        enabled: _isUiForeground,
+        child: ThemeRevealHost(
+          isDark: isDark,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 340),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: activeMaterialApp,
+          ),
+        ),
       ),
     );
+  }
+}
+
+class _ThemeLoadingScaffold extends StatelessWidget {
+  const _ThemeLoadingScaffold();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(backgroundColor: Theme.of(context).scaffoldBackgroundColor);
   }
 }
 

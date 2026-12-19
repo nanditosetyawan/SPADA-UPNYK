@@ -14,7 +14,7 @@ class SoftCard extends StatelessWidget {
     this.padding = const EdgeInsets.all(16),
     this.radius = AppRadii.card,
     this.elevated = false,
-    this.backgroundColor = AppColors.surfaceCard,
+    this.backgroundColor,
     this.onTap,
   });
 
@@ -22,19 +22,25 @@ class SoftCard extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final double radius;
   final bool elevated;
-  final Color backgroundColor;
+  final Color? backgroundColor;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final resolvedBg = backgroundColor ??
+        (elevated ? p.surfaceElevated : p.surfaceCard);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius),
     );
     return Container(
       decoration: BoxDecoration(
-        color: backgroundColor,
+        color: resolvedBg,
         borderRadius: BorderRadius.circular(radius),
-        boxShadow: elevated ? AppShadows.elevatedCard : AppShadows.card,
+        border: p.cardBorder != Colors.transparent && backgroundColor == null
+            ? Border.all(color: p.cardBorder)
+            : null,
+        boxShadow: elevated ? p.elevatedCardShadow : p.cardShadow,
       ),
       child: Material(
         color: Colors.transparent,
@@ -65,7 +71,7 @@ class PillSearchBar extends StatelessWidget {
     this.onVoiceSearch,
     this.voiceListening = false,
     this.focusNode,
-    this.lightBackground = true,
+    this.lightBackground,
   });
 
   final TextEditingController controller;
@@ -76,7 +82,7 @@ class PillSearchBar extends StatelessWidget {
   final VoidCallback? onVoiceSearch;
   final bool voiceListening;
   final FocusNode? focusNode;
-  final bool lightBackground;
+  final bool? lightBackground;
 
   @override
   Widget build(BuildContext context) {
@@ -111,15 +117,25 @@ class PrimaryGradientButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final enabled = onPressed != null && !loading;
+    final gradient = p.isDark
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: <Color>[p.accentBlue, p.accentBlueDark],
+          )
+        : AppColors.primaryButtonGradient;
     return Opacity(
       opacity: enabled ? 1.0 : 0.6,
       child: Container(
         height: 48,
         decoration: BoxDecoration(
-          gradient: AppColors.primaryButtonGradient,
+          gradient: gradient,
           borderRadius: BorderRadius.circular(AppRadii.button),
-          boxShadow: enabled ? AppShadows.primaryButton : null,
+          boxShadow: enabled
+              ? (p.isDark ? p.cardShadow : AppShadows.primaryButton)
+              : null,
         ),
         child: Material(
           color: Colors.transparent,
@@ -187,12 +203,13 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final (bg, fg) = switch (tone) {
-      StatusTone.info => (AppColors.infoBg, AppColors.infoFg),
-      StatusTone.success => (AppColors.successBg, AppColors.successFg),
-      StatusTone.warning => (AppColors.warningBg, AppColors.warningFg),
-      StatusTone.danger => (AppColors.dangerBg, AppColors.dangerFg),
-      StatusTone.neutral => (AppColors.trackEmpty, AppColors.textPrimary),
+      StatusTone.info => (p.infoBg, p.infoFg),
+      StatusTone.success => (p.successBg, p.successFg),
+      StatusTone.warning => (p.warningBg, p.warningFg),
+      StatusTone.danger => (p.dangerBg, p.dangerFg),
+      StatusTone.neutral => (p.trackEmpty, p.textPrimary),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -255,6 +272,7 @@ class SegmentedDonutCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return SoftCard(
       radius: AppRadii.cardLarge,
       padding: const EdgeInsets.all(20),
@@ -262,7 +280,10 @@ class SegmentedDonutCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: AppTextStyles.cardTitle),
+          Text(
+            title,
+            style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
+          ),
           const SizedBox(height: 18),
           Center(
             child: SizedBox(
@@ -277,17 +298,26 @@ class SegmentedDonutCard extends StatelessWidget {
                       painter: _SegmentedDonutPainter(
                         ratio: ratio.clamp(0.0, 1.0),
                         segmentCount: segmentCount,
+                        trackColor: p.trackEmpty,
+                        activeColor: p.accentBlue,
                       ),
                     ),
                   ),
                   Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(centerValue, style: AppTextStyles.chartBigStat),
+                      Text(
+                        centerValue,
+                        style: AppTextStyles.chartBigStat.copyWith(
+                          color: p.textPrimary,
+                        ),
+                      ),
                       const SizedBox(height: 2),
                       Text(
                         centerLabel,
-                        style: AppTextStyles.caption,
+                        style: AppTextStyles.caption.copyWith(
+                          color: p.textSecondary,
+                        ),
                         textAlign: TextAlign.center,
                       ),
                     ],
@@ -304,13 +334,13 @@ class SegmentedDonutCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _DonutLegendItem(
-                      squareColor: AppColors.accentBlue,
+                      squareColor: p.accentBlue,
                       label: primaryLabel,
                       value: primaryValue,
                     ),
                     const SizedBox(height: 10),
                     _DonutLegendItem(
-                      squareColor: AppColors.progressTrack,
+                      squareColor: p.progressTrack,
                       label: secondaryLabel,
                       value: secondaryValue,
                     ),
@@ -321,7 +351,7 @@ class SegmentedDonutCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _DonutLegendItem(
-                      squareColor: AppColors.accentBlue,
+                      squareColor: p.accentBlue,
                       label: primaryLabel,
                       value: primaryValue,
                     ),
@@ -329,7 +359,7 @@ class SegmentedDonutCard extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _DonutLegendItem(
-                      squareColor: AppColors.progressTrack,
+                      squareColor: p.progressTrack,
                       label: secondaryLabel,
                       value: secondaryValue,
                     ),
@@ -340,7 +370,10 @@ class SegmentedDonutCard extends StatelessWidget {
           ),
           if (footnote != null) ...[
             const SizedBox(height: 12),
-            Text(footnote!, style: AppTextStyles.caption),
+            Text(
+              footnote!,
+              style: AppTextStyles.caption.copyWith(color: p.textSecondary),
+            ),
           ],
         ],
       ),
@@ -361,11 +394,15 @@ class _DonutLegendItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.bgCanvas,
+        color: p.bgCanvas,
         borderRadius: BorderRadius.circular(AppRadii.thumb),
+        border: p.cardBorder != Colors.transparent
+            ? Border.all(color: p.cardBorder)
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -386,7 +423,9 @@ class _DonutLegendItem extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.caption,
+                  style: AppTextStyles.caption.copyWith(
+                    color: p.textSecondary,
+                  ),
                 ),
               ),
             ],
@@ -396,7 +435,10 @@ class _DonutLegendItem extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: AppTextStyles.cardTitle.copyWith(fontSize: 16),
+            style: AppTextStyles.cardTitle.copyWith(
+              fontSize: 16,
+              color: p.textPrimary,
+            ),
           ),
         ],
       ),
@@ -408,10 +450,14 @@ class _SegmentedDonutPainter extends CustomPainter {
   _SegmentedDonutPainter({
     required this.ratio,
     required this.segmentCount,
+    required this.trackColor,
+    required this.activeColor,
   });
 
   final double ratio;
   final int segmentCount;
+  final Color trackColor;
+  final Color activeColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -426,13 +472,13 @@ class _SegmentedDonutPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round
-      ..color = AppColors.trackEmpty;
+      ..color = trackColor;
 
     final activePaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round
-      ..color = AppColors.accentBlue;
+      ..color = activeColor;
 
     canvas.drawArc(rect, -math.pi / 2, fullCircle, false, trackPaint);
     if (clamped > 0.0) {
@@ -443,7 +489,10 @@ class _SegmentedDonutPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SegmentedDonutPainter old) =>
-      old.ratio != ratio || old.segmentCount != segmentCount;
+      old.ratio != ratio ||
+      old.segmentCount != segmentCount ||
+      old.trackColor != trackColor ||
+      old.activeColor != activeColor;
 }
 
 /// Baris progres mata kuliah (mendukung tampilan datar atau dalam kartu individual).
@@ -475,6 +524,7 @@ class ProgressListRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final rowContent = Row(
       children: [
         CategoryBadge(
@@ -495,7 +545,9 @@ class ProgressListRow extends StatelessWidget {
                       title,
                       maxLines: titleMaxLines ?? (asCard ? 2 : 1),
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.cardTitle,
+                      style: AppTextStyles.cardTitle.copyWith(
+                        color: p.textPrimary,
+                      ),
                     ),
                   ),
                   if (trailing != null) ...[
@@ -512,7 +564,9 @@ class ProgressListRow extends StatelessWidget {
                       leftMeta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption,
+                      style: AppTextStyles.caption.copyWith(
+                        color: p.textSecondary,
+                      ),
                     ),
                   ),
                   if (rightMeta.isNotEmpty) ...[
@@ -523,6 +577,7 @@ class ProgressListRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption.copyWith(
                         fontSize: 11.5,
+                        color: p.textSecondary,
                       ),
                     ),
                   ],
@@ -534,7 +589,7 @@ class ProgressListRow extends StatelessWidget {
                 child: LinearProgressIndicator(
                   value: progress.clamp(0.0, 1.0),
                   minHeight: 4,
-                  backgroundColor: AppColors.progressTrack,
+                  backgroundColor: p.progressTrack,
                   valueColor: AlwaysStoppedAnimation<Color>(accentColor),
                 ),
               ),
@@ -590,6 +645,7 @@ class SoftSubPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final topInset = MediaQuery.paddingOf(context).top;
     return Padding(
       padding: EdgeInsets.fromLTRB(AppSpacing.lg, topInset + 24, AppSpacing.lg, 14),
@@ -611,7 +667,10 @@ class SoftSubPageHeader extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.displayTitle.copyWith(fontSize: 22),
+                  style: AppTextStyles.displayTitle.copyWith(
+                    fontSize: 22,
+                    color: p.textPrimary,
+                  ),
                 ),
                 if (subtitle != null && subtitle!.isNotEmpty) ...[
                   const SizedBox(height: 2),
@@ -619,7 +678,9 @@ class SoftSubPageHeader extends StatelessWidget {
                     subtitle!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.bodyMedium,
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: p.textSecondary,
+                    ),
                   ),
                 ],
               ],
@@ -718,13 +779,12 @@ class _SoftCircleIconButtonState extends State<SoftCircleIconButton>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final showSpinningIcon = widget.spinWhenBusy;
     final iconWidget = AppSvgIcon(
       widget.icon,
       size: 20,
-      color: widget.busy && showSpinningIcon
-          ? AppColors.accentBlue
-          : AppColors.textPrimary,
+      color: widget.busy && showSpinningIcon ? p.accentBlueFg : p.textPrimary,
       semanticLabel: widget.tooltip,
     );
 
@@ -733,10 +793,13 @@ class _SoftCircleIconButtonState extends State<SoftCircleIconButton>
       child: Container(
         width: 44,
         height: 44,
-        decoration: const BoxDecoration(
-          color: AppColors.surfaceCard,
+        decoration: BoxDecoration(
+          color: p.surfaceCard,
           shape: BoxShape.circle,
-          boxShadow: AppShadows.card,
+          border: p.cardBorder != Colors.transparent
+              ? Border.all(color: p.cardBorder)
+              : null,
+          boxShadow: p.cardShadow,
         ),
         child: Material(
           color: Colors.transparent,
@@ -767,10 +830,10 @@ class _SoftCircleIconButtonState extends State<SoftCircleIconButton>
                       width: 8.5,
                       height: 8.5,
                       decoration: BoxDecoration(
-                        color: AppColors.accentBlue,
+                        color: p.accentBlueFg,
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: AppColors.surfaceCard,
+                          color: p.surfaceCard,
                           width: 1.5,
                         ),
                       ),
@@ -808,24 +871,26 @@ class SectionHeadingRow extends StatelessWidget {
   final String? trailingText;
   final bool trailingAccent;
 
-  Widget _buildTitleWidget() {
+  Widget _buildTitleWidget(AppPalette p) {
     final meta = metaText?.trim();
     if (meta == null || meta.isEmpty) {
       return Text(
         title,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: AppTextStyles.sectionHeading,
+        style: AppTextStyles.sectionHeading.copyWith(color: p.textPrimary),
       );
     }
     return Text.rich(
       TextSpan(
-        style: AppTextStyles.sectionHeading,
+        style: AppTextStyles.sectionHeading.copyWith(color: p.textPrimary),
         children: <InlineSpan>[
           TextSpan(text: title),
           TextSpan(
             text: ' $meta',
-            style: AppTextStyles.sectionMetaTag,
+            style: AppTextStyles.sectionMetaTag.copyWith(
+              color: p.textSecondary,
+            ),
           ),
         ],
       ),
@@ -836,21 +901,22 @@ class SectionHeadingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final hasAction = actionLabel != null && onAction != null;
     final hasTrailing = !hasAction &&
         trailingText != null &&
         trailingText!.trim().isNotEmpty;
     final trailingStyle = trailingAccent
-        ? const TextStyle(
+        ? TextStyle(
             fontFamily: AppTextStyles.fontFamily,
             fontSize: 14,
             fontWeight: FontWeight.w600,
-            color: AppColors.accentBlue,
+            color: p.accentBlueFg,
           )
         : AppTextStyles.caption.copyWith(
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
-            color: AppColors.textOnInput,
+            color: p.textOnInput,
           );
 
     return LayoutBuilder(
@@ -861,7 +927,7 @@ class SectionHeadingRow extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildTitleWidget(),
+              _buildTitleWidget(p),
               const SizedBox(height: 2),
               Align(
                 alignment: Alignment.centerRight,
@@ -883,7 +949,7 @@ class SectionHeadingRow extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildTitleWidget(),
+              _buildTitleWidget(p),
               const SizedBox(height: 2),
               Text(trailingText!, style: trailingStyle),
             ],
@@ -892,7 +958,7 @@ class SectionHeadingRow extends StatelessWidget {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Expanded(child: _buildTitleWidget()),
+            Expanded(child: _buildTitleWidget(p)),
             if (hasAction) ...[
               const SizedBox(width: 8),
               Flexible(

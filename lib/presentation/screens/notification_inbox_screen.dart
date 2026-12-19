@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -183,11 +184,12 @@ class _NotificationInboxScreenState
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final inboxAsync = ref.watch(notificationInboxProvider(widget.site.id));
     final busy = inboxAsync.isLoading || _syncing;
 
     return Scaffold(
-      backgroundColor: AppColors.bgCanvas,
+      backgroundColor: p.bgCanvas,
       body: Column(
         children: [
           SoftSubPageHeader(
@@ -227,90 +229,121 @@ class _NotificationInboxScreenState
                 final unreadTotal = allItems.where((e) => !e.isRead).length;
                 final visible = _applyFilter(allItems);
 
-                return SoftBounceRefreshScrollView(
-                  handoffToHeaderSpinner: true,
-                  onRefresh: _refreshOfficial,
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.xs,
-                    AppSpacing.lg,
-                    AppSpacing.subPageBottomPadding(context),
-                  ),
-                  children: [
-                    if (_statusMessage != null) ...[
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: AppColors.warningBg,
-                          borderRadius: BorderRadius.circular(AppRadii.card),
-                          border: Border.all(
-                            color: AppColors.deadlineBorderWarm,
-                            width: 1,
-                          ),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Text(
-                            _statusMessage!,
-                            style: AppTextStyles.caption.copyWith(
-                              color: AppColors.warningFg,
-                            ),
-                          ),
-                        ),
+                return LayoutBuilder(
+                  builder: (context, viewport) {
+                    final screenSize = MediaQuery.sizeOf(context);
+                    final safePad = MediaQuery.paddingOf(context);
+                    final bottomPad = AppSpacing.subPageBottomPadding(context);
+                    final topUsed = (screenSize.height - viewport.maxHeight)
+                        .clamp(0.0, screenSize.height);
+                    final statusReserve = _statusMessage != null ? 68.0 : 0.0;
+                    final effectiveTop = topUsed + AppSpacing.xs + statusReserve;
+                    final fillH = (viewport.maxHeight -
+                            AppSpacing.xs -
+                            statusReserve -
+                            bottomPad)
+                        .clamp(0.0, screenSize.height);
+                    final desiredCenterY = safePad.top +
+                        (screenSize.height - safePad.top - safePad.bottom) *
+                            0.50;
+                    final maxEmptyComp = math.max<double>(0.0, fillH - 160.0);
+                    final emptyBottomCompensation = (fillH +
+                            2.0 * effectiveTop -
+                            2.0 * desiredCenterY)
+                        .clamp(0.0, maxEmptyComp);
+
+                    return SoftBounceRefreshScrollView(
+                      handoffToHeaderSpinner: true,
+                      onRefresh: _refreshOfficial,
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        AppSpacing.xs,
+                        AppSpacing.lg,
+                        bottomPad,
                       ),
-                      const SizedBox(height: 10),
-                    ],
-                    if (unreadTotal > 0) ...[
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '$unreadTotal belum dibaca',
-                            style: AppTextStyles.sectionMetaTag.copyWith(
-                              color: AppColors.infoFg,
-                            ),
-                          ),
-                          TextButton(
-                            key: const ValueKey<String>(
-                              'inbox_mark_all_read_btn',
-                            ),
-                            onPressed: _markAllRead,
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(44, 36),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
+                      children: [
+                        if (_statusMessage != null) ...[
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: p.warningBg,
+                              borderRadius: BorderRadius.circular(AppRadii.card),
+                              border: Border.all(
+                                color: p.deadlineBorderWarm,
+                                width: 1,
                               ),
                             ),
-                            child: const Text('Tandai semua dibaca'),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Text(
+                                _statusMessage!,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: p.warningFg,
+                                ),
+                              ),
+                            ),
                           ),
+                          const SizedBox(height: 10),
                         ],
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (visible.isNotEmpty)
-                      for (final item in visible)
-                        _InboxItemCard(
-                          key: ValueKey<String>('inbox_card_${item.id}'),
-                          item: item,
-                          expanded: _expandedIds.contains(item.id),
-                          onToggleExpand: () {
-                            setState(() {
-                              if (!_expandedIds.add(item.id)) {
-                                _expandedIds.remove(item.id);
-                              }
-                            });
-                          },
-                          onOpenDestination: () => _openItem(item),
-                          onMarkRead: () => _markItemRead(item),
-                        ),
-                  ],
-                  fillRemaining: visible.isEmpty
-                      ? _EmptyInboxCard(filter: _filter)
-                      : null,
+                        if (visible.isNotEmpty && unreadTotal > 0) ...[
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                '$unreadTotal belum dibaca',
+                                style: AppTextStyles.sectionMetaTag.copyWith(
+                                  color: p.infoFg,
+                                ),
+                              ),
+                              TextButton(
+                                key: const ValueKey<String>(
+                                  'inbox_mark_all_read_btn',
+                                ),
+                                onPressed: _markAllRead,
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(44, 36),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                child: const Text('Tandai semua dibaca'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        if (visible.isNotEmpty)
+                          for (final item in visible)
+                            _InboxItemCard(
+                              key: ValueKey<String>('inbox_card_${item.id}'),
+                              item: item,
+                              expanded: _expandedIds.contains(item.id),
+                              onToggleExpand: () {
+                                setState(() {
+                                  if (!_expandedIds.add(item.id)) {
+                                    _expandedIds.remove(item.id);
+                                  }
+                                });
+                              },
+                              onOpenDestination: () => _openItem(item),
+                              onMarkRead: () => _markItemRead(item),
+                            ),
+                      ],
+                      fillRemaining: visible.isEmpty
+                          ? Padding(
+                              padding: EdgeInsets.only(
+                                bottom: emptyBottomCompensation,
+                              ),
+                              child: _EmptyInboxCard(filter: _filter),
+                            )
+                          : null,
+                    );
+                  },
                 );
               },
             ),
@@ -332,45 +365,50 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.surfaceCanvasButton,
+        color: p.surfaceCanvasButton,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.portalBannerBorder, width: 1),
+        border: Border.all(color: p.portalBannerBorder, width: 1),
       ),
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: Row(
-          children: [
-            _buildSegment(
-              key: const ValueKey<String>('inbox_filter_all'),
-              label: 'Semua',
-              value: _InboxFilter.all,
-              reducedMotion: reducedMotion,
+              children: [
+                _buildSegment(
+                  p: p,
+                  key: const ValueKey<String>('inbox_filter_all'),
+                  label: 'Semua',
+                  value: _InboxFilter.all,
+                  reducedMotion: reducedMotion,
+                ),
+                const SizedBox(width: 4),
+                _buildSegment(
+                  p: p,
+                  key: const ValueKey<String>('inbox_filter_official'),
+                  label: 'Resmi SPADA',
+                  value: _InboxFilter.official,
+                  reducedMotion: reducedMotion,
+                ),
+                const SizedBox(width: 4),
+                _buildSegment(
+                  p: p,
+                  key: const ValueKey<String>('inbox_filter_local'),
+                  label: 'Pengingat',
+                  value: _InboxFilter.local,
+                  reducedMotion: reducedMotion,
+                ),
+              ],
             ),
-            const SizedBox(width: 4),
-            _buildSegment(
-              key: const ValueKey<String>('inbox_filter_official'),
-              label: 'Resmi SPADA',
-              value: _InboxFilter.official,
-              reducedMotion: reducedMotion,
-            ),
-            const SizedBox(width: 4),
-            _buildSegment(
-              key: const ValueKey<String>('inbox_filter_local'),
-              label: 'Pengingat',
-              value: _InboxFilter.local,
-              reducedMotion: reducedMotion,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+          ),
+        );
+      }
 
   Widget _buildSegment({
+    required AppPalette p,
     required Key key,
     required String label,
     required _InboxFilter value,
@@ -393,12 +431,10 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             decoration: BoxDecoration(
-              color: active ? AppColors.surfaceCard : Colors.transparent,
+              color: active ? p.surfaceCard : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: active
-                    ? AppColors.portalBannerBorder
-                    : Colors.transparent,
+                color: active ? p.portalBannerBorder : Colors.transparent,
                 width: 1,
               ),
             ),
@@ -409,7 +445,7 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
               style: AppTextStyles.caption.copyWith(
                 fontSize: 12,
                 fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: active ? AppColors.textPrimary : AppColors.textSecondary,
+                color: active ? p.textPrimary : p.textSecondary,
               ),
             ),
           ),
@@ -526,8 +562,9 @@ class _InboxItemCardState extends State<_InboxItemCard>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final item = widget.item;
-    final visual = _visualFor(item.category);
+    final visual = _visualFor(item.category, p);
     final displayTitle = item.origin.isOfficial
         ? item.title
         : NotificationInboxItem.cleanReminderText(item.title);
@@ -541,27 +578,29 @@ class _InboxItemCardState extends State<_InboxItemCard>
     final titleStyle = AppTextStyles.cardTitle.copyWith(
       fontSize: 13.5,
       fontWeight: item.isRead ? FontWeight.w600 : FontWeight.w700,
+      color: p.textPrimary,
     );
     final timestampText = _formatShortTimestamp(item.createdAt);
     final timestampStyle = AppTextStyles.sectionMetaTag.copyWith(
       fontSize: 10.5,
+      color: p.textMuted,
     );
     final bodyStyle = AppTextStyles.body.copyWith(
       fontSize: 12.5,
-      color: AppColors.textSecondary,
+      color: p.textSecondary,
       height: 1.42,
     );
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: AppColors.surfaceCard,
+        color: p.surfaceCard,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.cardRound),
           side: BorderSide(
             color: (!item.isRead || widget.expanded)
-                ? AppColors.portalIconRing
-                : AppColors.portalBannerBorder,
+                ? p.portalIconRing
+                : p.portalBannerBorder,
             width: (!item.isRead || widget.expanded) ? 1.25 : 1,
           ),
         ),
@@ -630,8 +669,8 @@ class _InboxItemCardState extends State<_InboxItemCard>
                   Container(
                     width: 6,
                     height: 6,
-                    decoration: const BoxDecoration(
-                      color: AppColors.accentBlue,
+                    decoration: BoxDecoration(
+                      color: p.accentBlue,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -643,10 +682,10 @@ class _InboxItemCardState extends State<_InboxItemCard>
                       begin: 0.25,
                       end: 0.75,
                     ).animate(_expandCurve),
-                    child: const AppSvgIcon(
+                    child: AppSvgIcon(
                       AppIcons.chevronRight,
                       size: 13,
-                      color: AppColors.textSecondary,
+                      color: p.textSecondary,
                     ),
                   ),
                 ],
@@ -674,12 +713,12 @@ class _InboxItemCardState extends State<_InboxItemCard>
                           height: 36,
                           decoration: BoxDecoration(
                             color: item.isRead
-                                ? AppColors.bgCanvas
-                                : visual.color.withValues(alpha: 0.10),
+                                ? p.bgCanvas
+                                : visual.color.withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: item.isRead
-                                  ? AppColors.portalBannerBorder
+                                  ? p.portalBannerBorder
                                   : visual.color.withValues(alpha: 0.28),
                               width: 1,
                             ),
@@ -709,7 +748,7 @@ class _InboxItemCardState extends State<_InboxItemCard>
                                       overflow: TextOverflow.ellipsis,
                                       style: AppTextStyles.caption.copyWith(
                                         fontSize: 11.5,
-                                        color: AppColors.textSecondary,
+                                        color: p.textSecondary,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
@@ -776,35 +815,38 @@ class _InboxItemCardState extends State<_InboxItemCard>
     );
   }
 
-  static ({String icon, Color color}) _visualFor(NotificationCategory cat) =>
+  static ({String icon, Color color}) _visualFor(
+    NotificationCategory cat,
+    AppPalette p,
+  ) =>
       switch (cat) {
         NotificationCategory.receipt => (
             icon: AppIcons.circleCheckOutline,
-            color: AppColors.deadlineSuccessIcon,
+            color: p.deadlineSuccessIcon,
           ),
         NotificationCategory.forum => (
             icon: AppIcons.feedback,
-            color: AppColors.accentBlue,
+            color: p.isDark ? p.accentBlueFg : p.accentBlue,
           ),
         NotificationCategory.grade => (
             icon: AppIcons.award,
-            color: AppColors.accentPurple,
+            color: p.resolveCategoryFg(p.accentPurple),
           ),
         NotificationCategory.task => (
             icon: AppIcons.assignment,
-            color: AppColors.accentOrange,
+            color: p.resolveCategoryFg(p.accentOrange),
           ),
         NotificationCategory.material => (
             icon: AppIcons.bookOpen,
-            color: AppColors.accentSky,
+            color: p.resolveCategoryFg(p.accentSky),
           ),
         NotificationCategory.attendance => (
             icon: AppIcons.attendance,
-            color: AppColors.accentBlue,
+            color: p.isDark ? p.accentBlueFg : p.accentBlue,
           ),
         NotificationCategory.system => (
             icon: AppIcons.bellOutline,
-            color: AppColors.textSecondary,
+            color: p.textSecondary,
           ),
       };
 
@@ -832,6 +874,7 @@ class _EmptyInboxCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final msg = switch (filter) {
       _InboxFilter.all =>
         'Belum ada riwayat notifikasi masuk. Tarik ke bawah untuk memeriksa lonceng SPADA.',
@@ -851,18 +894,18 @@ class _EmptyInboxCard extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: AppColors.surfaceCard,
+                color: p.surfaceCard,
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: AppColors.portalBannerBorder,
+                  color: p.portalBannerBorder,
                   width: 1,
                 ),
               ),
-              child: const Center(
+              child: Center(
                 child: AppSvgIcon(
                   AppIcons.bellOutline,
                   size: 22,
-                  color: AppColors.accentBlue,
+                  color: p.isDark ? p.accentBlueFg : p.accentBlue,
                 ),
               ),
             ),
@@ -871,7 +914,7 @@ class _EmptyInboxCard extends StatelessWidget {
               msg,
               textAlign: TextAlign.center,
               style: AppTextStyles.body.copyWith(
-                color: AppColors.textSecondary,
+                color: p.textSecondary,
                 height: 1.45,
               ),
             ),
