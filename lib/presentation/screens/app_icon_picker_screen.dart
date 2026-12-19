@@ -131,7 +131,7 @@ class _AppIconPickerScreenState extends ConsumerState<AppIconPickerScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Pilihan ikon tersimpan otomatis di perangkat dan tidak kembali ke Default sendiri. Peluncur Android memperbarui ikon dalam 1 sampai 2 detik.',
+                          'Peluncur Android memperbarui ikon dalam 1 sampai 2 detik.',
                           style: AppTextStyles.caption.copyWith(
                             color: p.textSecondary,
                             height: 1.45,
