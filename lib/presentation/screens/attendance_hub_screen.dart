@@ -689,7 +689,13 @@ class _UnifiedAttendanceCard extends StatelessWidget {
             ? SiteCourse.formatSemesterYearLabel(course.semesterCode!)
             : 'Jadwal mingguan belum terdeteksi';
 
-    final dayShort = s != null ? s.weekdayName.substring(0, 3).toUpperCase() : null;
+    final weekdayRaw = s?.weekdayName.trim();
+    final dayShort = (weekdayRaw != null && weekdayRaw.isNotEmpty)
+        ? (weekdayRaw.length >= 3
+            ? weekdayRaw.substring(0, 3)
+            : weekdayRaw).toUpperCase()
+        : null;
+    final dayBoxTint = p.resolveCategoryFg(accentColor);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -706,12 +712,20 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: p.resolveCategoryFg(accentColor).withValues(alpha: 0.14),
+                    color: dayBoxTint.withValues(alpha: p.isDark ? 0.28 : 0.14),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: p.resolveCategoryFg(accentColor).withValues(alpha: 0.24),
-                      width: 1,
+                      color: dayBoxTint.withValues(alpha: p.isDark ? 0.54 : 0.24),
+                      width: p.isDark ? 1.1 : 1,
                     ),
+                    boxShadow: p.isDark
+                        ? <BoxShadow>[
+                            BoxShadow(
+                              color: dayBoxTint.withValues(alpha: 0.14),
+                              blurRadius: 10,
+                            ),
+                          ]
+                        : null,
                   ),
                   alignment: Alignment.center,
                   child: dayShort != null
@@ -724,15 +738,13 @@ class _UnifiedAttendanceCard extends StatelessWidget {
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.3,
                             height: 1.1,
-                            color: p.textPrimary,
+                            color: p.isDark ? const Color(0xFFF8FAFC) : p.textPrimary,
                           ),
                         )
                       : AppSvgIcon(
                           AppIcons.attendance,
                           size: 19,
-                          color: p.isDark
-                              ? p.resolveCategoryFg(accentColor)
-                              : accentColor,
+                          color: p.isDark ? dayBoxTint : accentColor,
                         ),
                 ),
                 const SizedBox(width: 12),

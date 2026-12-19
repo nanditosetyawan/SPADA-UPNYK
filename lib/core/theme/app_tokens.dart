@@ -983,28 +983,60 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final List<BoxShadow> searchBarShadow;
   final List<BoxShadow> searchBarFocusedShadow;
 
+  /// Memetakan warna kategori Light Mode atau aksen jenuh menjadi warna lencana
+  /// gelap kaya warna agar ikon putih di dalam lingkaran tetap kontras AA >= 4.5:1.
+  Color resolveBadgeColor(Color accent) {
+    if (!isDark) return accent;
+    final argb = accent.toARGB32();
+    if (argb == AppColors.accentOrange.toARGB32() ||
+        argb == AppColors.accentOrangeLight.toARGB32() ||
+        argb == AppColors.accentOrangeDark.toARGB32()) {
+      return accentOrange;
+    }
+    if (argb == AppColors.accentPurple.toARGB32()) {
+      return accentPurple;
+    }
+    if (argb == AppColors.accentPink.toARGB32()) {
+      return accentPink;
+    }
+    if (argb == AppColors.accentSky.toARGB32()) {
+      return accentSky;
+    }
+    if (argb == AppColors.accentBlue.toARGB32() ||
+        argb == AppColors.accentBlueLight.toARGB32() ||
+        argb == AppColors.accentBlueDark.toARGB32()) {
+      return accentBlue;
+    }
+    return accent;
+  }
+
   /// Memetakan warna kategori jenuh menjadi warna teks yang lulus kontras AA
   /// pada kartu tema aktif.
   Color resolveCategoryFg(Color accent) {
     final argb = accent.toARGB32();
-    if (argb == AppColors.accentPurple.toARGB32() ||
+    if (argb == accentPurple.toARGB32() ||
+        argb == AppColors.accentPurple.toARGB32() ||
         argb == AppColors.accentPurpleFg.toARGB32()) {
       return accentPurpleFg;
     }
-    if (argb == AppColors.accentPink.toARGB32() ||
+    if (argb == accentPink.toARGB32() ||
+        argb == AppColors.accentPink.toARGB32() ||
         argb == AppColors.accentPinkFg.toARGB32()) {
       return accentPinkFg;
     }
-    if (argb == AppColors.accentOrange.toARGB32() ||
+    if (argb == accentOrange.toARGB32() ||
+        argb == AppColors.accentOrange.toARGB32() ||
         argb == AppColors.accentOrangeDark.toARGB32() ||
         argb == AppColors.accentOrangeFg.toARGB32()) {
       return accentOrangeFg;
     }
-    if (argb == AppColors.accentSky.toARGB32() ||
+    if (argb == accentSky.toARGB32() ||
+        argb == AppColors.accentSky.toARGB32() ||
         argb == AppColors.accentSkyFg.toARGB32()) {
       return accentSkyFg;
     }
-    if (argb == AppColors.accentBlue.toARGB32() ||
+    if (argb == accentBlue.toARGB32() ||
+        argb == AppColors.accentBlue.toARGB32() ||
         argb == AppColors.accentBlueLight.toARGB32() ||
         argb == AppColors.accentBlueDark.toARGB32()) {
       return accentBlueFg;
@@ -1135,15 +1167,15 @@ class AppPalette extends ThemeExtension<AppPalette> {
     accentBlueFg: Color(0xFF60A5FA),
     accentBlueLight: Color(0xFF3B82F6),
     accentBlueDark: Color(0xFF1D4ED8),
-    accentOrange: Color(0xFFFB923C),
+    accentOrange: Color(0xFFC94A09),
     accentOrangeLight: Color(0xFFFDBA74),
     accentOrangeDark: Color(0xFFEA580C),
     accentOrangeFg: Color(0xFFFDBA74),
-    accentPurple: Color(0xFFA78BFA),
+    accentPurple: Color(0xFF7E3AF2),
     accentPurpleFg: Color(0xFFC4B5FD),
-    accentPink: Color(0xFFF472B6),
+    accentPink: Color(0xFFCC1F68),
     accentPinkFg: Color(0xFFF9A8D4),
-    accentSky: Color(0xFF38BDF8),
+    accentSky: Color(0xFF0273B5),
     accentSkyFg: Color(0xFF7DD3FC),
     successBg: Color(0xFF102920),
     successFg: Color(0xFF34D399),
@@ -1153,34 +1185,34 @@ class AppPalette extends ThemeExtension<AppPalette> {
     dangerFg: Color(0xFFFB7185),
     infoBg: Color(0xFF14233E),
     infoFg: Color(0xFF60A5FA),
-    portalBannerBorder: Color(0xFF263144),
-    portalIconBg: Color(0xFF172540),
-    portalIconRing: Color(0xFF263E6B),
-    portalTopBase: Color(0xFF162338),
-    portalWashSky: Color(0xFF245582),
-    portalWashPeriwinkle: Color(0xFF3B4485),
-    portalWashApricot: Color(0xFF7C4722),
-    portalWashBlueGlow: Color(0xFF265CA0),
+    portalBannerBorder: Color(0xFF2C3A52),
+    portalIconBg: Color(0xFF182947),
+    portalIconRing: Color(0xFF2F4D82),
+    portalTopBase: Color(0xFF1A3052),
+    portalWashSky: Color(0xFF2A7AC0),
+    portalWashPeriwinkle: Color(0xFF4F5CC7),
+    portalWashApricot: Color(0xFFD97728),
+    portalWashBlueGlow: Color(0xFF317EE6),
     glassHighlight: Color(0x2EFFFFFF),
     onAccentWhite: Colors.white,
     mediaPlateBg: Color(0xFFF1F5F9),
-    deadlineBorderWarm: Color(0xFF3F2D21),
-    deadlineBorderUrgent: Color(0xFF47232C),
-    deadlineBorderSuccess: Color(0xFF1E3D2E),
-    deadlineWashAmber: Color(0xFF3D2716),
-    deadlineWashCoral: Color(0xFF421D26),
-    deadlineWashInfo: Color(0xFF192B4A),
-    deadlineWashSuccess: Color(0xFF143324),
-    deadlineWashMint: Color(0xFF123528),
-    deadlineWarningIcon: Color(0xFFFB923C),
+    deadlineBorderWarm: Color(0xFF6B4223),
+    deadlineBorderUrgent: Color(0xFF6E2D3D),
+    deadlineBorderSuccess: Color(0xFF255941),
+    deadlineWashAmber: Color(0xFF6B3309),
+    deadlineWashCoral: Color(0xFF6E1E34),
+    deadlineWashInfo: Color(0xFF204888),
+    deadlineWashSuccess: Color(0xFF15593C),
+    deadlineWashMint: Color(0xFF125240),
+    deadlineWarningIcon: Color(0xFFFFAA4C),
     deadlineSuccessIcon: Color(0xFF4ADE80),
     deadlineSuccessText: Color(0xFF4ADE80),
-    lockCrestRing: Color(0xFF24385B),
-    lockCrestRingOuter: Color(0xFF1E2C45),
-    lockCrestPlateFill: Color(0xFF182438),
-    lockCrestPaperFill: Color(0xFF1B2333),
-    lockCrestApricotFill: Color(0xFF2B1F16),
-    lockCrestPeriwinkleFill: Color(0xFF1E223A),
+    lockCrestRing: Color(0xFF335285),
+    lockCrestRingOuter: Color(0xFF283D61),
+    lockCrestPlateFill: Color(0xFF1A2B4A),
+    lockCrestPaperFill: Color(0xFF22314F),
+    lockCrestApricotFill: Color(0xFF382619),
+    lockCrestPeriwinkleFill: Color(0xFF2B386B),
     skeletonBase: Color(0xFF1E2636),
     skeletonSoft: Color(0xFF252E40),
     skeletonHighlight: Color(0xFF323E54),
@@ -1188,10 +1220,10 @@ class AppPalette extends ThemeExtension<AppPalette> {
     tutorialScrim: Color(0xE0070B12),
     snackBarBg: Color(0xFF252F42),
     snackBarActionFg: Color(0xFF7DD3FC),
-    navbarBg: Color(0xFF181F2D),
-    navbarBorder: Color(0xFF283449),
-    navbarActiveOrangeStart: Color(0xFFC94A09),
-    navbarActiveOrangeEnd: Color(0xFFB33D05),
+    navbarBg: Color(0xF51A2232),
+    navbarBorder: Color(0xFF33425E),
+    navbarActiveOrangeStart: Color(0xFFCC4805),
+    navbarActiveOrangeEnd: Color(0xFFB33902),
     cardShadow: <BoxShadow>[
       BoxShadow(
         color: Color(0x47000000),

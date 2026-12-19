@@ -324,9 +324,12 @@ class _ParticipantSurfaceCard extends StatelessWidget {
     final radius = BorderRadius.circular(AppRadii.card);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: p.surfaceCard,
+        color: p.isDark ? const Color(0xFF171E2C) : p.surfaceCard,
         borderRadius: radius,
-        border: Border.all(color: p.portalBannerBorder, width: 1),
+        border: p.isDark
+            ? null
+            : Border.all(color: p.portalBannerBorder, width: 1),
+        boxShadow: p.isDark ? p.cardShadow : null,
       ),
       child: Padding(padding: padding, child: child),
     );
@@ -360,7 +363,7 @@ class _RoleSegmentedBar extends StatelessWidget {
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: p.trackEmpty,
+        color: p.isDark ? const Color(0xFF131926) : p.trackEmpty,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Padding(
@@ -436,12 +439,13 @@ class _RoleSegmentTab extends StatelessWidget {
         duration: dur,
         curve: Curves.easeOutCubic,
         decoration: BoxDecoration(
-          color: selected ? p.surfaceCard : Colors.transparent,
+          color: selected
+              ? (p.isDark ? const Color(0xFF222B3E) : p.surfaceCard)
+              : Colors.transparent,
           borderRadius: radius,
-          border: Border.all(
-            color: selected ? p.portalBannerBorder : Colors.transparent,
-            width: 1,
-          ),
+          border: (!p.isDark && selected)
+              ? Border.all(color: p.portalBannerBorder, width: 1)
+              : null,
           boxShadow: selected && !p.isDark
               ? <BoxShadow>[
                   BoxShadow(
@@ -546,8 +550,6 @@ class _ParticipantCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final isTeacher = participant.isTeacher;
-    final roleBg = isTeacher ? p.infoBg : p.bgCanvas;
-    final roleFg = isTeacher ? p.infoFg : p.textOnInput;
     final recencyColor = _resolveRecencyColor(p);
 
     return _ParticipantSurfaceCard(
@@ -575,28 +577,40 @@ class _ParticipantCard extends StatelessWidget {
                         color: p.textPrimary,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: roleBg,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: isTeacher ? p.portalIconRing : p.dividerSoft,
-                          width: 1,
+                    if (isTeacher)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
                         ),
-                      ),
-                      child: Text(
+                        decoration: BoxDecoration(
+                          color: p.isDark
+                              ? const Color(0xFF1A315A)
+                              : p.infoBg,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          participant.roleLabel,
+                          style: AppTextStyles.caption.copyWith(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: p.isDark
+                                ? const Color(0xFF85C1FF)
+                                : p.infoFg,
+                          ),
+                        ),
+                      )
+                    else
+                      Text(
                         participant.roleLabel,
                         style: AppTextStyles.caption.copyWith(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: roleFg,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: p.isDark
+                              ? const Color(0xFF93A4BE)
+                              : p.textSecondary,
                         ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -865,18 +879,34 @@ class _EmptyAvatarCircle extends StatelessWidget {
       width: 44,
       height: 44,
       decoration: BoxDecoration(
-        color: isTeacher ? p.infoBg : p.bgCanvas,
+        color: p.isDark
+            ? (isTeacher ? null : const Color(0xFF222B3D))
+            : (isTeacher ? p.infoBg : p.bgCanvas),
+        gradient: (p.isDark && isTeacher)
+            ? const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
+                  Color(0xFF21427A),
+                  Color(0xFF18305C),
+                ],
+              )
+            : null,
         shape: BoxShape.circle,
-        border: Border.all(
-          color: isTeacher ? p.portalIconRing : p.portalBannerBorder,
-          width: 1,
-        ),
+        border: p.isDark
+            ? null
+            : Border.all(
+                color: isTeacher ? p.portalIconRing : p.portalBannerBorder,
+                width: 1,
+              ),
       ),
       alignment: Alignment.center,
       child: AppSvgIcon(
         AppIcons.userAvatar,
         size: 20,
-        color: isTeacher ? p.infoFg : p.textMuted,
+        color: p.isDark
+            ? (isTeacher ? const Color(0xFF93C5FD) : const Color(0xFF94A3B8))
+            : (isTeacher ? p.infoFg : p.textMuted),
       ),
     );
   }

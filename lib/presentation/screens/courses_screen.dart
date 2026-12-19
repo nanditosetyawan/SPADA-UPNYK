@@ -860,9 +860,11 @@ class _DeadlineViewSegmentedBar extends StatelessWidget {
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: p.surfaceCanvasButton,
+        color: p.isDark ? const Color(0xFF131926) : p.surfaceCanvasButton,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.portalBannerBorder, width: 1),
+        border: p.isDark
+            ? null
+            : Border.all(color: p.portalBannerBorder, width: 1),
       ),
       child: Padding(
         padding: const EdgeInsets.all(4),
@@ -923,12 +925,22 @@ class _SegmentItem extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 40),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? p.surfaceCard : Colors.transparent,
+            color: selected
+                ? (p.isDark ? const Color(0xFF222B3E) : p.surfaceCard)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? p.portalBannerBorder : Colors.transparent,
-              width: 1,
-            ),
+            border: (!p.isDark && selected)
+                ? Border.all(color: p.portalBannerBorder, width: 1)
+                : null,
+            boxShadow: selected && !p.isDark
+                ? <BoxShadow>[
+                    BoxShadow(
+                      color: p.inkDark.withValues(alpha: 0.05),
+                      offset: const Offset(0, 2),
+                      blurRadius: 8,
+                    ),
+                  ]
+                : null,
           ),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Text(

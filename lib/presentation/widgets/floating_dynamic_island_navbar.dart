@@ -283,8 +283,33 @@ class _FloatingDynamicIslandNavbarState
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 color: p.isDark
-                                    ? p.navbarActiveOrangeStart
+                                    ? null
                                     : AppColors.accentOrange,
+                                gradient: p.isDark
+                                    ? LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: <Color>[
+                                          p.navbarActiveOrangeStart,
+                                          p.navbarActiveOrangeEnd,
+                                        ],
+                                      )
+                                    : null,
+                                border: p.isDark
+                                    ? Border.all(
+                                        color: const Color(0x3DFFB078),
+                                        width: 0.9,
+                                      )
+                                    : null,
+                                boxShadow: p.isDark
+                                    ? const <BoxShadow>[
+                                        BoxShadow(
+                                          color: Color(0x47E85D04),
+                                          offset: Offset(0, 4),
+                                          blurRadius: 14,
+                                        ),
+                                      ]
+                                    : null,
                                 borderRadius: BorderRadius.circular(
                                   _innerHeight / 2,
                                 ),

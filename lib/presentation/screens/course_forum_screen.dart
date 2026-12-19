@@ -385,11 +385,15 @@ class _ForumSwitchChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Material(
-      color: selected ? p.surfaceCard : p.surfaceCanvasButton,
+      color: p.isDark
+          ? (selected ? const Color(0xFF202B3F) : const Color(0xFF141A26))
+          : (selected ? p.surfaceCard : p.surfaceCanvasButton),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.pill),
         side: BorderSide(
-          color: selected ? p.accentBlue : p.portalBannerBorder,
+          color: selected
+              ? (p.isDark ? p.accentBlueFg : p.accentBlue)
+              : p.portalBannerBorder,
           width: 1,
         ),
       ),
@@ -406,7 +410,9 @@ class _ForumSwitchChip extends StatelessWidget {
               style: AppTextStyles.caption.copyWith(
                 fontSize: 12.5,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? p.infoFg : p.textSecondary,
+                color: selected
+                    ? (p.isDark ? const Color(0xFF8AC2FF) : p.infoFg)
+                    : p.textSecondary,
               ),
             ),
           ),
@@ -435,19 +441,29 @@ class _DiscussionListCard extends StatelessWidget {
         : discussion.createdLabel;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: p.surfaceCard,
-        shape: RoundedRectangleBorder(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: p.isDark ? const Color(0xFF161D2B) : p.surfaceCard,
           borderRadius: BorderRadius.circular(AppRadii.cardRound),
-          side: BorderSide(
-            color: discussion.isPinned ? p.portalIconRing : p.portalBannerBorder,
-            width: 1,
-          ),
+          border: p.isDark
+              ? null
+              : Border.all(
+                  color: discussion.isPinned
+                      ? p.portalIconRing
+                      : p.portalBannerBorder,
+                  width: 1,
+                ),
+          boxShadow: p.isDark ? p.cardShadow : null,
         ),
-        child: InkWell(
-          key: ValueKey<String>('forum_disc_${discussion.discussionId}'),
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadii.cardRound),
+        child: Material(
+          color: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.cardRound),
+          ),
+          child: InkWell(
+            key: ValueKey<String>('forum_disc_${discussion.discussionId}'),
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppRadii.cardRound),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
             child: Row(
@@ -473,8 +489,12 @@ class _DiscussionListCard extends StatelessWidget {
                               if (discussion.isPinned)
                                 _TopicBadge(
                                   label: 'Disematkan',
-                                  bg: p.infoBg,
-                                  fg: p.infoFg,
+                                  bg: p.isDark
+                                      ? const Color(0xFF19325C)
+                                      : p.infoBg,
+                                  fg: p.isDark
+                                      ? const Color(0xFF8AC2FF)
+                                      : p.infoFg,
                                 ),
                               if (discussion.isLocked)
                                 _TopicBadge(
@@ -518,8 +538,9 @@ class _DiscussionListCard extends StatelessWidget {
                               ),
                             ),
                           Text(
-                            '${discussion.replyCount} balasan',
-                            style: AppTextStyles.sectionMetaTag.copyWith(
+                            '· ${discussion.replyCount} balasan',
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 11.5,
                               color: p.textSecondary,
                             ),
                           ),
@@ -539,6 +560,7 @@ class _DiscussionListCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -600,9 +622,11 @@ class _ForumAuthorAvatar extends ConsumerWidget {
       width: 40,
       height: 40,
       decoration: BoxDecoration(
-        color: p.infoBg,
+        color: p.isDark ? const Color(0xFF1B3159) : p.infoBg,
         shape: BoxShape.circle,
-        border: Border.all(color: p.portalIconRing, width: 1),
+        border: p.isDark
+            ? null
+            : Border.all(color: p.portalIconRing, width: 1),
       ),
       child: ClipOval(
         child: bytes != null && bytes.isNotEmpty
@@ -631,7 +655,7 @@ class _InitialsText extends StatelessWidget {
         style: AppTextStyles.caption.copyWith(
           fontSize: 13,
           fontWeight: FontWeight.w700,
-          color: p.infoFg,
+          color: p.isDark ? const Color(0xFF8AC2FF) : p.infoFg,
         ),
       ),
     );
@@ -866,12 +890,21 @@ class _ForumPostCard extends ConsumerWidget {
       padding: EdgeInsets.fromLTRB(indent, 0, 0, 12),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: p.surfaceCard,
+          color: p.isDark
+              ? (post.isInitialPost
+                  ? const Color(0xFF182132)
+                  : const Color(0xFF151C29))
+              : p.surfaceCard,
           borderRadius: BorderRadius.circular(AppRadii.cardRound),
-          border: Border.all(
-            color: post.isInitialPost ? p.portalIconRing : p.portalBannerBorder,
-            width: 1,
-          ),
+          border: p.isDark
+              ? null
+              : Border.all(
+                  color: post.isInitialPost
+                      ? p.portalIconRing
+                      : p.portalBannerBorder,
+                  width: 1,
+                ),
+          boxShadow: p.isDark ? p.cardShadow : null,
         ),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -915,6 +948,10 @@ class _ForumPostCard extends ConsumerWidget {
                   ),
                 ],
               ),
+              if (post.isInitialPost || post.bodyText.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Divider(height: 1, thickness: 1, color: p.dividerSoft),
+              ],
               if (post.isInitialPost && post.subject.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
@@ -1072,10 +1109,12 @@ class _ForumEmptyTopicsCard extends StatelessWidget {
                 width: 60,
                 height: 60,
                 decoration: BoxDecoration(
-                  color: p.surfaceCard,
+                  color: p.isDark ? const Color(0xFF1A2233) : p.surfaceCard,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: p.portalBannerBorder,
+                    color: p.isDark
+                        ? const Color(0xFF303E58)
+                        : p.portalBannerBorder,
                     width: 1,
                   ),
                 ),
@@ -1303,40 +1342,49 @@ class _QuietForumActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(double.infinity, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-          backgroundColor: p.surfaceCard,
-          foregroundColor: p.textPrimary,
-          side: BorderSide(color: p.portalBannerBorder, width: 1),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.card),
-          ),
-          textStyle: AppTextStyles.caption.copyWith(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon != null) ...[
-              AppSvgIcon(icon!, size: 15, color: p.textSecondary),
-              const SizedBox(width: 8),
-            ],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.isDark ? const Color(0xFF1E293D) : p.surfaceCard,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: p.isDark
+            ? null
+            : Border.all(color: p.portalBannerBorder, width: 1),
+        boxShadow: p.isDark ? p.cardShadow : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (icon != null) ...[
+                    AppSvgIcon(icon!, size: 15, color: p.textSecondary),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.caption.copyWith(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

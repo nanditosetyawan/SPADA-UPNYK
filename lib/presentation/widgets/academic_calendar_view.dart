@@ -301,12 +301,12 @@ class _MonthlyGridCard extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: p.surfaceCard,
+        color: p.isDark ? const Color(0xFF161D2B) : p.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.cardRound),
-        border: Border.all(
-          color: p.portalBannerBorder,
-          width: 1,
-        ),
+        border: p.isDark
+            ? null
+            : Border.all(color: p.portalBannerBorder, width: 1),
+        boxShadow: p.isDark ? p.cardShadow : null,
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
@@ -522,7 +522,7 @@ class _MonthlyGridCard extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: bgColor,
-                    borderRadius: BorderRadius.circular(10),
+                    shape: BoxShape.circle,
                   ),
                   child: Text(
                     '$dayNumber',
@@ -680,40 +680,34 @@ class _EmptyDayAgendaCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: p.surfaceCard,
-        borderRadius: BorderRadius.circular(AppRadii.cardRound),
-        border: Border.all(color: p.portalBannerBorder, width: 1),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: p.bgCanvas,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Center(
-                child: AppSvgIcon(
-                  AppIcons.attendance,
-                  size: 18,
-                  color: p.textSecondary,
-                ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 18),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: p.isDark ? const Color(0xFF161D2B) : p.surfaceCard,
+              shape: BoxShape.circle,
+            ),
+            child: Center(
+              child: AppSvgIcon(
+                AppIcons.attendance,
+                size: 18,
+                color: p.textSecondary,
               ),
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                'Tidak ada jadwal kuliah atau deadline pada tanggal ${date.day}.',
-                style: AppTextStyles.body.copyWith(color: p.textSecondary),
-              ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              'Tidak ada jadwal kuliah atau deadline pada tanggal ${date.day}.',
+              style: AppTextStyles.body.copyWith(color: p.textSecondary),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

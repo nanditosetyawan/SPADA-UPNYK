@@ -33,27 +33,38 @@ class SoftCard extends StatelessWidget {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius),
     );
+    final hasDarkBorder =
+        p.cardBorder != Colors.transparent && backgroundColor == null;
+    final cardContent = Material(
+      color: Colors.transparent,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: onTap == null
+          ? Padding(padding: padding, child: child)
+          : InkWell(
+              onTap: onTap,
+              customBorder: shape,
+              child: Padding(padding: padding, child: child),
+            ),
+    );
     return Container(
       decoration: BoxDecoration(
         color: resolvedBg,
         borderRadius: BorderRadius.circular(radius),
-        border: p.cardBorder != Colors.transparent && backgroundColor == null
-            ? Border.all(color: p.cardBorder)
-            : null,
         boxShadow: elevated ? p.elevatedCardShadow : p.cardShadow,
       ),
-      child: Material(
-        color: Colors.transparent,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: onTap == null
-            ? Padding(padding: padding, child: child)
-            : InkWell(
-                onTap: onTap,
-                customBorder: shape,
-                child: Padding(padding: padding, child: child),
+      child: hasDarkBorder
+          ? DecoratedBox(
+              // Dilukis di layer foreground (0px padding) agar tinggi SoftCard
+              // identik 0.0px antara Mode Terang dan Gelap saat transisi tema.
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                border: Border.all(color: p.cardBorder, width: 1),
               ),
-      ),
+              child: cardContent,
+            )
+          : cardContent,
     );
   }
 }
@@ -273,6 +284,12 @@ class SegmentedDonutCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final donutActiveColor =
+        p.isDark ? const Color(0xFF4F92FF) : p.accentBlue;
+    final donutTrackColor =
+        p.isDark ? const Color(0xFF5B6D8C) : p.trackEmpty;
+    final donutLegendSecondary =
+        p.isDark ? const Color(0xFF5B6D8C) : p.progressTrack;
     return SoftCard(
       radius: AppRadii.cardLarge,
       padding: const EdgeInsets.all(20),
@@ -298,8 +315,8 @@ class SegmentedDonutCard extends StatelessWidget {
                       painter: _SegmentedDonutPainter(
                         ratio: ratio.clamp(0.0, 1.0),
                         segmentCount: segmentCount,
-                        trackColor: p.trackEmpty,
-                        activeColor: p.accentBlue,
+                        trackColor: donutTrackColor,
+                        activeColor: donutActiveColor,
                       ),
                     ),
                   ),
@@ -334,13 +351,13 @@ class SegmentedDonutCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _DonutLegendItem(
-                      squareColor: p.accentBlue,
+                      squareColor: donutActiveColor,
                       label: primaryLabel,
                       value: primaryValue,
                     ),
                     const SizedBox(height: 10),
                     _DonutLegendItem(
-                      squareColor: p.progressTrack,
+                      squareColor: donutLegendSecondary,
                       label: secondaryLabel,
                       value: secondaryValue,
                     ),
@@ -351,7 +368,7 @@ class SegmentedDonutCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _DonutLegendItem(
-                      squareColor: p.accentBlue,
+                      squareColor: donutActiveColor,
                       label: primaryLabel,
                       value: primaryValue,
                     ),
@@ -359,7 +376,7 @@ class SegmentedDonutCard extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _DonutLegendItem(
-                      squareColor: p.progressTrack,
+                      squareColor: donutLegendSecondary,
                       label: secondaryLabel,
                       value: secondaryValue,
                     ),
@@ -395,8 +412,7 @@ class _DonutLegendItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Container(
-      padding: const EdgeInsets.all(12),
+    return DecoratedBox(
       decoration: BoxDecoration(
         color: p.bgCanvas,
         borderRadius: BorderRadius.circular(AppRadii.thumb),
@@ -404,9 +420,11 @@ class _DonutLegendItem extends StatelessWidget {
             ? Border.all(color: p.cardBorder)
             : null,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           Row(
             children: [
               Container(
@@ -440,7 +458,8 @@ class _DonutLegendItem extends StatelessWidget {
               color: p.textPrimary,
             ),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -293,11 +293,42 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
                             child: child,
                           );
                         },
-                        child: AppSvgIcon(
-                          cornerIcon,
-                          size: cornerIconSize,
-                          color: accentColor,
-                        ),
+                        child: p.isDark &&
+                                (cornerIcon == AppIcons.warning ||
+                                    cornerIcon == AppIcons.wavyCheck)
+                            ? Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  // Isi putih bersih hanya di balik lubang tanda seru / centang pada ikon gelap.
+                                  Transform.translate(
+                                    offset: cornerIcon == AppIcons.warning
+                                        ? Offset(0, cornerIconSize * 0.02)
+                                        : Offset.zero,
+                                    child: Container(
+                                      width: cornerIcon == AppIcons.warning
+                                          ? cornerIconSize * 0.20
+                                          : cornerIconSize * 0.40,
+                                      height: cornerIcon == AppIcons.warning
+                                          ? cornerIconSize * 0.42
+                                          : cornerIconSize * 0.34,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
+                                    ),
+                                  ),
+                                  AppSvgIcon(
+                                    cornerIcon,
+                                    size: cornerIconSize,
+                                    color: accentColor,
+                                  ),
+                                ],
+                              )
+                            : AppSvgIcon(
+                                cornerIcon,
+                                size: cornerIconSize,
+                                color: accentColor,
+                              ),
                       ),
                     ),
                   ),
@@ -836,6 +867,8 @@ class PriorityCornerBeaconPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
+    final isDarkSurface = cardSurface.computeLuminance() < 0.2;
+
     canvas.drawRect(rect, Paint()..color = cardSurface);
 
     final cornerCenter = Offset(w * 0.96, h * 0.08);
@@ -846,8 +879,8 @@ class PriorityCornerBeaconPainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: <Color>[
-            primaryWash.withValues(alpha: 0.72),
-            primaryWash.withValues(alpha: 0.30),
+            primaryWash.withValues(alpha: isDarkSurface ? 0.92 : 0.72),
+            primaryWash.withValues(alpha: isDarkSurface ? 0.46 : 0.30),
             primaryWash.withValues(alpha: 0.0),
           ],
           stops: const <double>[0.0, 0.52, 1.0],
@@ -864,7 +897,7 @@ class PriorityCornerBeaconPainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: <Color>[
-            secondaryWash.withValues(alpha: 0.44),
+            secondaryWash.withValues(alpha: isDarkSurface ? 0.62 : 0.44),
             secondaryWash.withValues(alpha: 0.0),
           ],
           stops: const <double>[0.0, 1.0],
@@ -880,7 +913,7 @@ class PriorityCornerBeaconPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
-        ..color = arcTint.withValues(alpha: 0.13),
+        ..color = arcTint.withValues(alpha: isDarkSurface ? 0.22 : 0.13),
     );
     canvas.drawCircle(
       beaconOrigin,
@@ -888,7 +921,7 @@ class PriorityCornerBeaconPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.9
-        ..color = arcTint.withValues(alpha: 0.075),
+        ..color = arcTint.withValues(alpha: isDarkSurface ? 0.12 : 0.075),
     );
   }
 
