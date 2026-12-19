@@ -76,6 +76,7 @@ import 'package:webvault/presentation/screens/session_logs_screen.dart';
 import 'package:webvault/presentation/screens/settings_screen.dart';
 import 'package:webvault/presentation/screens/terms_screen.dart';
 import 'package:webvault/presentation/widgets/app_icon.dart';
+import 'package:webvault/presentation/widgets/course_banner_card.dart';
 import 'package:webvault/presentation/widgets/glow_search_bar.dart';
 import 'package:webvault/presentation/widgets/notification_sound_sheet.dart';
 import 'package:webvault/presentation/widgets/soft_components.dart';
@@ -102,6 +103,7 @@ class _MemVault extends SecureVaultService {
   _MemVault([this.config = const AppSecurityConfig()]);
 
   AppSecurityConfig config;
+  int? lastUnlockedAtMs;
   int writes = 0;
   bool throwOnWrite = false;
 
@@ -115,6 +117,19 @@ class _MemVault extends SecureVaultService {
     }
     config = next;
     writes++;
+  }
+
+  @override
+  Future<int?> readLastUnlockedAtMs() async => lastUnlockedAtMs;
+
+  @override
+  Future<void> writeLastUnlockedAtMs(int timestampMs) async {
+    lastUnlockedAtMs = timestampMs;
+  }
+
+  @override
+  Future<void> clearLastUnlockedAtMs() async {
+    lastUnlockedAtMs = null;
   }
 }
 
@@ -2025,6 +2040,663 @@ void main() {
         },
       );
     }
+
+    testWidgets(
+      'Dark Mode badge putih bersih, Logout segar, Navbar kontras, & Presensi aman Senin-Minggu tanpa ubah Mode Terang',
+      (tester) async {
+        const dark = AppPalette.dark;
+        const light = AppPalette.light;
+
+        // 1. Light Mode tidak berubah sama sekali.
+        expect(light.bgCanvas, AppColors.bgCanvas);
+        expect(light.surfaceCard, AppColors.surfaceCard);
+        expect(light.accentOrange, AppColors.accentOrange);
+        expect(light.accentPurple, AppColors.accentPurple);
+        expect(light.accentPink, AppColors.accentPink);
+        expect(light.accentSky, AppColors.accentSky);
+
+        // 2. Semua badge Dark Mode (termasuk raw AppColors.categoryAt) wajib memakai ikon putih AA >= 4.5:1.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(),
+            home: Scaffold(
+              backgroundColor: dark.bgCanvas,
+              body: Column(
+                children: [
+                  CategoryBadge(icon: AppIcons.key, color: dark.accentOrange),
+                  CategoryBadge(icon: AppIcons.shieldLock, color: dark.accentPurple),
+                  CategoryBadge(icon: AppIcons.bellRing, color: dark.accentPink),
+                  CategoryBadge(icon: AppIcons.attendance, color: dark.accentSky),
+                  CategoryBadge(icon: AppIcons.checkCircle, color: dark.accentBlue),
+                  for (var i = 0; i < 5; i++)
+                    CategoryBadge(
+                      icon: AppIcons.document,
+                      color: AppColors.categoryAt(i),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        for (final badge in tester.widgetList<CategoryBadge>(
+          find.byType(CategoryBadge),
+        )) {
+          final svg = tester.widget<AppSvgIcon>(
+            find.descendant(
+              of: find.byWidget(badge),
+              matching: find.byType(AppSvgIcon),
+            ),
+          );
+          final resolvedBg = dark.resolveBadgeColor(badge.color);
+          expect(svg.color, Colors.white, reason: 'Dark badge ${badge.color}');
+          expect(
+            _contrastRatio(Colors.white, resolvedBg),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+
+        // 3. Logout Mode Gelap & Navbar Pill lulus AA >= 4.5:1.
+        expect(
+          _contrastRatio(const Color(0xFFFF7593), const Color(0xFF1B2230)),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(Colors.white, dark.navbarActiveOrangeStart),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(Colors.white, dark.navbarActiveOrangeEnd),
+          greaterThanOrEqualTo(4.5),
+        );
+
+        // 4. SegmentedDonutCard di Mode Gelap pakai biru & abu kontras UI (>= 3.0 / >= 4.5).
+        expect(
+          _contrastRatio(const Color(0xFF4F92FF), dark.surfaceCard),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(const Color(0xFF5B6D8C), dark.surfaceCard),
+          greaterThanOrEqualTo(3.0),
+        );
+
+        // 5. Tab Presensi aman merender 7 jadwal (Senin..Minggu) secara dinamis di Dark & Light.
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final site = SpadaPreset.createProfile(id: 'spada-7day-sched')
+            .copyWith(authStatus: AuthStatus.active);
+        final courses = <CourseSummary>[
+          for (var d = 1; d <= 7; d++)
+            CourseSummary(
+              course: SiteCourse(
+                id: 'c-$d',
+                siteId: site.id,
+                remoteCourseId: 200 + d,
+                shortname: 'MK-$d',
+                fullname: 'Mata Kuliah Hari $d',
+                semesterCode: '20261',
+                viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=${200 + d}',
+                isCurrentSemester: true,
+              ),
+              pendingTasks: 0,
+              totalTasks: 0,
+              materialCount: 0,
+              scheduleCount: 1,
+            ),
+        ];
+        final schedules = <AttendanceScheduleWithCourse>[
+          for (var d = 1; d <= 7; d++)
+            AttendanceScheduleWithCourse(
+              course: courses[d - 1].course,
+              schedule: AttendanceSchedule(
+                id: 'sch-$d',
+                siteId: site.id,
+                courseId: 'c-$d',
+                weekday: d,
+                startMinute: 480 + (d * 30),
+                endMinute: 580 + (d * 30),
+              ),
+            ),
+        ];
+
+        for (final mode in const <ThemeMode>[ThemeMode.dark, ThemeMode.light]) {
+          final vault = _MemVault(
+            AppSecurityConfig(
+              termsAccepted: true,
+              themeMode: mode == ThemeMode.dark ? 'dark' : 'light',
+            ),
+          );
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                initialSecurityConfigProvider.overrideWithValue(vault.config),
+                secureVaultProvider.overrideWithValue(vault),
+                spadaAccountProvider.overrideWith(
+                  (ref) async => SpadaAccountSnapshot(
+                    site: site,
+                    isLoggedIn: true,
+                    username: '124240083',
+                    displayName: 'Nandito',
+                    hasSavedCredentials: true,
+                  ),
+                ),
+                siteAttendanceSessionsProvider.overrideWith(
+                  (ref, id) async => <AttendanceSessionWithCourse>[],
+                ),
+                siteSchedulesProvider.overrideWith((ref, id) async => schedules),
+                courseSummariesProvider.overrideWith(
+                  (ref, arg) async => courses,
+                ),
+              ],
+              child: MaterialApp(
+                theme: AppTheme.light(),
+                darkTheme: AppTheme.dark(),
+                themeMode: mode,
+                home: const Scaffold(body: AttendanceHubScreen()),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          for (final tag in const <String>[
+            'SEN',
+            'SEL',
+            'RAB',
+            'KAM',
+            'JUM',
+            'SAB',
+            'MIN',
+          ]) {
+            await tester.scrollUntilVisible(
+              find.text(tag),
+              120,
+              scrollable: find.byType(Scrollable).first,
+            );
+            expect(find.text(tag), findsOneWidget);
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'Settings Light <-> Dark mempertahankan koordinat vertikal 0.000dp di semua card & toggle (tanpa geser)',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final vault = _MemVault(
+          const AppSecurityConfig(
+            termsAccepted: true,
+            themeMode: 'light',
+            preLoginTutorialDone: true,
+            postLoginTutorialDone: true,
+          ),
+        );
+        final channel = _RecordingThemeChannel();
+        final site = SpadaPreset.createProfile(id: 'spada-zero-shift')
+            .copyWith(authStatus: AuthStatus.active);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              initialSecurityConfigProvider.overrideWithValue(vault.config),
+              secureVaultProvider.overrideWithValue(vault),
+              themeChannelProvider.overrideWithValue(channel),
+              appIconChannelProvider
+                  .overrideWithValue(const _FakeAppIconChannel()),
+              localNotificationServiceProvider
+                  .overrideWithValue(_NoopLocalNotificationService()),
+              serviceStatusProvider.overrideWith(_StubServiceStatusNotifier.new),
+              tutorialProvider.overrideWith(TutorialNotifier.new),
+              spadaAccountProvider.overrideWith(
+                (ref) async => SpadaAccountSnapshot(
+                  site: site,
+                  isLoggedIn: true,
+                  username: '124240083',
+                  displayName: 'Nandito',
+                  hasSavedCredentials: true,
+                ),
+              ),
+            ],
+            child: Consumer(
+              builder: (context, ref, _) {
+                final mode = ref.watch(themeModeProvider);
+                final activeTheme =
+                    mode == ThemeMode.dark ? AppTheme.dark() : AppTheme.light();
+                return ThemeRevealHost(
+                  isDark: mode == ThemeMode.dark,
+                  child: MaterialApp(
+                    theme: AppTheme.light(),
+                    darkTheme: AppTheme.dark(),
+                    themeMode: mode,
+                    themeAnimationDuration: Duration.zero,
+                    home: Theme(
+                      data: activeTheme,
+                      child: SettingsScreen(site: site),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final lightCardRects = tester
+            .widgetList<SoftCard>(find.byType(SoftCard))
+            .map((w) => tester.getRect(find.byWidget(w)))
+            .toList(growable: false);
+        final lightToggleRect = tester.getRect(
+          find.byKey(const ValueKey<String>('settings_theme_toggle')),
+        );
+        final lightSkRect = tester.getRect(find.text('S&K'));
+
+        // Switch ke Mode Gelap lalu ukur koordinat ulang.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('settings_theme_toggle')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Gelap'), findsOneWidget);
+
+        final darkCardRects = tester
+            .widgetList<SoftCard>(find.byType(SoftCard))
+            .map((w) => tester.getRect(find.byWidget(w)))
+            .toList(growable: false);
+        final darkToggleRect = tester.getRect(
+          find.byKey(const ValueKey<String>('settings_theme_toggle')),
+        );
+        final darkSkRect = tester.getRect(find.text('S&K'));
+
+        expect(darkCardRects.length, lightCardRects.length);
+        for (var i = 0; i < lightCardRects.length; i++) {
+          expect(
+            (darkCardRects[i].top - lightCardRects[i].top).abs(),
+            lessThan(0.001),
+            reason: 'SoftCard #$i top Y tidak boleh bergeser',
+          );
+          expect(
+            (darkCardRects[i].height - lightCardRects[i].height).abs(),
+            lessThan(0.001),
+            reason: 'SoftCard #$i height tidak boleh berubah',
+          );
+        }
+        expect(
+          (darkToggleRect.top - lightToggleRect.top).abs(),
+          lessThan(0.001),
+          reason: 'Baris Terang/Gelap tidak boleh naik/turun saat toggle',
+        );
+        expect(
+          (darkSkRect.top - lightSkRect.top).abs(),
+          lessThan(0.001),
+          reason: 'Baris bawah S&K tidak boleh bergeser vertikal',
+        );
+      },
+    );
+
+    testWidgets(
+      'Dark Mode avatar Profil/Data Diri bebas border hitam, kartu matkul bebas outline berwarna, & Partisipan/Forum/Kalender bersih',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final vault = _MemVault(
+          const AppSecurityConfig(
+            termsAccepted: true,
+            themeMode: 'dark',
+            preLoginTutorialDone: true,
+            postLoginTutorialDone: true,
+          ),
+        );
+        final site = SpadaPreset.createProfile(id: 'spada-phase2-checks')
+            .copyWith(authStatus: AuthStatus.active);
+        final account = SpadaAccountSnapshot(
+          site: site,
+          isLoggedIn: true,
+          username: '124240083',
+          displayName: 'Nandito Setyawan',
+          hasSavedCredentials: true,
+        );
+        final course = SiteCourse(
+          id: 'c-orange',
+          siteId: site.id,
+          remoteCourseId: 401,
+          shortname: '26121124124210633SI-A',
+          fullname: 'Integrasi Aplikasi Korporasi SI-A (20261)',
+          semesterCode: '20261',
+          viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=401',
+          baselineSyncedAt: now,
+        );
+
+        // 1. Profil & Data Diri: wrapper avatar di Mode Gelap bebas bgCanvas hitam & border hitam.
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey<String>('phase2_profile_scope'),
+            overrides: [
+              initialSecurityConfigProvider.overrideWithValue(vault.config),
+              secureVaultProvider.overrideWithValue(vault),
+              localNotificationServiceProvider
+                  .overrideWithValue(_NoopLocalNotificationService()),
+              spadaAccountProvider.overrideWith((ref) async => account),
+              unreadInboxCountProvider.overrideWith((ref, id) async => 0),
+              tutorialProvider.overrideWith(TutorialNotifier.new),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              darkTheme: AppTheme.dark(),
+              themeMode: ThemeMode.dark,
+              home: const Scaffold(body: ProfileScreen()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final profileAvatarRing = tester.widgetList<Container>(
+          find.byWidgetPredicate((w) {
+            if (w is! Container) return false;
+            final dec = w.decoration;
+            return dec is BoxDecoration &&
+                dec.shape == BoxShape.circle &&
+                w.constraints?.maxWidth == 96;
+          }),
+        );
+        expect(profileAvatarRing, isNotEmpty);
+        for (final c in profileAvatarRing) {
+          final dec = c.decoration! as BoxDecoration;
+          expect(dec.color, Colors.transparent);
+          expect(dec.border, isNull);
+          expect(dec.boxShadow, isNull);
+        }
+
+        // Data Diri avatar check
+        final profileRepo =
+            _StubSiteRepo(AppDatabase(), vault, const <SiteCredentials>[]);
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey<String>('phase2_profile_detail_scope'),
+            overrides: [
+              initialSecurityConfigProvider.overrideWithValue(vault.config),
+              secureVaultProvider.overrideWithValue(vault),
+              spadaProfileServiceProvider.overrideWithValue(
+                _StubSpadaProfileService(
+                  sites: profileRepo,
+                  keepAlive: KeepAliveWorker(profileRepo),
+                  reauthRunner: HttpFormReauthRunner(
+                    sites: profileRepo,
+                    circuitBreaker: CircuitBreaker(),
+                  ),
+                  profile: SpadaUserProfile(
+                    fullName: 'Nandito Setyawan',
+                    username: '124240083',
+                    userid: '8801',
+                    email: '124240083@student.upnyk.ac.id',
+                    fetchedAtMs: now,
+                    fields: const <SpadaProfileField>[],
+                  ),
+                ),
+              ),
+              spadaAccountProvider.overrideWith((ref) async => account),
+              tutorialProvider.overrideWith(TutorialNotifier.new),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              darkTheme: AppTheme.dark(),
+              themeMode: ThemeMode.dark,
+              home: ProfileDetailScreen(initialAccount: account),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        final detailAvatarRing = tester.widgetList<Container>(
+          find.byWidgetPredicate((w) {
+            if (w is! Container) return false;
+            final dec = w.decoration;
+            return dec is BoxDecoration &&
+                dec.shape == BoxShape.circle &&
+                w.constraints?.maxWidth == 84;
+          }),
+        );
+        expect(detailAvatarRing, isNotEmpty);
+        for (final c in detailAvatarRing) {
+          final dec = c.decoration! as BoxDecoration;
+          expect(dec.color, Colors.transparent);
+          expect(dec.border, isNull);
+          expect(dec.boxShadow, isNull);
+        }
+
+        // 2. Home CourseBannerCard di Mode Gelap memakai border netral (bukan outline berwarna) & tanpa glow shadow bawah berwarna.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            darkTheme: AppTheme.dark(),
+            themeMode: ThemeMode.dark,
+            home: Scaffold(
+              body: CourseBannerCard(
+                summary: CourseSummary(
+                  course: course,
+                  totalTasks: 1,
+                  pendingTasks: 0,
+                  materialCount: 0,
+                  scheduleCount: 0,
+                ),
+                accentColor: AppColors.accentOrange,
+                nowMs: now,
+                onTap: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final courseCardBox = tester.widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.byType(CourseBannerCard),
+            matching: find.byType(DecoratedBox),
+          ),
+        ).first;
+        final courseDec = courseCardBox.decoration as BoxDecoration;
+        expect(
+          (courseDec.border! as Border).bottom.color,
+          AppPalette.dark.cardBorder,
+        );
+        expect(courseDec.boxShadow, AppPalette.dark.cardShadow);
+
+        // 3. Partisipan & Forum & Kalender di Mode Gelap bebas outline AI slop & merender bersih.
+        final participantsReport = CourseParticipantsReport(
+          courseId: course.remoteCourseId,
+          courseName: course.fullname,
+          totalFound: 2,
+          fetchedAt: now,
+          participants: const <CourseParticipant>[
+            CourseParticipant(
+              userId: 11,
+              rawName: 'Andrey Ferriyan',
+              displayName: 'Andrey Ferriyan',
+              roles: <String>['Teacher'],
+              groups: <String>[],
+              lastAccess: '2 days 1 hour',
+            ),
+            CourseParticipant(
+              userId: 12,
+              rawName: 'Ardi Gunawan',
+              displayName: 'Ardi Gunawan',
+              roles: <String>['Student'],
+              groups: <String>[],
+              lastAccess: '16 hours 44 mins',
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey<String>('phase2_participants_scope'),
+            overrides: [
+              courseParticipantsProvider((
+                site: site,
+                remoteCourseId: course.remoteCourseId,
+                courseName: course.fullname,
+              )).overrideWith(
+                (ref) async => CourseParticipantsFetchResult(
+                  ok: true,
+                  report: participantsReport,
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              darkTheme: AppTheme.dark(),
+              themeMode: ThemeMode.dark,
+              home: CourseParticipantsScreen(site: site, course: course),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Dosen'), findsNWidgets(2));
+        expect(find.text('Mahasiswa'), findsNWidgets(2));
+
+        // 4. Forum & Thread View: topik + utas + tombol SPADA tonal bersih.
+        final forumDisc = CourseForumDiscussion(
+          discussionId: 101,
+          forumId: 1,
+          subject: 'Kuliah Week 1',
+          url: 'https://spada.upnyk.ac.id/mod/forum/discuss.php?d=101',
+          authorName: 'Andrey Ferriyan',
+          lastPostLabel: '21 Aug 2026',
+          createdLabel: 'Friday, 21 August 2026, 6:53 AM',
+          replyCount: 0,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey<String>('phase2_forum_scope'),
+            overrides: [
+              courseForumsProvider((
+                site: site,
+                remoteCourseId: course.remoteCourseId,
+                courseName: course.fullname,
+              )).overrideWith(
+                (ref) async => CourseForumIndexFetchResult(
+                  ok: true,
+                  report: CourseForumIndexReport(
+                    remoteCourseId: course.remoteCourseId,
+                    courseName: course.fullname,
+                    fetchedAt: now,
+                    forums: const <CourseForumInfo>[
+                      CourseForumInfo(
+                        forumId: 1,
+                        name: 'Pengumuman',
+                        url: 'https://spada.upnyk.ac.id/mod/forum/view.php?id=1',
+                        isAnnouncementForum: true,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              forumDiscussionsProvider((
+                site: site,
+                forumId: 1,
+                forumUrl: 'https://spada.upnyk.ac.id/mod/forum/view.php?id=1',
+                forumName: 'Pengumuman',
+              )).overrideWith(
+                (ref) async => CourseForumDiscussionsFetchResult(
+                  ok: true,
+                  report: CourseForumDiscussionsReport(
+                    forumId: 1,
+                    forumName: 'Pengumuman',
+                    fetchedAt: now,
+                    discussions: <CourseForumDiscussion>[forumDisc],
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              darkTheme: AppTheme.dark(),
+              themeMode: ThemeMode.dark,
+              home: CourseForumScreen(site: site, course: course),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('0 balasan'), findsOneWidget);
+
+        // 5. Kalender Akademik (Deadline Prioritas -> Kalender) & kosong tanpa card-in-card.
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey<String>('phase2_calendar_scope'),
+            overrides: [
+              initialSecurityConfigProvider.overrideWithValue(vault.config),
+              secureVaultProvider.overrideWithValue(vault),
+              academicRepositoryProvider.overrideWithValue(
+                _StubAcademicRepo(AppDatabase(), courses: <SiteCourse>[course]),
+              ),
+              spadaAccountProvider.overrideWith((ref) async => account),
+              siteTasksProvider.overrideWith((ref, arg) async => const []),
+              siteSchedulesProvider.overrideWith((ref, id) async => const []),
+              siteAttendanceSessionsProvider.overrideWith((ref, id) async => const []),
+              calendarMonthEventsProvider.overrideWith(
+                (ref, arg) async => SpadaCalendarFetchResult(
+                  ok: true,
+                  events: const <SpadaCalendarEvent>[],
+                  fetchedAt: now,
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              darkTheme: AppTheme.dark(),
+              themeMode: ThemeMode.dark,
+              home: CoursesScreen(site: site, initialCalendar: true),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Daftar'), findsOneWidget);
+        expect(find.text('Kalender'), findsOneWidget);
+        expect(
+          find.textContaining('Tidak ada jadwal kuliah atau deadline pada tanggal'),
+          findsOneWidget,
+        );
+
+        // 6. AuthLockScreen ilustrasi gembok hidup di Mode Gelap bebas exception & animasi aktif.
+        final lockVault = _MemVault(
+          const AppSecurityConfig(
+            biometricEnabled: true,
+            autoLockTimeoutSec: 600,
+            termsAccepted: true,
+            themeMode: 'dark',
+          ),
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey<String>('phase2_authlock_scope'),
+            overrides: [
+              initialSecurityConfigProvider.overrideWithValue(lockVault.config),
+              secureVaultProvider.overrideWithValue(lockVault),
+              biometricGateProvider.overrideWithValue(_FakeBiometricGate()),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              darkTheme: AppTheme.dark(),
+              themeMode: ThemeMode.dark,
+              home: const AuthLockScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey<String>('auth-lock-crest-painter')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
 

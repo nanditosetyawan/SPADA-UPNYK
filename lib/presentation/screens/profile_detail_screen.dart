@@ -187,9 +187,9 @@ class _ProfileDetailScreenState extends ConsumerState<ProfileDetailScreen> {
       height: 84,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: p.bgCanvas,
+        color: p.isDark ? Colors.transparent : p.bgCanvas,
         shape: BoxShape.circle,
-        boxShadow: p.cardShadow,
+        boxShadow: p.isDark ? null : p.cardShadow,
       ),
       alignment: Alignment.center,
       child: img(),

@@ -147,12 +147,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       height: 96,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: p.bgCanvas,
+        color: p.isDark ? Colors.transparent : p.bgCanvas,
         shape: BoxShape.circle,
-        border: p.cardBorder != Colors.transparent
-            ? Border.all(color: p.cardBorder)
-            : null,
-        boxShadow: p.cardShadow,
+        boxShadow: p.isDark ? null : p.cardShadow,
       ),
       alignment: Alignment.center,
       child: imageContent(),
@@ -772,8 +769,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 height: 52,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: context.palette.dangerBg,
-                    foregroundColor: context.palette.dangerFg,
+                    backgroundColor: context.palette.isDark
+                        ? const Color(0xFF1B2230)
+                        : context.palette.dangerBg,
+                    foregroundColor: context.palette.isDark
+                        ? const Color(0xFFFF7593)
+                        : context.palette.dangerFg,
+                    side: context.palette.isDark
+                        ? const BorderSide(
+                            color: Color(0x52FB7185),
+                            width: 1,
+                          )
+                        : BorderSide.none,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppRadii.cardRound),
@@ -785,7 +792,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   icon: AppSvgIcon(
                     AppIcons.logout,
                     size: 19,
-                    color: context.palette.dangerFg,
+                    color: context.palette.isDark
+                        ? const Color(0xFFFF7593)
+                        : context.palette.dangerFg,
                   ),
                   label: Text(
                     _loggingOut ? 'Mengeluarkan sesi...' : 'Keluar Sesi',

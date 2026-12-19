@@ -349,7 +349,8 @@ class _CourseTotalHeroCard extends StatelessWidget {
         children: [
           Container(
             height: 4,
-            color: accent.withValues(alpha: 0.78),
+            color: (p.isDark ? pctTextColor : accent)
+                .withValues(alpha: p.isDark ? 0.90 : 0.78),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
@@ -455,7 +456,9 @@ class _CourseTotalHeroCard extends StatelessWidget {
                       child: LinearProgressIndicator(
                         value: pctRatio,
                         backgroundColor: p.progressTrack,
-                        valueColor: AlwaysStoppedAnimation<Color>(accent),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          p.isDark ? pctTextColor : accent,
+                        ),
                       ),
                     ),
                   ),
@@ -671,9 +674,27 @@ class _GradeItemCard extends StatelessWidget {
     required bool isSubTotal,
     required AppPalette palette,
   }) {
-    final blueFg = palette.isDark ? palette.accentBlueFg : palette.accentBlue;
+    if (palette.isDark) {
+      if (isSubTotal) {
+        return (AppIcons.award, palette.accentPurple, Colors.white);
+      }
+      switch (moduleType) {
+        case 'assign':
+          return (AppIcons.document, palette.accentBlue, Colors.white);
+        case 'quiz':
+          return (AppIcons.clock, palette.accentOrange, Colors.white);
+        case 'attendance':
+          return (
+            AppIcons.attendance,
+            const Color(0xFF047857),
+            Colors.white,
+          );
+        default:
+          return (AppIcons.award, palette.accentPurple, Colors.white);
+      }
+    }
     if (isSubTotal) {
-      return (AppIcons.award, palette.portalIconBg, blueFg);
+      return (AppIcons.award, palette.portalIconBg, palette.accentBlue);
     }
     switch (moduleType) {
       case 'assign':
@@ -687,7 +708,7 @@ class _GradeItemCard extends StatelessWidget {
           palette.deadlineSuccessText,
         );
       default:
-        return (AppIcons.award, palette.portalIconBg, blueFg);
+        return (AppIcons.award, palette.portalIconBg, palette.accentBlue);
     }
   }
 }

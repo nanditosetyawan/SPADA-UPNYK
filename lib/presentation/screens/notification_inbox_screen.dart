@@ -370,7 +370,7 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: p.surfaceCanvasButton,
+        color: p.isDark ? const Color(0xFF101520) : p.surfaceCanvasButton,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: p.portalBannerBorder, width: 1),
       ),
@@ -431,10 +431,16 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             decoration: BoxDecoration(
-              color: active ? p.surfaceCard : Colors.transparent,
+              color: active
+                  ? (p.isDark ? const Color(0xFF242F44) : p.surfaceCard)
+                  : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: active ? p.portalBannerBorder : Colors.transparent,
+                color: active
+                    ? (p.isDark
+                        ? const Color(0xFF3A4C6E)
+                        : p.portalBannerBorder)
+                    : Colors.transparent,
                 width: 1,
               ),
             ),
@@ -445,7 +451,9 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
               style: AppTextStyles.caption.copyWith(
                 fontSize: 12,
                 fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: active ? p.textPrimary : p.textSecondary,
+                color: active
+                    ? (p.isDark ? const Color(0xFFF8FAFC) : p.textPrimary)
+                    : p.textSecondary,
               ),
             ),
           ),
@@ -594,13 +602,21 @@ class _InboxItemCardState extends State<_InboxItemCard>
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: p.surfaceCard,
+        color: p.isDark
+            ? (!item.isRead
+                ? const Color(0xFF1B2436)
+                : const Color(0xFF161D2B))
+            : p.surfaceCard,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.cardRound),
           side: BorderSide(
-            color: (!item.isRead || widget.expanded)
-                ? p.portalIconRing
-                : p.portalBannerBorder,
+            color: p.isDark
+                ? ((!item.isRead || widget.expanded)
+                    ? const Color(0xFF395D9E)
+                    : const Color(0xFF283449))
+                : ((!item.isRead || widget.expanded)
+                    ? p.portalIconRing
+                    : p.portalBannerBorder),
             width: (!item.isRead || widget.expanded) ? 1.25 : 1,
           ),
         ),
@@ -713,13 +729,21 @@ class _InboxItemCardState extends State<_InboxItemCard>
                           height: 36,
                           decoration: BoxDecoration(
                             color: item.isRead
-                                ? p.bgCanvas
-                                : visual.color.withValues(alpha: 0.12),
+                                ? (p.isDark
+                                    ? const Color(0xFF20293B)
+                                    : p.bgCanvas)
+                                : visual.color.withValues(
+                                    alpha: p.isDark ? 0.22 : 0.12,
+                                  ),
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: item.isRead
-                                  ? p.portalBannerBorder
-                                  : visual.color.withValues(alpha: 0.28),
+                                  ? (p.isDark
+                                      ? const Color(0xFF313F58)
+                                      : p.portalBannerBorder)
+                                  : visual.color.withValues(
+                                      alpha: p.isDark ? 0.48 : 0.28,
+                                    ),
                               width: 1,
                             ),
                           ),
@@ -894,10 +918,12 @@ class _EmptyInboxCard extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: p.surfaceCard,
+                color: p.isDark ? const Color(0xFF1A2233) : p.surfaceCard,
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: p.portalBannerBorder,
+                  color: p.isDark
+                      ? const Color(0xFF303E58)
+                      : p.portalBannerBorder,
                   width: 1,
                 ),
               ),

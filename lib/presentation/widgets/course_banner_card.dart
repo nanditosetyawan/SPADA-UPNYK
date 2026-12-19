@@ -497,22 +497,24 @@ class _CourseCoverFallbackPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final tintAccent =
+        palette.isDark ? palette.resolveCategoryFg(accentColor) : accentColor;
     final baseTop = Color.lerp(
       palette.surfaceCard,
-      accentColor,
-      palette.isDark ? 0.28 : 0.22,
+      tintAccent,
+      palette.isDark ? 0.34 : 0.22,
     )!;
     final baseMid = Color.lerp(
       palette.surfaceCard,
-      accentColor,
-      palette.isDark ? 0.14 : 0.12,
+      tintAccent,
+      palette.isDark ? 0.18 : 0.12,
     )!;
     final companion = Color.lerp(
-          accentColor,
-          palette.accentSky,
+          tintAccent,
+          palette.isDark ? palette.accentSkyFg : palette.accentSky,
           0.35,
         ) ??
-        accentColor;
+        tintAccent;
 
     final bgPaint = Paint()
       ..shader = LinearGradient(
@@ -529,22 +531,25 @@ class _CourseCoverFallbackPainter extends CustomPainter {
         center: const Alignment(-0.78, -0.45),
         radius: 1.05,
         colors: <Color>[
-          companion.withValues(alpha: 0.14),
+          companion.withValues(alpha: palette.isDark ? 0.22 : 0.14),
           companion.withValues(alpha: 0.0),
         ],
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, ambientGlow);
 
     final variant = seed.abs() % 4;
-    final softFill = Paint()..color = accentColor.withValues(alpha: 0.15);
-    final subtleFill = Paint()..color = companion.withValues(alpha: 0.09);
-    final mistFill = Paint()..color = accentColor.withValues(alpha: 0.07);
+    final softFill = Paint()
+      ..color = tintAccent.withValues(alpha: palette.isDark ? 0.22 : 0.15);
+    final subtleFill = Paint()
+      ..color = companion.withValues(alpha: palette.isDark ? 0.14 : 0.09);
+    final mistFill = Paint()
+      ..color = tintAccent.withValues(alpha: palette.isDark ? 0.11 : 0.07);
     final hairline = Paint()
-      ..color = accentColor.withValues(alpha: 0.21)
+      ..color = tintAccent.withValues(alpha: palette.isDark ? 0.30 : 0.21)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.45;
     final faintHairline = Paint()
-      ..color = companion.withValues(alpha: 0.15)
+      ..color = companion.withValues(alpha: palette.isDark ? 0.22 : 0.15)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.15;
 

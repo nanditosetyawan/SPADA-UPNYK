@@ -42,7 +42,7 @@ class ThemeRevealHost extends StatefulWidget {
     super.key,
     required this.child,
     this.isDark = false,
-    this.duration = const Duration(milliseconds: 540),
+    this.duration = const Duration(milliseconds: 660),
   });
 
   final Widget child;
@@ -199,20 +199,40 @@ class _ThemeRevealHostState extends State<ThemeRevealHost>
       return;
     }
 
-    _pendingApply = null;
     if (captured == null || captured.width <= 0 || captured.height <= 0) {
       captured?.dispose();
+      _pendingApply = null;
       _applyCallback(applyTheme);
       setState(() {});
       return;
     }
 
+    // Tahap 1: Tampilkan _snapshot penuh pada radius 0 terlebih dahulu agar
+    // kompositor mengunci bingkai lama di layar sebelum tree tema baru dibangun.
     _disposeSnapshot();
     _snapshot = captured;
     _activeOrigin = origin;
     _controller.value = 0.0;
-    _applyCallback(applyTheme);
     setState(() {});
+
+    SchedulerBinding.instance.scheduleFrame();
+    await SchedulerBinding.instance.endOfFrame.timeout(
+      const Duration(milliseconds: 36),
+      onTimeout: () {},
+    );
+    if (!mounted || seq != _requestId) return;
+
+    // Tahap 2: Bangun tema baru secara senyap di balik _snapshot yang terkunci
+    // agar frame gelombang pertama mulus berawal dari koordinat ikon pemicu.
+    _pendingApply = null;
+    _applyCallback(applyTheme);
+    SchedulerBinding.instance.scheduleFrame();
+    await SchedulerBinding.instance.endOfFrame.timeout(
+      const Duration(milliseconds: 64),
+      onTimeout: () {},
+    );
+    if (!mounted || seq != _requestId) return;
+
     unawaited(_controller.forward(from: 0.0));
   }
 
@@ -336,7 +356,7 @@ class _ThemeRevealHostState extends State<ThemeRevealHost>
                       builder: (context, _) {
                         final snap = _snapshot;
                         if (snap == null) return const SizedBox.shrink();
-                        final curved = const Cubic(0.22, 1.0, 0.36, 1.0)
+                        final curved = const Cubic(0.32, 0.02, 0.16, 1.0)
                             .transform(_controller.value.clamp(0.0, 1.0));
                         return CustomPaint(
                           key: const ValueKey<String>('theme_reveal_wave'),
@@ -345,8 +365,8 @@ class _ThemeRevealHostState extends State<ThemeRevealHost>
                             origin: _activeOrigin ?? Offset.zero,
                             progress: curved,
                             waveTint: widget.isDark
-                                ? const Color(0x3360A5FA)
-                                : const Color(0x28FFFFFF),
+                                ? const Color(0x4760A5FA)
+                                : const Color(0x4DFFF7ED),
                           ),
                         );
                       },
@@ -421,13 +441,26 @@ class RadialRevealPainter extends CustomPainter {
     );
     canvas.restore();
 
-    if (clamped > 0.02 && clamped < 0.94) {
-      final ringAlpha = (1.0 - clamped).clamp(0.0, 1.0);
-      final ringPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..color = waveTint.withValues(alpha: waveTint.a * ringAlpha);
-      canvas.drawCircle(origin, radius, ringPaint);
+    if (clamped > 0.005 && clamped < 0.96) {
+      final ringFade = math.sin(clamped * math.pi).clamp(0.0, 1.0);
+      final haloWidth = math.max(12.0, math.min(28.0, radius * 0.18));
+      final innerEdge = math.max(0.0, radius - haloWidth * 0.45);
+      final outerEdge = radius + haloWidth;
+      final innerStop = (innerEdge / outerEdge).clamp(0.0, 0.99);
+      final midStop = (radius / outerEdge).clamp(innerStop, 0.995);
+      canvas.drawCircle(
+        origin,
+        outerEdge,
+        Paint()
+          ..shader = RadialGradient(
+            stops: <double>[innerStop, midStop, 1.0],
+            colors: <Color>[
+              Colors.transparent,
+              waveTint.withValues(alpha: waveTint.a * (0.45 + 0.55 * ringFade)),
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromCircle(center: origin, radius: outerEdge)),
+      );
     }
   }
 

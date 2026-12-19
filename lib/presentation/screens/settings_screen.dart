@@ -695,34 +695,40 @@ class _ThemeToggleRow extends StatelessWidget {
                     child: SizedBox(
                       width: 24,
                       height: 24,
-                      child: Center(
-                        child: AnimatedSwitcher(
-                          duration: reduceMotion
-                              ? Duration.zero
-                              : const Duration(milliseconds: 360),
-                          switchInCurve: Curves.easeOutBack,
-                          switchOutCurve: Curves.easeIn,
-                          transitionBuilder: (child, animation) {
-                            if (reduceMotion) return child;
-                            return RotationTransition(
-                              turns: Tween<double>(begin: 0.72, end: 1.0)
+                      child: AnimatedSwitcher(
+                        duration: reduceMotion
+                            ? Duration.zero
+                            : const Duration(milliseconds: 320),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                          alignment: Alignment.center,
+                          children: <Widget>[
+                            ...previousChildren,
+                            if (currentChild != null) currentChild,
+                          ],
+                        ),
+                        transitionBuilder: (child, animation) {
+                          if (reduceMotion) return child;
+                          return RotationTransition(
+                            turns: Tween<double>(begin: 0.85, end: 1.0)
+                                .animate(animation),
+                            child: ScaleTransition(
+                              scale: Tween<double>(begin: 0.72, end: 1.0)
                                   .animate(animation),
-                              child: ScaleTransition(
-                                scale: Tween<double>(begin: 0.55, end: 1.0)
-                                    .animate(animation),
-                                child: FadeTransition(
-                                  opacity: animation,
-                                  child: child,
-                                ),
+                              child: FadeTransition(
+                                opacity: animation,
+                                child: child,
                               ),
-                            );
-                          },
-                          child: AppSvgIcon(
-                            isDark ? AppIcons.moon : AppIcons.sun,
-                            key: ValueKey<bool>(isDark),
-                            size: 20,
-                            color: iconTint,
-                          ),
+                            ),
+                          );
+                        },
+                        child: AppSvgIcon(
+                          isDark ? AppIcons.moon : AppIcons.sun,
+                          key: ValueKey<bool>(isDark),
+                          size: 20,
+                          color: iconTint,
                         ),
                       ),
                     ),

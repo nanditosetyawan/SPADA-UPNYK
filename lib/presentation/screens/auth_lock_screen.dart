@@ -748,9 +748,21 @@ class _CrestMedallion extends StatelessWidget {
         shape: BoxShape.circle,
         border: Border.all(
           color: borderColor,
-          width: 1.8,
+          width: p.isDark ? 1.6 : 1.8,
         ),
-        boxShadow: p.isDark ? p.cardShadow : AppShadows.canvasButton,
+        boxShadow: p.isDark
+            ? <BoxShadow>[
+                BoxShadow(
+                  color: (successProgress > 0.25
+                          ? p.deadlineSuccessIcon
+                          : p.accentBlueFg)
+                      .withValues(alpha: 0.24),
+                  blurRadius: 22,
+                  spreadRadius: 1,
+                ),
+                ...p.cardShadow,
+              ]
+            : AppShadows.canvasButton,
       ),
       alignment: Alignment.center,
       child: Container(
@@ -759,6 +771,16 @@ class _CrestMedallion extends StatelessWidget {
         decoration: BoxDecoration(
           color: discBg,
           shape: BoxShape.circle,
+          gradient: p.isDark
+              ? RadialGradient(
+                  center: const Alignment(-0.25, -0.30),
+                  radius: 0.95,
+                  colors: <Color>[
+                    Color.lerp(discBg, Colors.white, 0.14)!,
+                    discBg,
+                  ],
+                )
+              : null,
         ),
         alignment: Alignment.center,
         child: Stack(
@@ -769,10 +791,24 @@ class _CrestMedallion extends StatelessWidget {
                 opacity: lockOpacity,
                 child: Transform.scale(
                   scale: lockScale,
-                  child: AppSvgIcon(
-                    AppIcons.shieldLock,
-                    size: iconSize,
-                    color: baseIconColor,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      if (p.isDark)
+                        Container(
+                          width: iconSize * 0.42,
+                          height: iconSize * 0.56,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.94),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      AppSvgIcon(
+                        AppIcons.shieldLock,
+                        size: iconSize,
+                        color: baseIconColor,
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1092,26 +1128,32 @@ class _AcademicVaultCrestPainter extends CustomPainter {
     final drift = baseRadius * 0.088;
 
     final docDy = math.sin(angle) * drift;
-    final docTilt = -0.18 + math.cos(angle) * 0.032;
+    final docDx = math.cos(angle) * (drift * 0.24);
+    final docTilt = -0.18 + math.cos(angle) * 0.036;
     final calDy = math.sin(angle + math.pi) * drift;
-    final calTilt = 0.19 - math.cos(angle) * 0.032;
-    final starADy = math.sin(angle + 1.1) * (drift * 0.65);
-    final starBDy = math.cos(angle + 2.1) * (drift * 0.65);
+    final calDx = -math.cos(angle) * (drift * 0.24);
+    final calTilt = 0.19 - math.cos(angle) * 0.036;
+    final starADy = math.sin(angle + 1.1) * (drift * 0.70);
+    final starBDy = math.cos(angle + 2.1) * (drift * 0.70);
+    final haloPulse = 0.88 + 0.12 * math.sin(angle);
+    final starAScale = 0.82 + 0.26 * math.sin(angle * 2 + 0.4);
+    final starBScale = 0.82 + 0.26 * math.cos(angle * 2 + 1.2);
+    final isDark = palette.isDark;
 
-    // 1. Halo pastel belakang segel (berubah lembut ke mint hijau saat terbuka).
+    // 1. Halo pastel belakang segel (berdenyut lembut dan menjadi mint hijau saat terbuka).
     final haloPrimary = Color.lerp(
-      palette.portalWashSky.withValues(alpha: 0.28),
-      palette.deadlineWashSuccess.withValues(alpha: 0.65),
+      palette.portalWashSky.withValues(alpha: (isDark ? 0.38 : 0.28) * haloPulse),
+      palette.deadlineWashSuccess.withValues(alpha: 0.68),
       successProgress,
     )!;
     final haloSecondary = Color.lerp(
-      palette.portalWashPeriwinkle.withValues(alpha: 0.16),
-      palette.deadlineWashMint.withValues(alpha: 0.34),
+      palette.portalWashPeriwinkle.withValues(alpha: (isDark ? 0.24 : 0.16) * haloPulse),
+      palette.deadlineWashMint.withValues(alpha: 0.36),
       successProgress,
     )!;
     canvas.drawCircle(
       center,
-      baseRadius * 1.06,
+      baseRadius * 1.08,
       Paint()
         ..shader = RadialGradient(
           colors: <Color>[
@@ -1121,20 +1163,21 @@ class _AcademicVaultCrestPainter extends CustomPainter {
           ],
           stops: const <double>[0.0, 0.58, 1.0],
         ).createShader(
-          Rect.fromCircle(center: center, radius: baseRadius * 1.06),
+          Rect.fromCircle(center: center, radius: baseRadius * 1.08),
         ),
     );
 
-    // 2. Cincin orbital luar putus-putus proporsional.
+    // 2. Cincin orbital luar putus-putus berputar halus tanpa sambungan putus.
     final outerR = baseRadius * 0.94;
     const dashCount = 40;
     const sweepStep = (math.pi * 2) / dashCount;
+    final rotStep = floatPhase * sweepStep;
     final dashPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = (baseRadius * 0.011).clamp(1.1, 1.6)
+      ..strokeWidth = (baseRadius * 0.012).clamp(1.2, 1.7)
       ..strokeCap = StrokeCap.round
       ..color = Color.lerp(
-        palette.lockCrestRingOuter,
+        palette.lockCrestRingOuter.withValues(alpha: isDark ? 0.92 : 1.0),
         palette.deadlineBorderSuccess,
         successProgress,
       )!;
@@ -1142,45 +1185,82 @@ class _AcademicVaultCrestPainter extends CustomPainter {
     for (var i = 0; i < dashCount; i++) {
       canvas.drawArc(
         outerRect,
-        i * sweepStep,
+        i * sweepStep + rotStep,
         sweepStep * 0.46,
         false,
         dashPaint,
       );
     }
 
-    // 3. Cincin tipis bagian dalam.
+    // 3. Cincin tipis bagian dalam + busur akresen halus berotasi perlahan.
+    final innerR = baseRadius * 0.72;
     canvas.drawCircle(
       center,
-      baseRadius * 0.72,
+      innerR,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = (baseRadius * 0.010).clamp(1.0, 1.5)
         ..color = Color.lerp(
-          palette.lockCrestRing.withValues(alpha: 0.85),
+          palette.lockCrestRing.withValues(alpha: isDark ? 0.92 : 0.85),
           palette.deadlineSuccessIcon.withValues(alpha: 0.35),
           successProgress,
         )!,
     );
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: innerR),
+      -angle,
+      math.pi * 0.36,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round
+        ..color = Color.lerp(
+          palette.accentBlueFg.withValues(alpha: isDark ? 0.52 : 0.36),
+          palette.deadlineSuccessIcon.withValues(alpha: 0.70),
+          successProgress,
+        )!,
+    );
 
-    // 4. Siluet lembar materi biru (kiri atas, melayang berlawanan arah).
+    // 4. Siluet lembar materi biru (kiri atas, melayang berdimensi & hidup).
     final docW = baseRadius * 0.52;
     final docH = baseRadius * 0.64;
     final docRadius = Radius.circular(docW * 0.24);
     canvas.save();
-    canvas.translate(cx - baseRadius * 0.64, cy - baseRadius * 0.22 + docDy);
+    canvas.translate(
+      cx - baseRadius * 0.64 + docDx,
+      cy - baseRadius * 0.22 + docDy,
+    );
     canvas.rotate(docTilt);
     final docRect = RRect.fromRectAndRadius(
       Rect.fromCenter(center: Offset.zero, width: docW, height: docH),
       docRadius,
     );
-    canvas.drawRRect(docRect, Paint()..color = palette.lockCrestPaperFill);
+    canvas.drawRRect(
+      docRect.shift(const Offset(0, 5)),
+      Paint()
+        ..color = (isDark ? Colors.black : palette.portalWashBlueGlow)
+            .withValues(alpha: isDark ? 0.34 : 0.12)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
+    canvas.drawRRect(
+      docRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            Color.lerp(palette.lockCrestPaperFill, Colors.white, isDark ? 0.08 : 0.35)!,
+            palette.lockCrestPaperFill,
+          ],
+        ).createShader(docRect.outerRect),
+    );
     canvas.drawRRect(
       docRect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.35
-        ..color = palette.portalIconRing,
+        ..strokeWidth = 1.4
+        ..color = isDark ? const Color(0xFF4B75B8) : palette.portalIconRing,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -1192,10 +1272,12 @@ class _AcademicVaultCrestPainter extends CustomPainter {
         ),
         Radius.circular(docH * 0.05),
       ),
-      Paint()..color = palette.portalWashSky.withValues(alpha: 0.84),
+      Paint()
+        ..color = (isDark ? const Color(0xFF4BA3FF) : palette.portalWashSky)
+            .withValues(alpha: 0.92),
     );
     final rulePaint = Paint()
-      ..color = palette.lockCrestRing
+      ..color = isDark ? const Color(0xFF6487BA) : palette.lockCrestRing
       ..strokeWidth = (docH * 0.038).clamp(2.2, 3.4)
       ..strokeCap = StrokeCap.round;
     canvas.drawLine(
@@ -1220,19 +1302,40 @@ class _AcademicVaultCrestPainter extends CustomPainter {
     final calH = baseRadius * 0.48;
     final calRadius = Radius.circular(calW * 0.23);
     canvas.save();
-    canvas.translate(cx + baseRadius * 0.64, cy + baseRadius * 0.22 + calDy);
+    canvas.translate(
+      cx + baseRadius * 0.64 + calDx,
+      cy + baseRadius * 0.22 + calDy,
+    );
     canvas.rotate(calTilt);
     final calRect = RRect.fromRectAndRadius(
       Rect.fromCenter(center: Offset.zero, width: calW, height: calH),
       calRadius,
     );
-    canvas.drawRRect(calRect, Paint()..color = palette.lockCrestApricotFill);
+    canvas.drawRRect(
+      calRect.shift(const Offset(0, 5)),
+      Paint()
+        ..color = (isDark ? Colors.black : palette.portalWashApricot)
+            .withValues(alpha: isDark ? 0.34 : 0.14)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
+    canvas.drawRRect(
+      calRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            Color.lerp(palette.lockCrestApricotFill, const Color(0xFFFFB066), isDark ? 0.10 : 0.22)!,
+            palette.lockCrestApricotFill,
+          ],
+        ).createShader(calRect.outerRect),
+    );
     canvas.drawRRect(
       calRect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.35
-        ..color = palette.deadlineBorderWarm,
+        ..strokeWidth = 1.4
+        ..color = isDark ? const Color(0xFF9C5E2D) : palette.deadlineBorderWarm,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -1244,39 +1347,48 @@ class _AcademicVaultCrestPainter extends CustomPainter {
         ),
         Radius.circular(calH * 0.075),
       ),
-      Paint()..color = palette.portalWashApricot.withValues(alpha: 0.88),
+      Paint()
+        ..color = (isDark ? const Color(0xFFFF9F43) : palette.portalWashApricot)
+            .withValues(alpha: 0.94),
     );
-    final dotPaint = Paint()..color = palette.deadlineWashAmber;
+    final dotPaint = Paint()
+      ..color = isDark ? const Color(0xFFD9873E) : palette.deadlineWashAmber;
+    final activeDotPaint = Paint()
+      ..color = isDark ? const Color(0xFFFFBE73) : palette.accentOrange;
     final dotR = (calW * 0.055).clamp(2.8, 4.4);
     for (var col = 0; col < 3; col++) {
       final dx = (-0.22 + col * 0.22) * calW;
-      canvas.drawCircle(Offset(dx, calH * 0.08), dotR, dotPaint);
+      canvas.drawCircle(Offset(dx, calH * 0.08), dotR, col == 1 ? activeDotPaint : dotPaint);
       canvas.drawCircle(Offset(dx, calH * 0.27), dotR, dotPaint);
     }
     canvas.restore();
 
-    // 6. Aksen bintang 4 sudut & titik orbital halus yang ikut mengapung pelan.
+    // 6. Aksen bintang 4 sudut berkilau & partikel satelit mengorbit mulus.
     _drawFourPointStar(
       canvas,
       Offset(cx + baseRadius * 0.64, cy - baseRadius * 0.60 + starADy),
-      (baseRadius * 0.068).clamp(6.0, 10.0),
-      palette.portalWashBlueGlow.withValues(alpha: 0.78),
+      (baseRadius * 0.072).clamp(6.0, 10.5) * starAScale,
+      (isDark ? const Color(0xFF60A5FA) : palette.portalWashBlueGlow)
+          .withValues(alpha: 0.88),
     );
     _drawFourPointStar(
       canvas,
       Offset(cx - baseRadius * 0.66, cy + baseRadius * 0.56 + starBDy),
-      (baseRadius * 0.056).clamp(5.0, 8.5),
-      palette.portalWashApricot.withValues(alpha: 0.90),
+      (baseRadius * 0.060).clamp(5.0, 9.0) * starBScale,
+      (isDark ? const Color(0xFFFFA94D) : palette.portalWashApricot)
+          .withValues(alpha: 0.92),
+    );
+    final orbitA = -math.pi * 0.58 + angle;
+    final orbitB = math.pi * 0.42 + angle;
+    canvas.drawCircle(
+      Offset(cx + math.cos(orbitA) * outerR, cy + math.sin(orbitA) * outerR),
+      (baseRadius * 0.034).clamp(3.2, 5.0),
+      Paint()..color = isDark ? const Color(0xFFA5B4FC) : palette.portalWashPeriwinkle,
     );
     canvas.drawCircle(
-      Offset(cx - baseRadius * 0.16, cy - baseRadius * 0.91 + starBDy * 0.5),
-      (baseRadius * 0.032).clamp(3.0, 4.8),
-      Paint()..color = palette.portalWashPeriwinkle,
-    );
-    canvas.drawCircle(
-      Offset(cx + baseRadius * 0.24, cy + baseRadius * 0.90 - starADy * 0.5),
-      (baseRadius * 0.028).clamp(2.8, 4.4),
-      Paint()..color = palette.portalWashSky,
+      Offset(cx + math.cos(orbitB) * outerR, cy + math.sin(orbitB) * outerR),
+      (baseRadius * 0.030).clamp(2.8, 4.6),
+      Paint()..color = isDark ? const Color(0xFF56CCF2) : palette.portalWashSky,
     );
 
     // 7. Gelombang sentuh sekali jalan saat segel diketuk.

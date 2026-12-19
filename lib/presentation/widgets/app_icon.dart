@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../core/theme/app_tokens.dart';
+
 /// Indeks aset SVG Coolicons 5.5.0 Round (`assets/icons/`).
 abstract final class AppIcons {
   static const String _dir = 'assets/icons';
@@ -141,16 +143,17 @@ class CategoryBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    // Pastikan ikon di atas lencana pastel mode gelap tetap kontras >= 6.2:1.
-    final iconColor = (isDark && color.computeLuminance() > 0.20)
+    final p = context.palette;
+    final badgeColor = p.resolveBadgeColor(color);
+    // Pastikan ikon di atas lencana pastel mode gelap tetap kontras >= 4.5:1.
+    final iconColor = (p.isDark && badgeColor.computeLuminance() > 0.20)
         ? const Color(0xFF0D1117)
         : Colors.white;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: color,
+        color: badgeColor,
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,

@@ -248,6 +248,15 @@ class _BatteryConsumptionCard extends StatelessWidget {
     final isEco = serviceStatus.engineMode == WatchdogEngineMode.ecoSleep;
     final rating = _ratePower(report, ignoringOpt, p);
 
+    final badgeAccent = !p.isDark
+        ? rating.accent
+        : switch (rating.tone) {
+            StatusTone.success => const Color(0xFF047857),
+            StatusTone.warning => p.accentOrange,
+            StatusTone.danger => const Color(0xFFBE123C),
+            _ => p.accentBlue,
+          };
+
     return SoftCard(
       radius: AppRadii.cardRound,
       padding: const EdgeInsets.all(18),
@@ -258,7 +267,7 @@ class _BatteryConsumptionCard extends StatelessWidget {
             children: [
               CategoryBadge(
                 icon: AppIcons.battery,
-                color: rating.accent,
+                color: badgeAccent,
                 size: 36,
                 iconSize: 17,
               ),

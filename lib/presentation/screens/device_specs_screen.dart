@@ -318,6 +318,7 @@ class _ChipsetAuraHeroState extends State<_ChipsetAuraHero>
   }
 
   Widget _buildOfflineFallback(ChipsetVisualProfile visual) {
+    final isDark = context.palette.isDark;
     if (visual.familyKey == 'apple') {
       final badge = widget.appleSpec?.shortBadge ?? 'APPLE';
       return Container(
@@ -340,9 +341,9 @@ class _ChipsetAuraHeroState extends State<_ChipsetAuraHero>
           ),
           boxShadow: <BoxShadow>[
             BoxShadow(
-              color: visual.auraHalo.withValues(alpha: 0.28),
-              blurRadius: 28,
-              spreadRadius: 2,
+              color: visual.auraHalo.withValues(alpha: isDark ? 0.42 : 0.28),
+              blurRadius: isDark ? 36 : 28,
+              spreadRadius: isDark ? 3 : 2,
               offset: const Offset(0, 8),
             ),
             BoxShadow(
@@ -405,9 +406,12 @@ class _ChipsetAuraHeroState extends State<_ChipsetAuraHero>
         borderRadius: BorderRadius.circular(28),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: visual.auraCore.withValues(alpha: 0.34),
-            blurRadius: 28,
-            spreadRadius: 2,
+            color: (context.palette.isDark && visual.familyKey == 'apple'
+                    ? visual.auraHalo
+                    : visual.auraCore)
+                .withValues(alpha: context.palette.isDark ? 0.46 : 0.34),
+            blurRadius: context.palette.isDark ? 36 : 28,
+            spreadRadius: context.palette.isDark ? 3 : 2,
             offset: const Offset(0, 8),
           ),
           BoxShadow(
@@ -490,16 +494,21 @@ class _ChipsetAuraHeroState extends State<_ChipsetAuraHero>
         ? _buildOnlineTransparentChip(visual, bytes)
         : _buildOfflineFallback(visual);
 
+    final isDark = context.palette.isDark;
+    final darkCoreColor =
+        visual.familyKey == 'apple' ? visual.auraHalo : visual.auraCore;
+
     return RepaintBoundary(
       child: SizedBox(
-        width: 248,
-        height: 228,
+        width: isDark ? 260 : 248,
+        height: isDark ? 236 : 228,
         child: AnimatedBuilder(
           animation: _breathCtrl,
           builder: (context, child) {
             final pulse = Curves.easeInOut.transform(_breathCtrl.value);
             final outerScale = 0.96 + (pulse * 0.08);
-            final coreAlpha = 0.44 + (pulse * 0.14);
+            final coreAlpha =
+                (isDark ? 0.56 : 0.44) + (pulse * (isDark ? 0.16 : 0.14));
 
             return Stack(
               alignment: Alignment.center,
@@ -508,14 +517,14 @@ class _ChipsetAuraHeroState extends State<_ChipsetAuraHero>
                 Transform.scale(
                   scale: outerScale,
                   child: Container(
-                    width: 240,
-                    height: 220,
+                    width: isDark ? 256 : 240,
+                    height: isDark ? 232 : 220,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: RadialGradient(
                         colors: <Color>[
-                          visual.auraHalo.withValues(alpha: 0.30),
-                          visual.auraCore.withValues(alpha: 0.15),
+                          visual.auraHalo.withValues(alpha: isDark ? 0.42 : 0.30),
+                          darkCoreColor.withValues(alpha: isDark ? 0.22 : 0.15),
                           visual.auraHalo.withValues(alpha: 0.0),
                         ],
                         stops: const <double>[0.0, 0.48, 1.0],
@@ -526,15 +535,15 @@ class _ChipsetAuraHeroState extends State<_ChipsetAuraHero>
 
                 // Lapisan 2: Inti aura cahaya terfokus tepat di belakang silikon chip.
                 Container(
-                  width: 184,
-                  height: 184,
+                  width: isDark ? 196 : 184,
+                  height: isDark ? 196 : 184,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
                       colors: <Color>[
-                        visual.auraCore.withValues(alpha: coreAlpha),
-                        visual.auraHalo.withValues(alpha: 0.20),
-                        visual.auraCore.withValues(alpha: 0.0),
+                        darkCoreColor.withValues(alpha: coreAlpha),
+                        visual.auraHalo.withValues(alpha: isDark ? 0.28 : 0.20),
+                        darkCoreColor.withValues(alpha: 0.0),
                       ],
                       stops: const <double>[0.0, 0.55, 1.0],
                     ),

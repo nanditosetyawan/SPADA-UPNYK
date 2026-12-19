@@ -508,10 +508,12 @@ class _EditorialSurfaceCard extends StatelessWidget {
   const _EditorialSurfaceCard({
     required this.child,
     this.padding = EdgeInsets.zero,
+    this.boxShadow,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final List<BoxShadow>? boxShadow;
 
   @override
   Widget build(BuildContext context) {
@@ -525,6 +527,7 @@ class _EditorialSurfaceCard extends StatelessWidget {
           color: p.portalBannerBorder,
           width: 1,
         ),
+        boxShadow: boxShadow,
       ),
       child: ClipRRect(
         borderRadius: radius,
@@ -566,6 +569,7 @@ class _CourseHeroCard extends StatelessWidget {
     final shortname = course.shortname.trim();
 
     return _EditorialSurfaceCard(
+      boxShadow: p.isDark ? p.cardShadow : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -857,18 +861,51 @@ class _CourseActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final radius = BorderRadius.circular(14);
-    final bgColor = primary ? p.accentBlue : p.infoBg;
-    final fgColor = primary ? p.onAccentWhite : p.infoFg;
+    final bgColor = primary
+        ? p.accentBlue
+        : (p.isDark ? p.surfaceElevated : p.infoBg);
+    final iconColor = primary
+        ? p.onAccentWhite
+        : (p.isDark ? p.accentBlueFg : p.infoFg);
+    final labelColor = primary
+        ? p.onAccentWhite
+        : (p.isDark ? p.textPrimary : p.infoFg);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: bgColor,
+        color: (p.isDark && primary) ? null : bgColor,
+        gradient: (p.isDark && primary)
+            ? LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: <Color>[
+                  p.accentBlueLight,
+                  p.accentBlueDark,
+                ],
+              )
+            : null,
         borderRadius: radius,
-        border: primary
-            ? null
-            : Border.all(
-                color: p.portalIconRing,
+        border: p.isDark
+            ? Border.all(
+                color: primary
+                    ? const Color(0x3D93C5FD)
+                    : const Color(0xFF33415C),
                 width: 1,
-              ),
+              )
+            : (primary
+                ? null
+                : Border.all(
+                    color: p.portalIconRing,
+                    width: 1,
+                  )),
+        boxShadow: (p.isDark && primary)
+            ? const <BoxShadow>[
+                BoxShadow(
+                  color: Color(0x3D2563EB),
+                  offset: Offset(0, 4),
+                  blurRadius: 12,
+                ),
+              ]
+            : null,
       ),
       child: Material(
         color: Colors.transparent,
@@ -877,7 +914,7 @@ class _CourseActionButton extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: radius,
-          splashColor: fgColor.withValues(alpha: 0.08),
+          splashColor: labelColor.withValues(alpha: 0.08),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 46),
             child: Padding(
@@ -885,7 +922,7 @@ class _CourseActionButton extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  AppSvgIcon(icon, size: 17, color: fgColor),
+                  AppSvgIcon(icon, size: 17, color: iconColor),
                   const SizedBox(width: 7),
                   Flexible(
                     child: Text(
@@ -895,7 +932,7 @@ class _CourseActionButton extends StatelessWidget {
                       style: AppTextStyles.caption.copyWith(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: fgColor,
+                        color: labelColor,
                       ),
                     ),
                   ),
