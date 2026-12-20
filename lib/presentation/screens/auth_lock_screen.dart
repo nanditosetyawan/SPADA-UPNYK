@@ -6,10 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/biometric_gate.dart';
 import '../../core/theme/app_tokens.dart';
 import '../providers/app_providers.dart';
 import '../widgets/app_icon.dart';
+import '../widgets/splash/logo_draw_splash_screen.dart';
 
 /// Status kunci aplikasi. `true` = terkunci (default fail-closed saat proses
 /// baru dimulai sampai jendela jeda 10 menit atau biometrik terverifikasi).
@@ -50,6 +52,7 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
   bool _busy = false;
   bool _crestPressed = false;
   bool _unlockSucceeded = false;
+  bool _authStartedForCurrentLock = false;
   int _timeoutMinutes = AppConstants.defaultAutoLockTimeoutSec ~/ 60;
   BiometricResult? _result;
 
@@ -98,14 +101,38 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
       parent: _successCtrl,
       curve: Curves.easeOutCubic,
     );
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(_authenticate(checkGraceWindow: true)),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final scope = SplashSessionScope.read(context);
+      final splashActive = scope?.active ?? false;
+      final splashExiting = scope?.exiting ?? false;
+      if (splashExiting) {
+        _revealLockScreen();
+      }
+      if (!splashActive && !_authStartedForCurrentLock) {
+        _authStartedForCurrentLock = true;
+        unawaited(_authenticate(checkGraceWindow: true));
+      }
+    });
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final scope = SplashSessionScope.maybeOf(context);
+    final splashActive = scope?.active ?? false;
+    final splashExiting = scope?.exiting ?? false;
+    if (splashExiting && _checkingGrace) {
+      _revealLockScreen();
+    }
+    if (!splashActive && !_authStartedForCurrentLock) {
+      _authStartedForCurrentLock = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ref.read(appLockProvider)) {
+          unawaited(_authenticate(checkGraceWindow: true));
+        }
+      });
+    }
     _syncFloatLoop();
   }
 
@@ -276,40 +303,36 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
   }
 
   String get _headline {
-    if (_unlockSucceeded) return 'Berhasil dibuka';
+    final l10n = context.l10n;
+    if (_unlockSucceeded) return l10n.lockHeadlineSuccess;
     return switch (_result) {
-      BiometricResult.unavailable => 'Kunci perangkat belum aktif',
-      BiometricResult.failed => 'Verifikasi gagal',
-      BiometricResult.error => 'Sensor belum siap',
-      BiometricResult.cancelled || _ => 'Akses SPADA terkunci',
+      BiometricResult.unavailable => l10n.lockHeadlineUnavailable,
+      BiometricResult.failed => l10n.lockHeadlineFailed,
+      BiometricResult.error => l10n.lockHeadlineError,
+      BiometricResult.cancelled || _ => l10n.lockHeadlineDefault,
     };
   }
 
   String get _message {
-    if (_unlockSucceeded) {
-      return 'Identitas terverifikasi. Mengarahkan ke beranda SPADA UPNYK.';
-    }
+    final l10n = context.l10n;
+    if (_unlockSucceeded) return l10n.lockMsgSuccess;
     return switch (_result) {
-      BiometricResult.unavailable =>
-        'Atur kunci layar atau biometrik di pengaturan HP Anda agar data akademik tetap terlindungi.',
-      BiometricResult.failed =>
-        'Verifikasi tidak cocok. Ketuk tombol di bawah untuk mencoba lagi.',
-      BiometricResult.cancelled =>
-        'Verifikasi dibatalkan. Ketuk tombol di bawah untuk mencoba lagi.',
-      BiometricResult.error =>
-        'Verifikasi biometrik belum dapat dijalankan saat ini. Ketuk tombol di bawah untuk mencoba lagi.',
-      _ =>
-        'Gunakan sidik jari atau kunci layar perangkat untuk melanjutkan ke SPADA UPNYK.',
+      BiometricResult.unavailable => l10n.lockMsgUnavailable,
+      BiometricResult.failed => l10n.lockMsgFailed,
+      BiometricResult.cancelled => l10n.lockMsgCancelled,
+      BiometricResult.error => l10n.lockMsgError,
+      _ => l10n.lockMsgDefault,
     };
   }
 
   String get _statusLabel {
-    if (_unlockSucceeded) return 'Terbuka';
+    final l10n = context.l10n;
+    if (_unlockSucceeded) return l10n.lockStatusUnlocked;
     return switch (_result) {
-      BiometricResult.unavailable => 'Tanpa kunci',
-      BiometricResult.failed => 'Gagal',
-      BiometricResult.error => 'Terganggu',
-      BiometricResult.cancelled || _ => 'Terkunci',
+      BiometricResult.unavailable => l10n.lockStatusNone,
+      BiometricResult.failed => l10n.lockStatusFailed,
+      BiometricResult.error => l10n.lockStatusError,
+      BiometricResult.cancelled || _ => l10n.lockStatusLocked,
     };
   }
 
@@ -474,7 +497,7 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                 },
                                 child: Semantics(
                                   button: true,
-                                  label: 'Ketuk perisai untuk membuka kunci',
+                                  label: context.l10n.lockTapCrestSemantic,
                                   child: GestureDetector(
                                     key: const ValueKey<String>(
                                       'auth-lock-crest-tap',
@@ -615,7 +638,9 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                     const SizedBox(width: 7),
                                     Expanded(
                                       child: Text(
-                                        'Terkunci otomatis setelah $_timeoutMinutes menit tidak dibuka.',
+                                        context.l10n.autoLockTimeoutNote(
+                                          _timeoutMinutes,
+                                        ),
                                         style: AppTextStyles.caption.copyWith(
                                           fontSize:
                                               (12.5 * scale).clamp(11.5, 13.5),
@@ -657,8 +682,8 @@ class _AuthLockScreenState extends ConsumerState<AuthLockScreen>
                                             .read(appLockProvider.notifier)
                                             .unlock();
                                       },
-                                      child: const Text(
-                                        'Lanjutkan tanpa kunci',
+                                      child: Text(
+                                        context.l10n.continueWithoutLock,
                                       ),
                                     ),
                                   ),
@@ -969,7 +994,7 @@ class _UnlockActionButtonState extends State<_UnlockActionButton> {
                       const SizedBox(width: 10),
                       Flexible(
                         child: Text(
-                          'Berhasil dibuka',
+                          context.l10n.lockHeadlineSuccess,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.cardTitle.copyWith(
@@ -987,7 +1012,7 @@ class _UnlockActionButtonState extends State<_UnlockActionButton> {
                       const SizedBox(width: 10),
                       Flexible(
                         child: Text(
-                          'Buka Kunci',
+                          context.l10n.unlockButton,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyles.cardTitle.copyWith(

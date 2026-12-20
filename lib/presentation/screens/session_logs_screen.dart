@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/log_sanitizer.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/session_log_entry.dart';
@@ -105,19 +106,20 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
   }
 
   Future<void> _clearLogs() async {
+    final l10n = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Bersihkan log sesi?'),
-        content: Text('Seluruh riwayat untuk "${widget.site.name}" akan dihapus.'),
+        title: Text(l10n.cleanLogsTitle),
+        content: Text(l10n.cleanLogsDesc(widget.site.name)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Bersihkan'),
+            child: Text(l10n.cleanLogsBtn),
           ),
         ],
       ),
@@ -139,29 +141,30 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
         _entries.where((e) => _filter.matches(e.eventType)).toList();
 
     final p = context.palette;
+    final l10n = context.l10n;
 
     return Scaffold(
       backgroundColor: p.bgCanvas,
       appBar: AppBar(
         backgroundColor: p.bgCanvas,
         leading: IconButton(
-          tooltip: 'Kembali',
+          tooltip: l10n.back,
           icon: const AppSvgIcon(AppIcons.back, size: 22),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        title: const Text(
-          'Log Sesi',
+        title: Text(
+          l10n.sessionLogsRowTitle,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
           IconButton(
-            tooltip: 'Muat ulang',
+            tooltip: l10n.reloadTitle,
             icon: const AppSvgIcon(AppIcons.sync, size: 20),
             onPressed: _reload,
           ),
           IconButton(
-            tooltip: 'Bersihkan log',
+            tooltip: l10n.cleanLogsTooltip,
             icon: AppSvgIcon(
               AppIcons.trash,
               size: 20,
@@ -182,7 +185,7 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
-                      label: Text(f.label),
+                      label: Text(f == LogFilter.all ? l10n.all : f.label),
                       selected: _filter == f,
                       side: BorderSide.none,
                       backgroundColor: p.surfaceInput,
@@ -203,11 +206,11 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                    ? Center(child: Text('Gagal memuat log: $_error'))
+                    ? Center(child: Text(l10n.failedLoadLogs(_error!)))
                     : filtered.isEmpty
                         ? Center(
                             child: Text(
-                              'Belum ada catatan untuk filter ini.',
+                              l10n.noLogsForFilter,
                               style: AppTextStyles.body.copyWith(
                                 color: p.textPrimary,
                               ),
@@ -229,7 +232,7 @@ class _SessionLogsScreenState extends ConsumerState<SessionLogsScreen> {
                                 if (i >= filtered.length) {
                                   return OutlinedButton(
                                     onPressed: _loadMore,
-                                    child: const Text('Muat lebih banyak'),
+                                    child: Text(l10n.loadMoreBtn),
                                   );
                                 }
                                 final e = filtered[i];

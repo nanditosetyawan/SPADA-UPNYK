@@ -407,10 +407,10 @@ void main() {
       await tester.tap(find.text('Masuk'));
       await tester.pumpAndSettle();
 
-      // Buka dropdown -> akun 124240018 wajib tampil "Unknown" sebelum login.
+      // Buka dropdown -> akun 124240018 wajib tampil "Tidak diketahui" sebelum login.
       await tester.tap(find.text('124240083'));
       await tester.pumpAndSettle();
-      expect(find.text('Unknown'), findsOneWidget);
+      expect(find.text('Tidak diketahui'), findsOneWidget);
       expect(find.text('124240018'), findsOneWidget);
 
       await tester.tap(find.text('124240018'));

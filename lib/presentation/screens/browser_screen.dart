@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/circuit_breaker.dart';
 import '../../core/security/tls_trust_helper.dart';
 import '../../core/theme/app_tokens.dart';
@@ -117,6 +118,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
   bool _initialSyncTriggeredInVisit = false;
   bool _syncAfterLoginInProgress = false;
   String? _lastSubmittedUsername;
+  int _guestRedirectAttempts = 0;
+  String? _pendingPostLoginUrl;
   bool _exiting = false;
   bool _hasFirstPaint = false;
   bool _slowServerWarning = false;
@@ -197,7 +200,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
       _initialUserId = meta?['userid']?.toString().trim();
       manualLogout = meta?['manualLogout'] == true;
     } catch (_) {}
-    if (widget.manualLoginMode || manualLogout) {
+    if (widget.manualLoginMode) {
       _manualInputMode = true;
     }
     if (widget.webContentBuilder == null) {
@@ -333,21 +336,22 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
   }
 
   String _friendlyLoadError(String raw) {
+    final l10n = AppStrings.current;
     final upper = raw.toUpperCase();
     if (upper.contains('TIMED_OUT') || upper.contains('TIMEOUT')) {
-      return 'Server SPADA UPNYK tidak merespons (timeout). Server kampus mungkin sedang sibuk atau maintenance.';
+      return l10n.spadaTimeoutError;
     }
     if (upper.contains('INTERNET_DISCONNECTED') ||
         upper.contains('NAME_NOT_RESOLVED') ||
         upper.contains('ADDRESS_UNREACHABLE')) {
-      return 'Tidak dapat menjangkau server SPADA. Periksa koneksi internet Anda lalu coba lagi.';
+      return l10n.spadaUnreachableError;
     }
     if (upper.contains('CONNECTION_REFUSED') ||
         upper.contains('CONNECTION_RESET') ||
         upper.contains('CONNECTION_CLOSED')) {
-      return 'Koneksi ke server SPADA terputus. Coba muat ulang beberapa saat lagi.';
+      return l10n.spadaResetError;
     }
-    return 'Gagal memuat halaman: $raw';
+    return l10n.failedLoadPage(raw);
   }
 
   void _retryLoad() {
@@ -394,7 +398,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     setState(() => _manualInputMode = true);
     ref
         .read(browserSessionProvider(_site.id).notifier)
-        .failed('Login manual diperlukan ($reason).');
+        .failed(AppStrings.current.manualLoginNeeded(reason));
     unawaited(ref.read(siteListProvider.notifier).refresh());
   }
 
@@ -517,16 +521,16 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
         child: ListView(
           shrinkWrap: true,
           children: [
-            const ListTile(
-              title: Text('Pilih akun tersimpan dari brankas'),
-              subtitle: Text('Password tidak ditampilkan demi keamanan.'),
+            ListTile(
+              title: Text(ctx.l10n.pickVaultAccountTitle),
+              subtitle: Text(ctx.l10n.passwordHiddenNote),
             ),
             const Divider(height: 1),
             for (final entry in _otherVaultAccounts)
               ListTile(
                 leading: const AppSvgIcon(AppIcons.key, size: 20),
                 title: Text(entry.creds.username),
-                subtitle: Text('Dari: ${entry.siteName}'),
+                subtitle: Text(ctx.l10n.fromSiteLabel(entry.siteName)),
                 onTap: () => Navigator.pop(ctx, entry.creds),
               ),
           ],
@@ -610,7 +614,9 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     if (!silent && messenger != null) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Kredensial untuk "${_site.name}" disimpan otomatis.'),
+          content: Text(
+            AppStrings.current.credSavedAutoSnack(_site.name),
+          ),
         ),
       );
     }
@@ -678,6 +684,42 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
       return;
     }
 
+    // Jika SPADA terbuka dalam keadaan tamu/belum masuk (mis. mendarat di beranda
+    // SPADA yang hanya menampilkan tautan `Masuk` tanpa form password), langsung
+    // arahkan ke halaman form login agar auto-login berjalan tanpa klik manual.
+    if (SpadaParser.isMoodleSite(_site)) {
+      final guestLoginUrl = await _reauth.detectGuestLoginUrl(c);
+      if (guestLoginUrl != null && guestLoginUrl.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _onLoginPage = false;
+            _showSuggestionBar = false;
+            _showSavePrompt = false;
+          });
+        }
+        if (!_exiting && _guestRedirectAttempts < 2) {
+          if (_savedCredentials != null &&
+              !_manualInputMode &&
+              !widget.manualLoginMode &&
+              _breaker.stateOf(_site.id) == CircuitState.open) {
+            _onManualActionRequired(_site.id, 'circuit_open');
+            return;
+          }
+          if (!_reauth.matchesLoginUrl(urlStr)) {
+            _pendingPostLoginUrl ??= urlStr;
+          }
+          _guestRedirectAttempts++;
+          final targetLogin = _validator.isAllowed(guestLoginUrl)
+              ? guestLoginUrl
+              : _reauth.loginUri.toString();
+          await c.loadUrl(urlRequest: URLRequest(url: WebUri(targetLogin)));
+        }
+        return;
+      }
+    }
+
+    _guestRedirectAttempts = 0;
+
     // Halaman terautentikasi terbuka: simpan otomatis kredensial login manual
     // serta pastikan Default & isolasi data akun selalu mutakhir.
     if (mounted) {
@@ -700,6 +742,22 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     );
     if (SpadaParser.isMoodleSite(_site)) {
       await _captureMoodleSessionMeta(c);
+    }
+    final pendingTarget = _pendingPostLoginUrl;
+    if (pendingTarget != null && !_exiting) {
+      _pendingPostLoginUrl = null;
+      final destUri = Uri.tryParse(pendingTarget);
+      final curUri = Uri.tryParse(urlStr);
+      if (destUri != null &&
+          curUri != null &&
+          destUri.path.isNotEmpty &&
+          destUri.path != '/' &&
+          destUri.path != '/my/' &&
+          destUri.toString() != curUri.toString() &&
+          _validator.isAllowed(pendingTarget)) {
+        await c.loadUrl(urlRequest: URLRequest(url: WebUri(pendingTarget)));
+        return;
+      }
     }
     if (_breaker.stateOf(_site.id) == CircuitState.open ||
         _breaker.attemptsInWindow(_site.id) > 0 ||
@@ -840,11 +898,12 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
     final messenger = ScaffoldMessenger.of(context);
     final result = await _sync();
     if (!mounted) return;
+    final l10n = AppStrings.current;
     final text = switch (result) {
-      CookieSyncResult.savedToVault => 'Cookie tersinkron ke brankas.',
-      CookieSyncResult.nothingToSync => 'Belum ada cookie untuk disinkronkan.',
-      CookieSyncResult.failed => 'Sinkronisasi cookie gagal.',
-      _ => 'Cookie sudah terbaru.',
+      CookieSyncResult.savedToVault => l10n.cookieSyncedSnack,
+      CookieSyncResult.nothingToSync => l10n.cookieNoneSnack,
+      CookieSyncResult.failed => l10n.cookieFailedSnack,
+      _ => l10n.cookieUpToDateSnack,
     };
     messenger.showSnackBar(SnackBar(content: Text(text)));
   }
@@ -880,8 +939,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
         ref: ref,
         site: _site,
         forceFullScan: true,
-        triggerReason:
-            'Akun SPADA berhasil terhubung. Mengambil mata kuliah, tugas, dan presensi.',
+        triggerReason: AppStrings.current.spadaConnectedSnack,
         onExitToApp: _exitToApp,
       );
       if (mounted) {
@@ -990,7 +1048,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
           backgroundColor: p.surfaceCard,
           foregroundColor: p.textPrimary,
           leading: IconButton(
-            tooltip: 'Kembali ke aplikasi',
+            tooltip: context.l10n.backToAppTooltip,
             icon: AppSvgIcon(AppIcons.back, size: 22, color: p.textPrimary),
             onPressed: _exitToApp,
           ),
@@ -1014,7 +1072,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
           actions: [
             if (SpadaParser.isMoodleSite(_site))
               IconButton(
-                tooltip: 'Deadline Prioritas',
+                tooltip: context.l10n.priorityDeadlines,
                 icon: AppSvgIcon(
                   AppIcons.assignment,
                   size: 20,
@@ -1027,7 +1085,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
                 ),
               ),
             IconButton(
-              tooltip: 'Muat ulang',
+              tooltip: context.l10n.reloadTitle,
               icon: AppSvgIcon(AppIcons.sync, size: 20, color: p.textPrimary),
               onPressed: _retryLoad,
             ),
@@ -1041,7 +1099,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
                     ),
                   )
                 : IconButton(
-                    tooltip: 'Sinkronkan cookie sekarang',
+                    tooltip: context.l10n.syncCookieNowTooltip,
                     icon: AppSvgIcon(
                       AppIcons.shield,
                       size: 20,
@@ -1082,11 +1140,11 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
                                   );
                                   _retryLoad();
                                 },
-                                child: const Text('Reset auto-login'),
+                                child: Text(context.l10n.resetAutoLoginTooltip),
                               ),
                             TextButton(
                               onPressed: _retryLoad,
-                              child: const Text('Coba lagi'),
+                              child: Text(context.l10n.retry),
                             ),
                           ],
                         ),
@@ -1187,8 +1245,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
                                           .notifier)
                                       .failed(
                                         code >= 500
-                                            ? 'Server SPADA sedang gangguan (HTTP $code). Coba lagi beberapa saat.'
-                                            : 'Server membalas HTTP $code.',
+                                            ? AppStrings.current
+                                                .spadaServerHttpError(code)
+                                            : AppStrings.current
+                                                .serverHttpError(code),
                                       );
                                 }
                               },
@@ -1203,8 +1263,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
                                       .read(browserSessionProvider(_site.id)
                                           .notifier)
                                       .failed(
-                                        'Sertifikat TLS $host tidak valid '
-                                        '(${code?.toValue() ?? 'untrusted'}).',
+                                        AppStrings.current.invalidTlsCert(
+                                          host,
+                                          '${code?.toValue() ?? 'untrusted'}',
+                                        ),
                                       );
                                 },
                               ),
@@ -1316,7 +1378,7 @@ class _BrowserInitialCover extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'Gagal Terhubung ke SPADA',
+                      context.l10n.failedConnectSpadaTitle,
                       textAlign: TextAlign.center,
                       style: AppTextStyles.sectionHeading.copyWith(
                         color: p.textPrimary,
@@ -1342,8 +1404,8 @@ class _BrowserInitialCover extends StatelessWidget {
                     const SizedBox(height: 18),
                     Text(
                       slowServerWarning
-                          ? 'Server SPADA Belum Merespons'
-                          : 'Menghubungkan ke SPADA...',
+                          ? context.l10n.spadaSlowNotResponding
+                          : context.l10n.connectingSpada,
                       textAlign: TextAlign.center,
                       style: AppTextStyles.cardTitle.copyWith(
                         fontSize: 16,
@@ -1353,7 +1415,7 @@ class _BrowserInitialCover extends StatelessWidget {
                     if (slowServerWarning) ...[
                       const SizedBox(height: 8),
                       Text(
-                        'Server kampus sedang lambat atau maintenance. Anda dapat memuat ulang atau kembali dulu.',
+                        context.l10n.spadaSlowDesc,
                         textAlign: TextAlign.center,
                         style: AppTextStyles.caption.copyWith(
                           color: p.textSecondary,
@@ -1366,7 +1428,7 @@ class _BrowserInitialCover extends StatelessWidget {
                     SizedBox(
                       width: double.infinity,
                       child: PrimaryGradientButton(
-                        label: 'Coba Lagi',
+                        label: context.l10n.retryTitle,
                         icon: AppIcons.sync,
                         onPressed: onRetry,
                       ),
@@ -1376,7 +1438,7 @@ class _BrowserInitialCover extends StatelessWidget {
                       width: double.infinity,
                       child: OutlinedButton(
                         onPressed: onExit,
-                        child: const Text('Kembali ke Aplikasi'),
+                        child: Text(context.l10n.backToAppBtn),
                       ),
                     ),
                   ],

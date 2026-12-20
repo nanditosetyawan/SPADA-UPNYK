@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/haptic_bridge.dart';
 import '../../data/models/power_telemetry.dart';
@@ -424,7 +425,7 @@ class _BatteryHistoryChartCardState extends State<BatteryHistoryChartCard>
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      _buildSubtitle(seriesLen: series.length),
+                      _buildSubtitle(context.l10n, seriesLen: series.length),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption.copyWith(
@@ -436,7 +437,9 @@ class _BatteryHistoryChartCardState extends State<BatteryHistoryChartCard>
               ),
               const SizedBox(width: 10),
               StatusPill(
-                label: isCharging ? 'Mengisi' : 'Baterai',
+                label: isCharging
+                    ? context.l10n.chartCharging
+                    : context.l10n.chartBattery,
                 icon: isCharging ? AppIcons.bolt : AppIcons.battery,
                 tone: isCharging ? StatusTone.success : StatusTone.info,
               ),
@@ -545,6 +548,7 @@ class _BatteryHistoryChartCardState extends State<BatteryHistoryChartCard>
                                         isChargingNow: isCharging,
                                         highlightStartPos: validStartPos,
                                         highlightEndPos: validEndPos,
+                                        nowLabel: context.l10n.nowLabel,
                                       ),
                                     ),
                                   ),
@@ -628,11 +632,11 @@ class _BatteryHistoryChartCardState extends State<BatteryHistoryChartCard>
     );
   }
 
-  static String _buildSubtitle({required int seriesLen}) {
+  static String _buildSubtitle(AppStrings l10n, {required int seriesLen}) {
     if (seriesLen < 2) {
-      return 'Merekam grafik naik-turun baterai otomatis';
+      return l10n.chartRecordingHint;
     }
-    return 'Geser dan ketuk untuk melihat';
+    return l10n.chartDragHint;
   }
 }
 
@@ -745,7 +749,9 @@ class _HighlightSummaryBanner extends StatelessWidget {
                     ),
                     if (stats.isHeavyDrain)
                       Text(
-                        'Boros · -${stats.drainRatePctPerHour.round()}%/jam',
+                        context.l10n.drainPerHour(
+                          stats.drainRatePctPerHour.round(),
+                        ),
                         style: AppTextStyles.caption.copyWith(
                           color: p.dangerFg,
                           fontWeight: FontWeight.w700,
@@ -770,7 +776,7 @@ class _HighlightSummaryBanner extends StatelessWidget {
                   AppIcons.close,
                   size: 16,
                   color: p.textSecondary,
-                  semanticLabel: 'Tutup sorotan',
+                  semanticLabel: context.l10n.closeHighlight,
                 ),
               ),
             ),
@@ -808,6 +814,7 @@ class _BatteryTimelinePainter extends CustomPainter {
     required this.isChargingNow,
     required this.highlightStartPos,
     required this.highlightEndPos,
+    required this.nowLabel,
   });
 
   final AppPalette palette;
@@ -815,6 +822,7 @@ class _BatteryTimelinePainter extends CustomPainter {
   final bool isChargingNow;
   final double? highlightStartPos;
   final double? highlightEndPos;
+  final String nowLabel;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1073,7 +1081,7 @@ class _BatteryTimelinePainter extends CustomPainter {
       final isHighlighted = i == snappedStart || i == snappedEnd;
 
       final text = i == points.length - 1
-          ? 'Kini'
+          ? nowLabel
           : _formatClock(points[i].recordedAt);
       tp.text = TextSpan(
         text: text,
@@ -1106,7 +1114,8 @@ class _BatteryTimelinePainter extends CustomPainter {
       oldDelegate.points != points ||
       oldDelegate.isChargingNow != isChargingNow ||
       oldDelegate.highlightStartPos != highlightStartPos ||
-      oldDelegate.highlightEndPos != highlightEndPos;
+      oldDelegate.highlightEndPos != highlightEndPos ||
+      oldDelegate.nowLabel != nowLabel;
 }
 
 String _formatClock(int epochMs) {

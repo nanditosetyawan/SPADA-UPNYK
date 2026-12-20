@@ -201,7 +201,7 @@ void main() {
       await tester.tap(find.text('Simpan'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Unknown'), findsOneWidget);
+      expect(find.text('Tidak diketahui'), findsOneWidget);
       expect(find.text('123220010'), findsOneWidget);
       expect(find.text('Default'), findsOneWidget);
       expect(find.byType(StatusPill), findsNothing);
@@ -222,7 +222,7 @@ void main() {
       await tester.tap(find.text('Simpan'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Unknown'), findsNWidgets(2));
+      expect(find.text('Tidak diketahui'), findsNWidgets(2));
       expect(find.text('123220010'), findsOneWidget);
       expect(find.text('123220020'), findsOneWidget);
       // Pita atas 'Default' masih di kartu pertama sebelum kartu kedua dipilih.
@@ -306,7 +306,7 @@ void main() {
 
       expect(find.text('SULTANNANG NANDITO SETIYAWAN'), findsOneWidget);
       expect(find.text('124240083'), findsOneWidget);
-      expect(find.text('Unknown'), findsOneWidget);
+      expect(find.text('Tidak diketahui'), findsOneWidget);
       expect(find.text('vvb'), findsOneWidget);
       expect(find.text('Default'), findsOneWidget);
       expect(
@@ -422,11 +422,11 @@ void main() {
         tester.getTopLeft(closeBtn).dx,
         lessThan(tester.getTopLeft(editTitle).dx),
       );
-      expect(find.text('Save'), findsOneWidget);
+      expect(find.text('Simpan'), findsOneWidget);
 
-      // 5. Ubah password lalu tekan Save -> tersimpan & menutup overlay blur.
+      // 5. Ubah password lalu tekan Simpan -> tersimpan & menutup overlay blur.
       await tester.enterText(find.byType(TextFormField).at(1), 'password-baru-99');
-      await tester.tap(find.text('Save'));
+      await tester.tap(find.text('Simpan'));
       await tester.pumpAndSettle();
 
       expect(blurBackdrop, findsNothing);
@@ -505,9 +505,9 @@ void main() {
       expect(tester.widget<EditableText>(editableFinder).obscureText, isFalse);
       expect(find.byTooltip('Sembunyikan password'), findsOneWidget);
 
-      // Ubah sandi akun B lalu tekan Save.
+      // Ubah sandi akun B lalu tekan Simpan.
       await tester.enterText(find.byType(TextFormField).at(1), 'sandi-B-baru');
-      await tester.tap(find.text('Save'));
+      await tester.tap(find.text('Simpan'));
       await tester.pumpAndSettle();
 
       // Pastikan Default tetap di A, sandi & nama A utuh, dan hanya sandi B yang berubah.

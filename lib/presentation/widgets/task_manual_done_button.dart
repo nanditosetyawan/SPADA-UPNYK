@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/course_item.dart';
 import 'app_icon.dart';
@@ -27,33 +28,34 @@ class TaskManualDoneButton extends StatelessWidget {
     required this.completed,
     required this.busy,
     required this.onPressed,
-    this.completedLabel = 'Ditandai selesai',
-    this.incompleteLabel = 'Tandai selesai',
+    this.completedLabel,
+    this.incompleteLabel,
   });
 
   final bool completed;
   final bool busy;
   final VoidCallback? onPressed;
-  final String completedLabel;
-  final String incompleteLabel;
+  final String? completedLabel;
+  final String? incompleteLabel;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final bgColor = completed ? p.successBg : p.surfaceCanvasButton;
     final borderColor = completed
         ? p.successFg.withValues(alpha: 0.30)
         : p.searchBorder;
     final fgColor = completed ? p.successFg : p.textPrimary;
     final iconColor = completed ? p.successFg : p.textSecondary;
-    final label = completed ? completedLabel : incompleteLabel;
+    final label = completed
+        ? (completedLabel ?? l10n.statusMarkedDone)
+        : (incompleteLabel ?? l10n.markDone);
 
     return Semantics(
       button: true,
       toggled: completed,
-      label: completed
-          ? 'Batalkan tanda selesai di SPADA'
-          : 'Tandai tugas selesai di SPADA',
+      label: completed ? l10n.tooltipUnmarkDone : l10n.tooltipMarkDone,
       child: Material(
         color: bgColor,
         shape: StadiumBorder(

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/app_strings.dart';
+
 /// Jenis event real-time dari Android `SpeechRecognizer`.
 enum SpeechStreamEventType {
   ready,
@@ -68,7 +70,7 @@ class SpeechStreamEvent {
           type: SpeechStreamEventType.error,
           errorCode: raw['code']?.toString(),
           errorMessage: raw['message']?.toString() ??
-              'Pengenalan suara gagal. Ketuk coba lagi.',
+              AppStrings.current.speechFailed,
         );
       default:
         return null;
@@ -124,14 +126,17 @@ class SpeechSearchChannel {
     }
   }
 
-  Future<bool> startStream({String locale = 'id-ID'}) async {
+  Future<bool> startStream({String locale = ''}) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return false;
     }
+    final resolvedLocale = locale.trim().isEmpty
+        ? (AppStrings.current.isEn ? 'en-US' : 'id-ID')
+        : locale;
     try {
       final ok = await _channel.invokeMethod<bool>(
         'startStream',
-        <String, Object>{'locale': locale},
+        <String, Object>{'locale': resolvedLocale},
       );
       return ok == true;
     } catch (_) {
@@ -154,21 +159,25 @@ class SpeechSearchChannel {
   }
 
   Future<SpeechSearchOutcome> listen({
-    String prompt = 'Sebutkan nama mata kuliah atau tugas',
-    String locale = 'id-ID',
+    String prompt = '',
+    String locale = '',
   }) async {
+    final l10n = AppStrings.current;
+    final resolvedPrompt = prompt.trim().isEmpty ? l10n.voicePromptHint : prompt;
+    final resolvedLocale =
+        locale.trim().isEmpty ? (l10n.isEn ? 'en-US' : 'id-ID') : locale;
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return const SpeechSearchOutcome(
+      return SpeechSearchOutcome(
         unavailable: true,
-        errorMessage: 'Input suara hanya tersedia di perangkat Android.',
+        errorMessage: l10n.speechAndroidOnly,
       );
     }
     try {
       final result = await _channel.invokeMethod<String>(
         'listen',
         <String, Object>{
-          'prompt': prompt,
-          'locale': locale,
+          'prompt': resolvedPrompt,
+          'locale': resolvedLocale,
         },
       );
       final cleaned = result?.trim();
@@ -181,13 +190,12 @@ class SpeechSearchChannel {
       }
       return SpeechSearchOutcome(
         unavailable: e.code == 'UNAVAILABLE',
-        errorMessage:
-            e.message ?? 'Layanan input suara tidak tersedia di perangkat ini.',
+        errorMessage: e.message ?? l10n.speechInputUnavailable,
       );
     } on MissingPluginException {
-      return const SpeechSearchOutcome(
+      return SpeechSearchOutcome(
         unavailable: true,
-        errorMessage: 'Layanan input suara tidak tersedia di perangkat ini.',
+        errorMessage: l10n.speechInputUnavailable,
       );
     }
   }

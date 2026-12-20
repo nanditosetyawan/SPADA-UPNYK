@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../constants/app_constants.dart';
 import '../constants/notification_channels.dart';
+import '../l10n/app_strings.dart';
 import '../utils/app_icon_channel.dart';
 
 /// Profil konsumsi baterai Watchdog latar belakang.
@@ -129,6 +130,7 @@ class AppSecurityConfig {
     this.showAllSemesters = false,
     this.appIconId = AppIconCatalog.defaultId,
     this.themeMode = 'light',
+    this.languageCode = 'id',
     this.globalNotifSound,
     this.materialNotifSound,
     this.deadlineSoonNotifSound,
@@ -162,6 +164,11 @@ class AppSecurityConfig {
   final String themeMode;
 
   bool get isDarkMode => themeMode == 'dark';
+
+  /// Preferensi bahasa antarmuka (`'id'` = Indonesia, `'en'` = Inggris).
+  final String languageCode;
+
+  AppLanguage get language => AppLanguage.parse(languageCode);
 
   /// Suara global ("Setel Suara") untuk semua kategori yang tidak di-override.
   final String? globalNotifSound;
@@ -257,6 +264,7 @@ class AppSecurityConfig {
       showAllSemesters: map['showAllSemesters'] as bool? ?? false,
       appIconId: AppIconCatalog.normalizeId(map['appIconId'] as String?),
       themeMode: normalizeThemeMode(map['themeMode'] as String?),
+      languageCode: AppLanguage.normalizeCode(map['languageCode'] as String?),
       globalNotifSound: _validSoundOrNull(map['globalNotifSound']),
       materialNotifSound: _validSoundOrNull(map['materialNotifSound']),
       deadlineSoonNotifSound: _validSoundOrNull(map['deadlineSoonNotifSound']),
@@ -287,6 +295,7 @@ class AppSecurityConfig {
         'showAllSemesters': showAllSemesters,
         'appIconId': appIconId,
         'themeMode': themeMode,
+        'languageCode': languageCode,
         if (globalNotifSound != null) 'globalNotifSound': globalNotifSound,
         if (materialNotifSound != null) 'materialNotifSound': materialNotifSound,
         if (deadlineSoonNotifSound != null)
@@ -317,6 +326,7 @@ class AppSecurityConfig {
     bool? showAllSemesters,
     String? appIconId,
     String? themeMode,
+    String? languageCode,
     Object? globalNotifSound = _unset,
     Object? materialNotifSound = _unset,
     Object? deadlineSoonNotifSound = _unset,
@@ -348,6 +358,9 @@ class AppSecurityConfig {
       themeMode: themeMode != null
           ? normalizeThemeMode(themeMode)
           : this.themeMode,
+      languageCode: languageCode != null
+          ? AppLanguage.normalizeCode(languageCode)
+          : this.languageCode,
       globalNotifSound: identical(globalNotifSound, _unset)
           ? this.globalNotifSound
           : globalNotifSound as String?,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../providers/app_providers.dart';
 import 'service_status_provider.dart';
@@ -163,190 +164,184 @@ class TutorialState {
     bool hasSavedCredential = true,
     bool hasPendingDeadline = true,
     bool hasCourseCard = true,
+    AppStrings? l10n,
   }) {
+    final s = l10n ?? AppStrings.current;
     return switch (step) {
-      TutorialStep.preNavHome => const TutorialStepSpec(
+      TutorialStep.preNavHome => TutorialStepSpec(
           phase: TutorialPhase.preLogin,
           targetId: TutorialTargetId.navHome,
-          title: 'Beranda',
-          description: 'Ketuk menu Home untuk ringkasan tugas & matkul.',
+          title: s.tutHomeTitle(),
+          description: s.tutHomeDesc(),
           cutoutRadius: 26,
-          cutoutPadding: EdgeInsets.all(2),
+          cutoutPadding: const EdgeInsets.all(2),
         ),
-      TutorialStep.preNavAttendance => const TutorialStepSpec(
+      TutorialStep.preNavAttendance => TutorialStepSpec(
           phase: TutorialPhase.preLogin,
           targetId: TutorialTargetId.navAttendance,
-          title: 'Presensi',
-          description: 'Ketuk Presensi untuk cek absensi aktif & jadwal.',
+          title: s.tutAttTitle(),
+          description: s.tutAttDesc(),
           cutoutRadius: 26,
-          cutoutPadding: EdgeInsets.all(2),
+          cutoutPadding: const EdgeInsets.all(2),
         ),
-      TutorialStep.preNavServices => const TutorialStepSpec(
+      TutorialStep.preNavServices => TutorialStepSpec(
           phase: TutorialPhase.preLogin,
           targetId: TutorialTargetId.navServices,
-          title: 'Layanan',
-          description: 'Ketuk Layanan untuk memantau baterai & perangkat.',
+          title: s.tutSvcTitle(),
+          description: s.tutSvcDesc(),
           cutoutRadius: 26,
-          cutoutPadding: EdgeInsets.all(2),
+          cutoutPadding: const EdgeInsets.all(2),
         ),
-      TutorialStep.preNavProfile => const TutorialStepSpec(
+      TutorialStep.preNavProfile => TutorialStepSpec(
           phase: TutorialPhase.preLogin,
           targetId: TutorialTargetId.navProfile,
-          title: 'Akun & Login',
-          description: 'Ketuk Akun untuk masuk, kredensial, dan setelan.',
+          title: s.tutAccountTitle(),
+          description: s.tutAccountDesc(),
           cutoutRadius: 26,
-          cutoutPadding: EdgeInsets.all(2),
+          cutoutPadding: const EdgeInsets.all(2),
         ),
-      TutorialStep.preReturnHome => const TutorialStepSpec(
+      TutorialStep.preReturnHome => TutorialStepSpec(
           phase: TutorialPhase.preLogin,
           targetId: TutorialTargetId.navHome,
-          title: 'Kembali ke Beranda',
-          description: 'Ketuk Home untuk membuka pintu masuk SPADA.',
+          title: s.tutReturnHomeTitle(),
+          description: s.tutReturnHomeDesc(),
           cutoutRadius: 26,
-          cutoutPadding: EdgeInsets.all(2),
+          cutoutPadding: const EdgeInsets.all(2),
         ),
-      TutorialStep.prePortalWeb => const TutorialStepSpec(
+      TutorialStep.prePortalWeb => TutorialStepSpec(
           phase: TutorialPhase.preLogin,
           targetId: TutorialTargetId.homePortalCard,
-          title: 'Portal SPADA',
-          description: 'Ketuk portal ini untuk masuk ke akun SPADA dulu.',
+          title: s.tutPortalTitle(),
+          description: s.tutPortalDesc(),
           cutoutRadius: 22,
-          cutoutPadding: EdgeInsets.all(4),
+          cutoutPadding: const EdgeInsets.all(4),
         ),
-      TutorialStep.postGoProfile => const TutorialStepSpec(
+      TutorialStep.postGoProfile => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.navProfile,
-          title: 'Menu Profil',
-          description: 'Ketuk Profil untuk atur kredensial dan setting.',
+          title: s.tutProfileMenuTitle(),
+          description: s.tutProfileMenuDesc(),
           cutoutRadius: 26,
-          cutoutPadding: EdgeInsets.all(2),
+          cutoutPadding: const EdgeInsets.all(2),
         ),
-      TutorialStep.postTapCredentials => const TutorialStepSpec(
+      TutorialStep.postTapCredentials => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.profileCredentialsRow,
-          title: 'Kredensial',
-          description: 'Ketuk Kredensial untuk kelola akun anti logout.',
+          title: s.credentialsTitle,
+          description: s.tutCredDesc(),
           cutoutRadius: 24,
-          cutoutPadding: EdgeInsets.all(4),
+          cutoutPadding: const EdgeInsets.all(4),
         ),
       TutorialStep.postCredLongPress => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.credentialsItemTarget,
-          title: hasSavedCredential
-              ? 'Tekan & Tahan Kartu'
-              : 'Tambah Kredensial',
-          description: hasSavedCredential
-              ? 'Tekan agak lama kartu ini untuk edit atau hapus akun.'
-              : 'Ketuk kotak ini jika ingin menyimpan akun SPADA.',
+          title: s.tutCredCardTitle(hasSavedCredential),
+          description: s.tutCredCardDesc(hasSavedCredential),
           requiresLongPress: hasSavedCredential,
           cutoutRadius: 24,
           cutoutPadding: const EdgeInsets.all(4),
         ),
-      TutorialStep.postBackFromCredentials => const TutorialStepSpec(
+      TutorialStep.postBackFromCredentials => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.credentialsBackBtn,
-          title: 'Kembali',
-          description: 'Ketuk tombol kembali menuju menu Profil.',
+          title: s.back,
+          description: s.tutBackToProfileDesc(),
           cutoutRadius: 24,
-          cutoutPadding: EdgeInsets.all(4),
+          cutoutPadding: const EdgeInsets.all(4),
         ),
-      TutorialStep.postTapSetting => const TutorialStepSpec(
+      TutorialStep.postTapSetting => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.profileSettingsRow,
-          title: 'Setting',
-          description: 'Ketuk Setting untuk mesin latar dan notifikasi.',
+          title: s.settingsTitle,
+          description: s.tutSettingDesc(),
           cutoutRadius: 24,
-          cutoutPadding: EdgeInsets.all(4),
+          cutoutPadding: const EdgeInsets.all(4),
         ),
-      TutorialStep.postAutoSyncSwitch => const TutorialStepSpec(
+      TutorialStep.postAutoSyncSwitch => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.settingsAutoSyncSwitch,
-          title: 'Auto-Cek Latar',
-          description: 'Ketuk sakelar untuk menyalakan cek otomatis di latar.',
+          title: s.autoCheckBackgroundTitle,
+          description: s.tutAutoSyncDesc(),
           cutoutRadius: 14,
-          cutoutPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          cutoutPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         ),
-      TutorialStep.postEngineModes => const TutorialStepSpec(
+      TutorialStep.postEngineModes => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.settingsEngineSection,
-          title: 'Mesin Pemindai',
-          description: 'Pilih kecepatan cek latar yang diinginkan.',
+          title: s.tutEngineTitle(),
+          description: s.tutEngineDesc(),
           cutoutRadius: 16,
-          cutoutPadding: EdgeInsets.all(6),
+          cutoutPadding: const EdgeInsets.all(6),
         ),
-      TutorialStep.postTapNotifRow => const TutorialStepSpec(
+      TutorialStep.postTapNotifRow => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.settingsNotifRow,
-          title: 'Notifikasi',
-          description: 'Ketuk Notifikasi untuk lihat contoh setelan suara.',
+          title: s.notificationsRowTitle,
+          description: s.tutNotifDesc(),
           cutoutRadius: 14,
-          cutoutPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          cutoutPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         ),
-      TutorialStep.postNotifPickCategory => const TutorialStepSpec(
+      TutorialStep.postNotifPickCategory => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.notifCategoryExample,
-          title: 'Contoh Kategori',
-          description: 'Ketuk Materi Baru Masuk untuk buka pilihan suaranya.',
+          title: s.tutCategoryTitle(),
+          description: s.tutCategoryDesc(),
           cutoutRadius: 14,
-          cutoutPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          cutoutPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         ),
-      TutorialStep.postNotifPickSound => const TutorialStepSpec(
+      TutorialStep.postNotifPickSound => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.soundPickerExampleItem,
-          title: 'Atur Suara',
-          description: 'Lihat opsi audio di sini, lalu kembali untuk lanjut.',
+          title: s.tutSoundTitle(),
+          description: s.tutSoundDesc(),
           cutoutRadius: 14,
-          cutoutPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          cutoutPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         ),
-      TutorialStep.postBackFromSetting => const TutorialStepSpec(
+      TutorialStep.postBackFromSetting => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.settingsBackBtn,
-          title: 'Kembali ke Profil',
-          description: 'Ketuk kembali ke Profil untuk buka Data Diri.',
+          title: s.tutBackProfileCardTitle(),
+          description: s.tutBackProfileCardDesc(),
           cutoutRadius: 24,
-          cutoutPadding: EdgeInsets.all(4),
+          cutoutPadding: const EdgeInsets.all(4),
         ),
-      TutorialStep.postTapProfileCard => const TutorialStepSpec(
+      TutorialStep.postTapProfileCard => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.profileDataCard,
-          title: 'Data Diri',
-          description: 'Ketuk kartu profil ini untuk lihat data diri Anda.',
+          title: s.profileDetailTitle,
+          description: s.tutProfileDetailDesc(),
           cutoutRadius: 26,
-          cutoutPadding: EdgeInsets.all(4),
+          cutoutPadding: const EdgeInsets.all(4),
         ),
-      TutorialStep.postBackFromProfileDetail => const TutorialStepSpec(
+      TutorialStep.postBackFromProfileDetail => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.profileDetailBackBtn,
-          title: 'Kembali',
-          description: 'Data Diri lengkap ada di sini. Ketuk kembali.',
+          title: s.back,
+          description: s.tutProfileDetailBackDesc(),
           cutoutRadius: 24,
-          cutoutPadding: EdgeInsets.all(4),
+          cutoutPadding: const EdgeInsets.all(4),
         ),
-      TutorialStep.postGoAttendance => const TutorialStepSpec(
+      TutorialStep.postGoAttendance => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.navAttendance,
-          title: 'Presensi',
-          description: 'Ketuk Presensi untuk melihat sesi & jadwal aktif.',
+          title: s.tutAttTitle(),
+          description: s.tutGoAttendanceDesc(),
           cutoutRadius: 26,
-          cutoutPadding: EdgeInsets.all(2),
+          cutoutPadding: const EdgeInsets.all(2),
         ),
-      TutorialStep.postGoHome => const TutorialStepSpec(
+      TutorialStep.postGoHome => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.navHome,
-          title: 'Beranda',
-          description: 'Kembali ke Home untuk cek deadline & matkul.',
+          title: s.tutHomeTitle(),
+          description: s.tutGoHomeDesc(),
           cutoutRadius: 26,
-          cutoutPadding: EdgeInsets.all(2),
+          cutoutPadding: const EdgeInsets.all(2),
         ),
       TutorialStep.postHomeDeadlineLongPress => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.homeDeadlineTarget,
-          title: hasPendingDeadline
-              ? 'Mark Done Deadline'
-              : 'Bagian Deadline',
-          description: hasPendingDeadline
-              ? 'Tekan & tahan kartu deadline untuk menandai selesai.'
-              : 'Tugas mendesak akan muncul di sini. Ketuk untuk lanjut.',
+          title: s.tutDeadlineTitle(hasPendingDeadline),
+          description: s.tutDeadlineDesc(hasPendingDeadline),
           requiresLongPress: hasPendingDeadline,
           cutoutRadius: 22,
           cutoutPadding: const EdgeInsets.all(4),
@@ -354,10 +349,8 @@ class TutorialState {
       TutorialStep.postHomeCourseCard => TutorialStepSpec(
           phase: TutorialPhase.postLogin,
           targetId: TutorialTargetId.homeCourseTarget,
-          title: 'Mata Kuliah',
-          description: hasCourseCard
-              ? 'Ketuk kartu matkul untuk materi, tugas, nilai, & peserta.'
-              : 'Daftar mata kuliah tampil di sini. Ketuk untuk selesai.',
+          title: s.tutCourseTitle(),
+          description: s.tutCourseDesc(hasCourseCard),
           cutoutRadius: 24,
           cutoutPadding: const EdgeInsets.all(4),
         ),

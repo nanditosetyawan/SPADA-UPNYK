@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/circuit_breaker.dart';
 import '../../core/security/log_sanitizer.dart';
 import '../../core/security/tls_trust_helper.dart';
@@ -24,10 +25,15 @@ enum HttpFormReauthStatus {
 }
 
 class HttpFormReauthResult {
-  const HttpFormReauthResult({required this.status, this.message = ''});
+  const HttpFormReauthResult({
+    required this.status,
+    this.message = '',
+    this.isNetworkError = false,
+  });
 
   final HttpFormReauthStatus status;
   final String message;
+  final bool isNetworkError;
 
   bool get isSuccess => status == HttpFormReauthStatus.success;
 }
@@ -71,17 +77,18 @@ class HttpFormReauthRunner {
     SiteProfile site, {
     CancelToken? cancelToken,
   }) async {
+    final l10n = AppStrings.current;
     if (cancelToken?.isCancelled ?? false) {
-      return const HttpFormReauthResult(
+      return HttpFormReauthResult(
         status: HttpFormReauthStatus.failed,
-        message: 'Proses login dibatalkan.',
+        message: l10n.syncCancelledMsg,
       );
     }
     if (_breaker.stateOf(site.id) == CircuitState.open) {
       await _sites.updateAuthStatus(site.id, AuthStatus.manualActionRequired);
-      return const HttpFormReauthResult(
+      return HttpFormReauthResult(
         status: HttpFormReauthStatus.circuitOpen,
-        message: 'Circuit breaker OPEN.',
+        message: l10n.hrCircuitOpenMsg,
       );
     }
 
@@ -90,9 +97,9 @@ class HttpFormReauthRunner {
       if (site.authStatus == AuthStatus.active) {
         await _sites.updateAuthStatus(site.id, AuthStatus.expired);
       }
-      return const HttpFormReauthResult(
+      return HttpFormReauthResult(
         status: HttpFormReauthStatus.noCredentials,
-        message: 'Kredensial belum tersimpan.',
+        message: l10n.hrNoCredsLog,
       );
     }
 
@@ -120,24 +127,24 @@ class HttpFormReauthRunner {
         client: client,
       );
       if (cancelToken?.isCancelled ?? false) {
-        return const HttpFormReauthResult(
+        return HttpFormReauthResult(
           status: HttpFormReauthStatus.failed,
-          message: 'Proses login dibatalkan.',
+          message: l10n.syncCancelledMsg,
         );
       }
       if (loginPage == null) {
-        await _markFailed(site.id, 'Halaman login tidak merespons.');
-        return const HttpFormReauthResult(
+        await _markFailed(site.id, l10n.hrLoginNoResp);
+        return HttpFormReauthResult(
           status: HttpFormReauthStatus.failed,
-          message: 'Gagal memuat halaman login.',
+          message: l10n.hrLoginLoadFail,
         );
       }
 
       if (_hasCaptcha(loginPage.body)) {
-        await _markFailed(site.id, 'CAPTCHA terdeteksi pada halaman login.');
-        return const HttpFormReauthResult(
+        await _markFailed(site.id, l10n.hrCaptchaLog);
+        return HttpFormReauthResult(
           status: HttpFormReauthStatus.captchaRequired,
-          message: 'CAPTCHA terdeteksi; login manual dibutuhkan.',
+          message: l10n.hrCaptchaMsg,
         );
       }
 
@@ -145,26 +152,28 @@ class HttpFormReauthRunner {
       if (form == null) {
         // Bukan form HTML statis (mis. SPA JS-only): beri sinyal ke fallback
         // tanpa menghabiskan jatah CircuitBreaker.
-        return const HttpFormReauthResult(
+        return HttpFormReauthResult(
           status: HttpFormReauthStatus.unsupportedForm,
-          message: 'Form login HTML tidak ditemukan.',
+          message: l10n.hrHtmlFormMissing,
         );
       }
 
       // 2. Periksa CircuitBreaker sebelum mengirim POST kredensial.
       if (!_breaker.canAttempt(site.id)) {
         await _sites.updateAuthStatus(site.id, AuthStatus.manualActionRequired);
-        await _log(site.id, SessionEventType.circuitOpen,
-            'Circuit breaker OPEN pada HTTP form reauth.');
-        return const HttpFormReauthResult(
+        await _log(
+          site.id,
+          SessionEventType.circuitOpen,
+          l10n.hrHttpCircuitLog,
+        );
+        return HttpFormReauthResult(
           status: HttpFormReauthStatus.circuitOpen,
-          message: 'Circuit breaker OPEN.',
+          message: l10n.hrCircuitOpenMsg,
         );
       }
       _breaker.recordAttempt(site.id);
       await _sites.updateAuthStatus(site.id, AuthStatus.reauthInProgress);
-      await _log(
-          site.id, SessionEventType.reauthStart, 'Memulai HTTP form reauth.');
+      await _log(site.id, SessionEventType.reauthStart, l10n.hrHttpStartLog);
 
       // 3. Susun payload form: seluruh hidden input CSRF + kredensial.
       final payload = <String, String>{...form.hiddenFields};
@@ -173,10 +182,10 @@ class HttpFormReauthRunner {
       if (form.totpField != null) {
         final code = TotpHelper.generateCode(creds.totpSecret, timeMs: nowMs);
         if (code == null) {
-          await _markFailed(site.id, 'Kode TOTP diperlukan tetapi secret belum siap.');
-          return const HttpFormReauthResult(
+          await _markFailed(site.id, l10n.hrTotpNeedLog);
+          return HttpFormReauthResult(
             status: HttpFormReauthStatus.failed,
-            message: 'Secret TOTP tidak valid.',
+            message: l10n.hrTotpBadMsg,
           );
         }
         payload[form.totpField!] = code;
@@ -195,16 +204,16 @@ class HttpFormReauthRunner {
         client: client,
       );
       if (cancelToken?.isCancelled ?? false) {
-        return const HttpFormReauthResult(
+        return HttpFormReauthResult(
           status: HttpFormReauthStatus.failed,
-          message: 'Proses login dibatalkan.',
+          message: l10n.syncCancelledMsg,
         );
       }
       if (landed == null) {
-        await _markFailed(site.id, 'Pengiriman form login gagal.');
-        return const HttpFormReauthResult(
+        await _markFailed(site.id, l10n.hrSubmitFailHttpLog);
+        return HttpFormReauthResult(
           status: HttpFormReauthStatus.failed,
-          message: 'Gagal mengirim form.',
+          message: l10n.hrSubmitFailHttpMsg,
         );
       }
 
@@ -213,20 +222,20 @@ class HttpFormReauthRunner {
           _matchesLoginUrl(site, landed.uri.toString())) {
         await _markFailed(
           site.id,
-          'Login ditolak server (HTTP ${landed.statusCode}).',
+          l10n.hrLoginRejectedLog(landed.statusCode),
           httpStatus: landed.statusCode,
         );
-        return const HttpFormReauthResult(
+        return HttpFormReauthResult(
           status: HttpFormReauthStatus.failed,
-          message: 'Kredensial ditolak atau butuh verifikasi tambahan.',
+          message: l10n.hrLoginRejectedMsg,
         );
       }
 
       if (jar.isEmpty) {
-        await _markFailed(site.id, 'Cookie sesi baru tidak diterima.');
-        return const HttpFormReauthResult(
+        await _markFailed(site.id, l10n.hrCookieNotReceivedLog);
+        return HttpFormReauthResult(
           status: HttpFormReauthStatus.failed,
-          message: 'Cookie kosong pasca-login.',
+          message: l10n.hrEmptyCookieMsg,
         );
       }
 
@@ -291,12 +300,12 @@ class HttpFormReauthRunner {
       await _log(
         site.id,
         SessionEventType.reauthSuccess,
-        'HTTP form reauth berhasil.',
+        l10n.hrHttpSuccessLog,
         httpStatus: landed.statusCode,
       );
-      return const HttpFormReauthResult(
+      return HttpFormReauthResult(
         status: HttpFormReauthStatus.success,
-        message: 'Sesi dipulihkan via HTTP.',
+        message: l10n.hrHttpRestoredMsg,
       );
     } on DioException catch (e) {
       if (CancelToken.isCancel(e) || (cancelToken?.isCancelled ?? false)) {
@@ -306,9 +315,9 @@ class HttpFormReauthRunner {
         if (site.authStatus == AuthStatus.reauthInProgress) {
           await _sites.updateAuthStatus(site.id, revertStatus);
         }
-        return const HttpFormReauthResult(
+        return HttpFormReauthResult(
           status: HttpFormReauthStatus.failed,
-          message: 'Proses login dibatalkan.',
+          message: l10n.syncCancelledMsg,
         );
       }
       final revertStatus = site.authStatus == AuthStatus.active
@@ -320,18 +329,21 @@ class HttpFormReauthRunner {
       await _log(
         site.id,
         SessionEventType.reauthFail,
-        'Gagal jaringan saat HTTP reauth: ${LogSanitizer.sanitizeError(e.message ?? e.type.name)}',
+        l10n.kaNetworkFail(
+          LogSanitizer.sanitizeError(e.message ?? e.type.name),
+        ),
         httpStatus: e.response?.statusCode,
       );
       return HttpFormReauthResult(
         status: HttpFormReauthStatus.failed,
-        message: 'Koneksi ke SPADA terganggu (${e.type.name}). Coba lagi.',
+        isNetworkError: true,
+        message: l10n.hrNetworkInterrupted(e.type.name),
       );
     } catch (_) {
-      await _markFailed(site.id, 'Kesalahan tak terduga saat HTTP reauth.');
-      return const HttpFormReauthResult(
+      await _markFailed(site.id, l10n.hrUnexpectedErrLog);
+      return HttpFormReauthResult(
         status: HttpFormReauthStatus.failed,
-        message: 'Gagal memulihkan sesi.',
+        message: l10n.hrFailedRecoverMsg,
       );
     } finally {
       if (freshClientPerAttempt) {

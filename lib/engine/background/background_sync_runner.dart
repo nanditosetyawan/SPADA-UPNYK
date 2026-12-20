@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
 import '../../core/database/app_database.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/circuit_breaker.dart';
 import '../../core/security/log_sanitizer.dart';
 import '../../core/security/secure_vault_service.dart';
@@ -130,11 +131,12 @@ class BackgroundSyncRunner {
 
       vault.clearMemoryCache();
       final config = await vault.readSecurityConfig();
+      AppStrings.setCurrent(config.language);
       if (config.engineMode != WatchdogEngineMode.ecoSleep) {
         // Penjaga Ganda Anti-Bocor Mesin: saat pengguna memilih Cepat (10m)
         // atau Agresif (5m), JobScheduler tidak boleh ikut menembak SPADA.
         return (
-          summary: 'Mode Layanan Aktif - JobScheduler dilewati',
+          summary: AppStrings.current.bgJobSkippedActiveMode,
           nextWakeAtMs: 0,
           didNetworkSync: false,
         );
@@ -150,7 +152,7 @@ class BackgroundSyncRunner {
       final activeSites = await sitesRepo.getActive();
       if (activeSites.isEmpty) {
         return (
-          summary: 'Tidak ada situs aktif',
+          summary: AppStrings.current.bgNoActiveSites,
           nextWakeAtMs: 0,
           didNetworkSync: false,
         );
@@ -263,7 +265,7 @@ class BackgroundSyncRunner {
             await notifService.showManualActionRequired(
               siteId: latestSite.id,
               siteName: latestSite.name,
-              reason: 'Batas percobaan auto-login tercapai; butuh login manual.',
+              reason: AppStrings.current.bgAutoLoginLimit,
               targetUrl: latestSite.baseUrl,
             );
             return false;
@@ -521,7 +523,11 @@ class BackgroundSyncRunner {
 
       await telemetryRepo.captureAndSaveSnapshot(metricsChannel, force: true);
       return (
-        summary: '${activeSites.length} situs · $totalReqs req · $totalNotifs notif',
+        summary: AppStrings.current.bgSyncSummaryStats(
+          activeSites.length,
+          totalReqs,
+          totalNotifs,
+        ),
         nextWakeAtMs: earliestNextWakeMs,
         didNetworkSync: totalReqs > 0,
       );

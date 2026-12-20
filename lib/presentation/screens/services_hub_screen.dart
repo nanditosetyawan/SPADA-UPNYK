@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/skeleton_cascade_switcher.dart';
 import '../../data/models/power_telemetry.dart';
 import '../providers/app_providers.dart';
 import '../providers/service_status_provider.dart';
@@ -13,6 +15,7 @@ import '../widgets/app_icon.dart';
 import '../widgets/battery_history_chart_card.dart';
 import '../widgets/soft_bounce_refresh.dart';
 import '../widgets/soft_components.dart';
+import '../widgets/spada_skeleton.dart';
 import 'device_specs_screen.dart';
 
 /// Halaman `Menu 3: Layanan` yang langsung menampilkan grafik garis baterai
@@ -103,6 +106,7 @@ class _ServicesHubScreenState extends ConsumerState<ServicesHubScreen>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     ref.listen<int>(spadaTabProvider, (prev, next) {
       final active = next == 2;
       _syncPollingState(active);
@@ -133,14 +137,14 @@ class _ServicesHubScreenState extends ConsumerState<ServicesHubScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Layanan',
+                    l10n.navServices,
                     style: AppTextStyles.homeBrandTitle.copyWith(
                       color: context.palette.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Pemantauan baterai & sistem',
+                    l10n.servicesSubtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.bodyMedium.copyWith(
@@ -153,7 +157,7 @@ class _ServicesHubScreenState extends ConsumerState<ServicesHubScreen>
             const SizedBox(width: 12),
             SoftCircleIconButton(
               icon: AppIcons.sync,
-              tooltip: 'Muat ulang data baterai',
+              tooltip: l10n.reloadBatteryTooltip,
               busy: _reloading,
               spinWhenBusy: true,
               onPressed: _handleReload,
@@ -162,71 +166,136 @@ class _ServicesHubScreenState extends ConsumerState<ServicesHubScreen>
         ),
         const SizedBox(height: 18),
 
-        ...reportAsync.when(
-          loading: () => <Widget>[
-            SoftCard(
-              radius: AppRadii.cardRound,
-              padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const CircularProgressIndicator(),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Membaca telemetri baterai...',
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: context.palette.textSecondary,
+        SkeletonCascadeSwitcher(
+          isLoading: reportAsync.isLoading && !reportAsync.hasValue,
+          skeleton: const _ServicesLoadingSkeleton(),
+          child: reportAsync.when(
+            skipLoadingOnReload: true,
+            loading: () => const _ServicesLoadingSkeleton(),
+            error: (e, _) => StaggerCascadeItem(
+              index: 0,
+              child: SoftCard(
+                radius: AppRadii.cardRound,
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.telemetryUnavailable,
+                      style: AppTextStyles.cardTitle.copyWith(
+                        color: context.palette.textPrimary,
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      l10n.failedReadBattery(e),
+                      style: AppTextStyles.caption.copyWith(
+                        color: context.palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ],
-          error: (e, _) => <Widget>[
-            SoftCard(
-              radius: AppRadii.cardRound,
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Telemetri belum tersedia',
-                    style: AppTextStyles.cardTitle.copyWith(
-                      color: context.palette.textPrimary,
-                    ),
+            data: (report) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                // 1. Grafik Garis Baterai (Auto-Detek Pengisian + Interaktif 2-Seret)
+                StaggerCascadeItem(
+                  index: 0,
+                  child: BatteryHistoryChartCard(report: report),
+                ),
+                const SizedBox(height: 14),
+
+                // 2. Card Konsumsi Baterai (Estimasi, Proyeksi, CPU, Radio, WakeLock)
+                StaggerCascadeItem(
+                  index: 1,
+                  child: _BatteryConsumptionCard(
+                    report: report,
+                    serviceStatus: serviceStatus,
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Gagal membaca metrik baterai: $e',
-                    style: AppTextStyles.caption.copyWith(
-                      color: context.palette.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 14),
+
+                // 3. Card Aktivitas Sinkronisasi & Request (tanpa teks 24 jam)
+                StaggerCascadeItem(
+                  index: 2,
+                  child: _SyncActivityCard(report: report),
+                ),
+                const SizedBox(height: 18),
+
+                // 4. Tombol Check Perangkat di luar kartu (warna menyatu kanvas + shadow)
+                StaggerCascadeItem(
+                  index: 3,
+                  child: _CheckDeviceCanvasButton(onTap: _openDeviceSpecs),
+                ),
+              ],
             ),
-          ],
-          data: (report) => <Widget>[
-            // 1. Grafik Garis Baterai (Auto-Detek Pengisian + Interaktif 2-Seret)
-            BatteryHistoryChartCard(report: report),
-            const SizedBox(height: 14),
-
-            // 2. Card Konsumsi Baterai (Estimasi, Proyeksi, CPU, Radio, WakeLock)
-            _BatteryConsumptionCard(
-              report: report,
-              serviceStatus: serviceStatus,
-            ),
-            const SizedBox(height: 14),
-
-            // 3. Card Aktivitas Sinkronisasi & Request (tanpa teks 24 jam)
-            _SyncActivityCard(report: report),
-            const SizedBox(height: 18),
-
-            // 4. Tombol Check Perangkat di luar kartu (warna menyatu kanvas + shadow)
-            _CheckDeviceCanvasButton(onTap: _openDeviceSpecs),
-          ],
+          ),
         ),
       ],
+    );
+  }
+}
+
+class _ServicesLoadingSkeleton extends StatelessWidget {
+  const _ServicesLoadingSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SpadaShimmer(
+      key: ValueKey<String>('services-loading-skeleton'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SoftCard(
+            radius: AppRadii.cardRound,
+            padding: EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    SkeletonBox(width: 148, height: 15, radius: 6),
+                    Spacer(),
+                    SkeletonBox(width: 68, height: 24, radius: 12, soft: true),
+                  ],
+                ),
+                SizedBox(height: 16),
+                SkeletonBox(width: double.infinity, height: 136, radius: 14, soft: true),
+              ],
+            ),
+          ),
+          SizedBox(height: 14),
+          SoftCard(
+            radius: AppRadii.cardRound,
+            padding: EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBox(width: 164, height: 15, radius: 6),
+                SizedBox(height: 14),
+                SkeletonBox(width: 112, height: 26, radius: 8),
+                SizedBox(height: 10),
+                SkeletonBox(width: double.infinity, height: 42, radius: 10, soft: true),
+              ],
+            ),
+          ),
+          SizedBox(height: 14),
+          SoftCard(
+            radius: AppRadii.cardRound,
+            padding: EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBox(width: 154, height: 15, radius: 6),
+                SizedBox(height: 12),
+                SkeletonBox(width: 210, height: 12, radius: 6, soft: true),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -243,10 +312,11 @@ class _BatteryConsumptionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final live = report.liveSnapshot;
     final ignoringOpt = live?.ignoringBatteryOpt ?? false;
     final isEco = serviceStatus.engineMode == WatchdogEngineMode.ecoSleep;
-    final rating = _ratePower(report, ignoringOpt, p);
+    final rating = _ratePower(report, ignoringOpt, p, l10n);
 
     final badgeAccent = !p.isDark
         ? rating.accent
@@ -274,7 +344,7 @@ class _BatteryConsumptionCard extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Estimasi Konsumsi',
+                  l10n.estimatedUsageTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.sectionHeading.copyWith(
@@ -308,7 +378,10 @@ class _BatteryConsumptionCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 3),
                 child: Text(
-                  '~${report.estimatedBatteryPct.toStringAsFixed(2)}% dari ${report.batteryCapacityMah} mAh',
+                  l10n.fromBatteryCapacity(
+                    report.estimatedBatteryPct.toStringAsFixed(2),
+                    report.batteryCapacityMah,
+                  ),
                   style: AppTextStyles.caption.copyWith(color: p.textSecondary),
                 ),
               ),
@@ -331,7 +404,7 @@ class _BatteryConsumptionCard extends StatelessWidget {
                 Expanded(
                   flex: 4,
                   child: Text(
-                    'Proyeksi',
+                    l10n.projectionLabel,
                     style: AppTextStyles.caption.copyWith(
                       color: p.textSecondary,
                     ),
@@ -342,9 +415,11 @@ class _BatteryConsumptionCard extends StatelessWidget {
                   flex: 6,
                   child: Text(
                     report.projected24hMah == null
-                        ? 'Menunggu sampel ~5 mnt'
-                        : '~${report.projected24hMah!.toStringAsFixed(1)} mAh / hari '
-                            '(~${report.projected24hPct!.toStringAsFixed(2)}%)',
+                        ? l10n.waitingSampleHint
+                        : l10n.projectionPerDay(
+                            report.projected24hMah!.toStringAsFixed(1),
+                            report.projected24hPct!.toStringAsFixed(2),
+                          ),
                     textAlign: TextAlign.end,
                     style: AppTextStyles.caption.copyWith(
                       color: p.textPrimary,
@@ -357,29 +432,35 @@ class _BatteryConsumptionCard extends StatelessWidget {
           ),
           const Divider(height: 24),
           _PowerShareBar(
-            label: 'CPU Aktif',
-            detail: _formatDurationMs(report.effectiveCpuMs),
+            label: l10n.cpuActiveLabel,
+            detail: l10n.formatDurationCompact(report.effectiveCpuMs),
             mah: report.cpuMah,
             totalMah: report.totalEstimatedMah,
             color: p.accentBlueFg,
           ),
           const SizedBox(height: 12),
           _PowerShareBar(
-            label: 'Radio Jaringan',
-            detail:
-                '${report.totalNetworkBursts} bangun · ${_formatBytes(report.bestMeasuredRxBytes + report.bestMeasuredTxBytes)}',
+            label: l10n.networkRadioLabel,
+            detail: l10n.networkWakeBytes(
+              report.totalNetworkBursts,
+              _formatBytes(
+                report.bestMeasuredRxBytes + report.bestMeasuredTxBytes,
+              ),
+            ),
             mah: report.radioMah,
             totalMah: report.totalEstimatedMah,
             color: p.accentPurple,
           ),
           const SizedBox(height: 12),
           _PowerShareBar(
-            label: 'WakeLock Latar',
+            label: l10n.backgroundWakeLockLabel,
             detail: isEco && report.wakeLockFloorMah == 0
-                ? 'Deep Sleep aktif'
+                ? l10n.deepSleepActive
                 : (ignoringOpt
-                    ? '${_formatHours(report.watchdogActiveHours)} aktif'
-                    : 'Dibatasi OS'),
+                    ? l10n.activeDurationShort(
+                        l10n.formatHoursCompact(report.watchdogActiveHours),
+                      )
+                    : l10n.osRestricted),
             mah: report.wakeLockFloorMah,
             totalMah: report.totalEstimatedMah,
             color: p.isDark ? p.warningFg : AppColors.wakeLockBar,
@@ -393,31 +474,32 @@ class _BatteryConsumptionCard extends StatelessWidget {
     PowerReport24h r,
     bool ignoringOpt,
     AppPalette p,
+    AppStrings l10n,
   ) {
     final pct24 = r.projected24hPct ?? r.estimatedBatteryPct;
     if (!ignoringOpt && pct24 < 3.0) {
       return (
-        label: 'Sangat Irit',
+        label: l10n.effVeryLow,
         tone: StatusTone.success,
         accent: p.successFg,
       );
     }
     if (pct24 <= 4.0) {
       return (
-        label: 'Irit',
+        label: l10n.effLow,
         tone: StatusTone.success,
         accent: p.successFg,
       );
     }
     if (pct24 <= 9.0) {
       return (
-        label: 'Sedang',
+        label: l10n.effModerate,
         tone: StatusTone.warning,
         accent: p.warningFg,
       );
     }
     return (
-      label: 'Tinggi',
+      label: l10n.effHigh,
       tone: StatusTone.danger,
       accent: p.dangerFg,
     );
@@ -502,10 +584,11 @@ class _SyncActivityCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final totalBursts = report.wifiEvents + report.mobileEvents;
     final mobPct = totalBursts > 0
-        ? ((report.mobileEvents * 100) / totalBursts).toStringAsFixed(0)
-        : '0';
+        ? ((report.mobileEvents * 100) / totalBursts).round()
+        : 0;
 
     return SoftCard(
       radius: AppRadii.cardRound,
@@ -524,7 +607,7 @@ class _SyncActivityCard extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Aktivitas Sinkronisasi & Request',
+                  l10n.syncActivityTitle,
                   style: AppTextStyles.sectionHeading.copyWith(
                     color: p.textPrimary,
                   ),
@@ -533,24 +616,31 @@ class _SyncActivityCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          _MetricRow('Keep-Alive Sesi', '${report.keepAliveReqs} ping'),
-          _MetricRow('Polling Notifikasi', '${report.restPollReqs} poll'),
+          _MetricRow(l10n.keepAliveLabel, '${report.keepAliveReqs} ping'),
+          _MetricRow(l10n.notifPollLabel, '${report.restPollReqs} poll'),
           _MetricRow(
-            'Scan SPADA',
-            '${report.academicSyncCycles} siklus (${report.academicHttpReqs} req)',
+            l10n.spadaScanLabel,
+            l10n.scanCyclesStats(
+              report.academicSyncCycles,
+              report.academicHttpReqs,
+            ),
           ),
           _MetricRow(
-            'Pengingat Lokal',
-            '${report.reminderEvals} kali cek',
+            l10n.localRemindersLabel,
+            l10n.reminderChecksCount(report.reminderEvals),
           ),
-          _MetricRow('Auto Re-Auth Sesi', '${report.reauthReqs} kali'),
+          _MetricRow(l10n.autoReauthLabel, l10n.timesCount(report.reauthReqs)),
           _MetricRow(
-            'Durasi Layanan',
-            _formatHours(report.watchdogActiveHours),
+            l10n.serviceUptimeLabel,
+            l10n.formatHoursCompact(report.watchdogActiveHours),
           ),
           _MetricRow(
-            'Wi-Fi & Seluler',
-            '${report.wifiEvents} Wi-Fi · ${report.mobileEvents} Seluler ($mobPct%)',
+            l10n.wifiCellularLabel,
+            l10n.wifiMobileSummary(
+              report.wifiEvents,
+              report.mobileEvents,
+              mobPct,
+            ),
           ),
         ],
       ),
@@ -600,7 +690,7 @@ class _CheckDeviceCanvasButton extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Check Perangkat',
+                    context.l10n.checkDeviceBtn,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.cardTitle.copyWith(
@@ -667,20 +757,4 @@ String _formatBytes(int bytes) {
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024.0).toStringAsFixed(1)} KB';
   return '${(bytes / (1024.0 * 1024.0)).toStringAsFixed(2)} MB';
-}
-
-String _formatDurationMs(int ms) {
-  if (ms <= 0) return '0 dtk';
-  if (ms < 1000) return '$ms ms';
-  final secs = ms / 1000.0;
-  if (secs < 60) return '${secs.toStringAsFixed(1)} dtk';
-  final mins = (secs / 60).floor();
-  final remSec = (secs % 60).round();
-  return '${mins}m ${remSec}d';
-}
-
-String _formatHours(double hours) {
-  if (hours <= 0.0) return '0 mnt';
-  if (hours < 1.0) return '${(hours * 60).round()} mnt';
-  return '${hours.toStringAsFixed(1)} jam';
 }

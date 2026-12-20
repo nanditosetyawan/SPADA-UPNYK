@@ -9,6 +9,7 @@ import 'package:flutter_background_service/flutter_background_service.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/notification_channels.dart';
 import '../../core/database/app_database.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/circuit_breaker.dart';
 import '../../core/security/log_sanitizer.dart';
 import '../../core/security/secure_vault_service.dart';
@@ -65,8 +66,8 @@ class WatchdogService {
           autoStartOnBoot: true,
           isForegroundMode: true,
           notificationChannelId: NotificationChannels.serviceChannelId,
-          initialNotificationTitle: 'WebVault aktif',
-          initialNotificationContent: 'Menyiapkan pemantauan sesi...',
+          initialNotificationTitle: AppStrings.current.bgServiceActiveTitle,
+          initialNotificationContent: AppStrings.current.bgServicePreparing,
           foregroundServiceNotificationId:
               NotificationChannels.serviceNotificationId,
           foregroundServiceTypes: const <AndroidForegroundType>[
@@ -438,7 +439,7 @@ class WatchdogService {
           }
         }
 
-        emitStatus('${latest.name}: memulihkan sesi...');
+        emitStatus(AppStrings.current.bgSiteRestoring(latest.name));
 
         final sw = Stopwatch()..start();
         // Jalur utama: HTTP form reauth murni via Dio (aman tanpa Activity).
@@ -455,7 +456,7 @@ class WatchdogService {
           try {
             await notifService.cancelManualActionRequired(latest.id);
           } catch (_) {}
-          emitStatus('${latest.name}: sesi dipulihkan');
+          emitStatus(AppStrings.current.bgSiteRestored(latest.name));
           if (latest.notificationMode == NotificationMode.websocket) {
             poller.startWebSocket(latest);
           }
@@ -488,7 +489,7 @@ class WatchdogService {
             try {
               await notifService.cancelManualActionRequired(latest.id);
             } catch (_) {}
-            emitStatus('${latest.name}: sesi dipulihkan');
+            emitStatus(AppStrings.current.bgSiteRestored(latest.name));
             if (latest.notificationMode == NotificationMode.websocket) {
               poller.startWebSocket(latest);
             }
@@ -499,11 +500,11 @@ class WatchdogService {
             siteId: latest.id,
             siteName: latest.name,
             reason: webRes.status == HeadlessReauthStatus.circuitOpen
-                ? 'Batas percobaan auto-login tercapai'
+                ? AppStrings.current.bgAutoLoginLimit
                 : webRes.message,
             targetUrl: latest.baseUrl,
           );
-          emitStatus('${latest.name}: login manual dibutuhkan');
+          emitStatus(AppStrings.current.bgSiteManualNeeded(latest.name));
           return;
         }
 
@@ -512,11 +513,11 @@ class WatchdogService {
           siteId: latest.id,
           siteName: latest.name,
           reason: httpRes.status == HttpFormReauthStatus.circuitOpen
-              ? 'Batas percobaan auto-login tercapai'
+              ? AppStrings.current.bgAutoLoginLimit
               : httpRes.message,
           targetUrl: latest.baseUrl,
         );
-        emitStatus('${latest.name}: login manual dibutuhkan');
+        emitStatus(AppStrings.current.bgSiteManualNeeded(latest.name));
       } finally {
         recovering.remove(site.id);
       }
@@ -552,12 +553,12 @@ class WatchdogService {
           // Masih dalam jendela cooldown mode pilihan: jangan bocor ping dini.
           continue;
         }
-        emitStatus('Jaringan berubah ($label); memeriksa sesi...');
+        emitStatus(AppStrings.current.bgNetworkChangedStatus(label));
         try {
           await sessionLogRepo.add(
             siteId: s.id,
             type: SessionEventType.networkChange,
-            message: 'Perpindahan jaringan ke $label; verifikasi sesi.',
+            message: AppStrings.current.bgNetworkChangedLog(label),
           );
         } catch (_) {}
         final outcome = await keepAlive.ping(s);
@@ -587,12 +588,13 @@ class WatchdogService {
       vault.clearMemoryCache();
       try {
         final sec = await vault.readSecurityConfig();
+        AppStrings.setCurrent(sec.language);
         if (sec.engineMode != WatchdogEngineMode.foreground) {
           disposed = true;
           await netMonitor.stop();
           await poller.dispose();
           sharedDio.close(force: true);
-          emitStatus('Beralih ke Mode Hemat', siteCount: 0);
+          emitStatus(AppStrings.current.bgSwitchedEco, siteCount: 0);
           await service.stopSelf();
           return;
         }
@@ -603,7 +605,9 @@ class WatchdogService {
       try {
         activeSites = await sitesRepo.getActive();
       } catch (e) {
-        emitStatus('Gagal memuat profil situs: ${LogSanitizer.sanitizeError(e)}');
+        emitStatus(
+          AppStrings.current.bgLoadProfileFailed(LogSanitizer.sanitizeError(e)),
+        );
         return;
       }
 
@@ -633,7 +637,18 @@ class WatchdogService {
           },
           recordTelemetry: recordTelemetry,
           onExpired: recoverSession,
-          onPingOk: (s) => emitStatus('${s.name}: ping aktif (${batteryMode.label})'),
+          onPingOk: (s) {
+            final l10n = AppStrings.current;
+            final modeLabel = l10n.isEn
+                ? switch (batteryMode) {
+                    WatchdogBatteryMode.saver => 'Eco (30m)',
+                    WatchdogBatteryMode.balanced => 'Balanced (15m)',
+                    WatchdogBatteryMode.fast10m => 'Fast (10m)',
+                    WatchdogBatteryMode.realtime => 'Aggressive (5m)',
+                  }
+                : batteryMode.label;
+            emitStatus(l10n.bgPingActive(s.name, modeLabel));
+          },
           onAcademicSynced: (s) => service.invoke(
             eventAcademicUpdated,
             <String, dynamic>{
@@ -646,9 +661,18 @@ class WatchdogService {
         runner.start();
       }
 
+      final l10n = AppStrings.current;
+      final modeShort = l10n.isEn
+          ? switch (batteryMode) {
+              WatchdogBatteryMode.saver => 'Eco (30m)',
+              WatchdogBatteryMode.balanced => 'Balanced (15m)',
+              WatchdogBatteryMode.fast10m => 'Fast (10m)',
+              WatchdogBatteryMode.realtime => 'Aggressive (5m)',
+            }
+          : batteryMode.label;
       final summary = activeSites.isEmpty
-          ? 'Tidak ada situs aktif.'
-          : 'Memantau ${activeSites.length} situs · ${batteryMode.label}';
+          ? l10n.bgNoActiveSites
+          : l10n.bgMonitoringSites(activeSites.length, modeShort);
       await updateForegroundText(summary);
       emitStatus(summary, siteCount: activeSites.length);
     }
@@ -666,7 +690,7 @@ class WatchdogService {
       if (siteId == null || siteId.isEmpty) return;
       breaker.reset(siteId);
       unawaited(sitesRepo.updateAuthStatus(siteId, AuthStatus.active));
-      emitStatus('Circuit breaker direset.');
+      emitStatus(AppStrings.current.bgCircuitBreakerReset);
     });
 
     service.on(cmdSyncAcademic).listen((event) {
@@ -688,7 +712,7 @@ class WatchdogService {
       await poller.dispose();
       sharedDio.close(force: true);
       // Jangan memanggil db.close() agar Main UI Isolate tidak terkena database_closed.
-      emitStatus('Layanan dihentikan', siteCount: 0);
+      emitStatus(AppStrings.current.bgServiceStopped, siteCount: 0);
       await service.stopSelf();
     });
 

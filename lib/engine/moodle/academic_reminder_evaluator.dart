@@ -1,5 +1,6 @@
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/notification_channels.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../../data/models/attendance_schedule.dart';
 import '../../data/models/attendance_session.dart';
@@ -352,14 +353,17 @@ class AcademicReminderEvaluator {
           trigger5h > nowMs + 5000 &&
           trigger5h <= horizonMs) {
         expectedAlarmIds.add(id5h);
+        final l10n = AppStrings.current;
         await _schedule(
           id: id5h,
           triggerAtMs: trigger5h,
           kind: 'deadline',
           soundResourceName: sound5h,
-          title: '5 Jam Menuju Deadline · ${entry.course.fullname}',
-          body:
-              '${entry.item.title} (${entry.pendingCountInCourse} tugas belum dikumpulkan).',
+          title: '${l10n.notifDeadlineSoonTitle} · ${entry.course.fullname}',
+          body: l10n.notifDeadlinePendingCount(
+            entry.item.title,
+            entry.pendingCountInCourse,
+          ),
           siteId: site.id,
           targetUrl: entry.item.itemUrl ?? entry.course.viewUrl,
           courseId: entry.course.id,
@@ -375,13 +379,14 @@ class AcademicReminderEvaluator {
           dueAt > nowMs + 5000 &&
           dueAt <= horizonMs) {
         expectedAlarmIds.add(idClosed);
+        final l10n = AppStrings.current;
         await _schedule(
           id: idClosed,
           triggerAtMs: dueAt,
           kind: 'deadline',
           soundResourceName: soundClosed,
-          title: 'Deadline Ditutup · ${entry.course.fullname}',
-          body: '${entry.item.title} baru saja melewati batas waktu pengumpulan.',
+          title: '${l10n.notifDeadlineClosedTitle} · ${entry.course.fullname}',
+          body: l10n.notifDeadlineExpiredBody(entry.item.title),
           siteId: site.id,
           targetUrl: entry.item.itemUrl ?? entry.course.viewUrl,
           courseId: entry.course.id,
@@ -461,14 +466,14 @@ class AcademicReminderEvaluator {
         expectedAlarmIds.add(idOpen);
         final timeRange =
             '${_formatClock(s.startAt)} - ${_formatClock(s.endAt)}';
+        final l10n = AppStrings.current;
         await _schedule(
           id: idOpen,
           triggerAtMs: s.startAt,
           kind: 'attendance',
           soundResourceName: sound,
-          title: 'Presensi Dibuka · ${course.fullname}',
-          body:
-              '${s.description} ($timeRange) aktif. Ketuk untuk isi kehadiran.',
+          title: '${l10n.notifAttendanceOpenTitle} · ${course.fullname}',
+          body: l10n.notifAttendanceOpenBody(s.description, timeRange),
           siteId: site.id,
           targetUrl: target,
           courseId: course.id,
@@ -527,15 +532,21 @@ class AcademicReminderEvaluator {
             sched.lastNotifiedDate != dayYmd &&
             leadMs > nowMs + 5000) {
           expectedAlarmIds.add(idLead);
+          final l10n = AppStrings.current;
           await _schedule(
             id: idLead,
             triggerAtMs: leadMs,
             kind: 'attendance',
             soundResourceName: sound,
-            title:
-                'Presensi ${course.fullname} (${sched.leadMinutes} mnt lagi)',
-            body:
-                'Jadwal ${sched.weekdayName} ${sched.timeRangeLabel}${cleanLabel.isNotEmpty ? ', $cleanLabel' : ''}.',
+            title: l10n.notifScheduleSoonTitle(
+              course.fullname,
+              sched.leadMinutes,
+            ),
+            body: l10n.notifScheduleSoonBody(
+              sched.weekdayName,
+              sched.timeRangeLabel,
+              cleanLabel,
+            ),
             siteId: site.id,
             targetUrl: target,
             courseId: course.id,
@@ -547,14 +558,14 @@ class AcademicReminderEvaluator {
 
         if (sched.lastOpenNotifiedDate != dayYmd && openMs > nowMs + 5000) {
           expectedAlarmIds.add(idOpen);
+          final l10n = AppStrings.current;
           await _schedule(
             id: idOpen,
             triggerAtMs: openMs,
             kind: 'attendance',
             soundResourceName: sound,
-            title: 'Jam Presensi ${course.fullname}',
-            body:
-                'Jadwal ${sched.timeRangeLabel} sedang berlangsung. Ketuk untuk membuka SPADA.',
+            title: '${l10n.notifAttendanceClassTimePrefix} ${course.fullname}',
+            body: l10n.notifScheduleNowBody(sched.timeRangeLabel),
             siteId: site.id,
             targetUrl: target,
             courseId: course.id,
@@ -607,16 +618,21 @@ class AcademicReminderEvaluator {
         final nid = deadline5hId(item.id);
         await _cancel(nid);
         final remMs = dueAt - nowMs;
+        final l10n = AppStrings.current;
         final hours = remMs ~/ 3600000;
         final mins = (remMs % 3600000) ~/ 60000;
-        final remLabel = hours > 0 ? '${hours}j ${mins}m' : '${mins}m';
+        final remLabel =
+            hours > 0 ? '${hours}${l10n.isEn ? 'h' : 'j'} ${mins}m' : '${mins}m';
         await _notify(
           id: nid,
           kind: 'deadline',
           soundResourceName: deadlineSoonSound,
-          title: '5 Jam Menuju Deadline · ${course.fullname}',
-          body:
-              '${item.title}, sisa $remLabel (${t.pendingCountInCourse} tugas belum dikumpulkan).',
+          title: '${l10n.notifDeadlineSoonTitle} · ${course.fullname}',
+          body: l10n.notifDeadlineUrgentRem(
+            item.title,
+            remLabel,
+            t.pendingCountInCourse,
+          ),
           siteId: site.id,
           targetUrl: item.itemUrl ?? course.viewUrl,
           courseId: course.id,
@@ -627,7 +643,7 @@ class AcademicReminderEvaluator {
         await _repo.markTask5hReminded(item.id, nowMs);
         await _log(
           site.id,
-          'Pengingat H-5 jam dikirim: ${course.fullname} - ${item.title}.',
+          l10n.evalLog5hSent(course.fullname, item.title),
         );
         count++;
       } else if (nowMs >= dueAt && item.remindedClosedAt == null) {
@@ -636,12 +652,13 @@ class AcademicReminderEvaluator {
         final recentlyClosed =
             (nowMs - dueAt) <= const Duration(hours: 6).inMilliseconds;
         if (recentlyClosed || item.firstSeenAt < dueAt) {
+          final l10n = AppStrings.current;
           await _notify(
             id: nid,
             kind: 'deadline',
             soundResourceName: deadlineClosedSound,
-            title: 'Deadline Ditutup · ${course.fullname}',
-            body: '${item.title} baru saja melewati batas waktu pengumpulan.',
+            title: '${l10n.notifDeadlineClosedTitle} · ${course.fullname}',
+            body: l10n.notifDeadlineExpiredBody(item.title),
             siteId: site.id,
             targetUrl: item.itemUrl ?? course.viewUrl,
             courseId: course.id,
@@ -651,7 +668,7 @@ class AcademicReminderEvaluator {
           );
           await _log(
             site.id,
-            'Notifikasi deadline ditutup: ${course.fullname} - ${item.title}.',
+            l10n.evalLogClosedSent(course.fullname, item.title),
           );
           count++;
         }
@@ -685,12 +702,13 @@ class AcademicReminderEvaluator {
           nowMs < s.startAt &&
           s.remindedLeadAt == null) {
         final minsLeft = ((s.startAt - nowMs) / 60000).ceil();
+        final l10n = AppStrings.current;
         await _notify(
           id: attendanceSessionLeadId(s.id),
           kind: 'attendance',
           soundResourceName: sound,
-          title: 'Presensi Segera Buka · ${course.fullname}',
-          body: '${s.description} dibuka dalam ~$minsLeft menit.',
+          title: '${l10n.notifAttendanceSoonTitle} · ${course.fullname}',
+          body: l10n.notifAttendanceSoonBody(s.description, minsLeft),
           siteId: site.id,
           targetUrl: target,
           courseId: course.id,
@@ -701,7 +719,7 @@ class AcademicReminderEvaluator {
         await _repo.markAttendanceSessionLeadReminded(s.id, nowMs);
         await _log(
           site.id,
-          'Pengingat presensi ${course.fullname} ($minsLeft mnt lagi).',
+          l10n.evalLogAttLead(course.fullname, minsLeft),
         );
         count++;
       }
@@ -709,12 +727,13 @@ class AcademicReminderEvaluator {
       if ((s.canSubmitNow || s.isOpenAt(nowMs)) && s.remindedOpenAt == null) {
         final timeRange =
             '${_formatClock(s.startAt)} - ${_formatClock(s.endAt)}';
+        final l10n = AppStrings.current;
         await _notify(
           id: attendanceSessionOpenId(s.id),
           kind: 'attendance',
           soundResourceName: sound,
-          title: 'Presensi Dibuka · ${course.fullname}',
-          body: '${s.description} ($timeRange) aktif. Ketuk untuk isi kehadiran.',
+          title: '${l10n.notifAttendanceOpenTitle} · ${course.fullname}',
+          body: l10n.notifAttendanceOpenBody(s.description, timeRange),
           siteId: site.id,
           targetUrl: target,
           courseId: course.id,
@@ -792,13 +811,17 @@ class AcademicReminderEvaluator {
           nowMin < sched.startMinute &&
           sched.lastNotifiedDate != todayYmd) {
         final minsLeft = sched.startMinute - nowMin;
+        final l10n = AppStrings.current;
         await _notify(
           id: attendanceScheduleLeadId(sched.id, todayYmd),
           kind: 'attendance',
           soundResourceName: sound,
-          title: 'Presensi ${course.fullname} ($minsLeft mnt lagi)',
-          body:
-              'Jadwal ${sched.weekdayName} ${sched.timeRangeLabel}${cleanLabel.isNotEmpty ? ', $cleanLabel' : ''}.',
+          title: l10n.notifScheduleSoonTitle(course.fullname, minsLeft),
+          body: l10n.notifScheduleSoonBody(
+            sched.weekdayName,
+            sched.timeRangeLabel,
+            cleanLabel,
+          ),
           siteId: site.id,
           targetUrl: target,
           courseId: course.id,
@@ -811,13 +834,13 @@ class AcademicReminderEvaluator {
       if (nowMin >= sched.startMinute &&
           nowMin <= sched.endMinute &&
           sched.lastOpenNotifiedDate != todayYmd) {
+        final l10n = AppStrings.current;
         await _notify(
           id: attendanceScheduleOpenId(sched.id, todayYmd),
           kind: 'attendance',
           soundResourceName: sound,
-          title: 'Jam Presensi ${course.fullname}',
-          body:
-              'Jadwal ${sched.timeRangeLabel} sedang berlangsung. Ketuk untuk membuka SPADA.',
+          title: '${l10n.notifAttendanceClassTimePrefix} ${course.fullname}',
+          body: l10n.notifScheduleNowBody(sched.timeRangeLabel),
           siteId: site.id,
           targetUrl: target,
           courseId: course.id,

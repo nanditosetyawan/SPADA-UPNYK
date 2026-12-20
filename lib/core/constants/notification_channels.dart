@@ -1,5 +1,6 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../l10n/app_strings.dart';
 import '../utils/hash_utils.dart';
 
 /// Definisi kanal notifikasi sistem dan aset audio bawaan maupun kustom.
@@ -105,10 +106,11 @@ abstract final class NotificationChannels {
     if (customLabels != null && customLabels.containsKey(s)) {
       return customLabels[s]!;
     }
-    if (s == soundDefault) return 'Bawaan (Default)';
-    if (s == soundUrgent) return 'Mendesak (Urgent)';
-    if (s == soundMessage) return 'Pesan (Ringan)';
-    if (isCustomUri(s)) return 'Audio Kustom';
+    final l10n = AppStrings.current;
+    if (s == soundDefault) return l10n.soundDefaultLabel;
+    if (s == soundUrgent) return l10n.soundUrgentLabel;
+    if (s == soundMessage) return l10n.soundLightLabel;
+    if (isCustomUri(s)) return l10n.soundCustomLabel;
     return s;
   }
 

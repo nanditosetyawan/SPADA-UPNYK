@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/skeleton_cascade_switcher.dart';
 import '../../data/models/attendance_session.dart';
 import '../../data/models/course_item.dart';
 import '../../data/models/site_course.dart';
@@ -71,7 +73,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
       return (
         ok: false,
         authExpired: false,
-        errorMessage: 'Sedang memproses perubahan status...',
+        errorMessage: context.l10n.processingChange,
       );
     }
     setState(() => _togglingTaskIds.add(item.id));
@@ -120,6 +122,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
       ),
     );
     if (!mounted || confirmed != true) return;
+    final l10n = context.l10n;
     _snackAutoHideTimer?.cancel();
     _snackAutoHideTimer = showAutoDismissSnackBar(
       ScaffoldMessenger.maybeOf(context),
@@ -127,8 +130,8 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
       snackBar: SnackBar(
         content: Text(
           nextCompleted
-              ? '"${item.title}" ditandai selesai di SPADA.'
-              : 'Tanda selesai "${item.title}" dibatalkan.',
+              ? l10n.snackTaskMarkedDone(item.title)
+              : l10n.snackTaskUnmarked(item.title),
         ),
       ),
     );
@@ -179,7 +182,11 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
         );
       } else if (!res.ok && !silentOnAuthError) {
         messenger.showSnackBar(
-          SnackBar(content: Text(res.errorMessage ?? 'Gagal memuat isi matkul.')),
+          SnackBar(
+            content: Text(
+              res.errorMessage ?? context.l10n.failedLoadCourseContent,
+            ),
+          ),
         );
       }
     } finally {
@@ -196,6 +203,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
         ref: ref,
         site: site,
         targetUrl: url,
+        openTargetAfterLogin: true,
       );
       return;
     }
@@ -233,6 +241,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
     final activeSite = account?.site ?? widget.site;
     final isLoggedIn = _canInteractiveNavigate(account, activeSite);
     final p = context.palette;
+    final l10n = context.l10n;
     final detailAsync = ref.watch(courseDetailProvider(widget.courseId));
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
@@ -241,57 +250,71 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
       body: Column(
         children: [
           SoftSubPageHeader(
-            title: 'Detail Mata Kuliah',
+            title: l10n.courseDetailTitle,
             trailing: SoftCircleIconButton(
               icon: AppIcons.sync,
-              tooltip: 'Muat materi & tugas matkul ini',
+              tooltip: l10n.syncThisCourseTooltip,
               busy: _syncing,
               spinWhenBusy: true,
               onPressed: _syncing ? null : () => _syncCourse(),
             ),
           ),
           Expanded(
-            child: detailAsync.when(
-              loading: () => const CourseDetailPageSkeleton(),
-              error: (e, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: _EditorialSurfaceCard(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Gagal memuat: $e',
-                          textAlign: TextAlign.center,
+            child: SkeletonCascadeSwitcher(
+              isLoading: detailAsync.isLoading && !detailAsync.hasValue,
+              skeleton: const CourseDetailPageSkeleton(),
+              child: detailAsync.when(
+                skipLoadingOnReload: true,
+                loading: () => const SizedBox.shrink(),
+                error: (e, _) => StaggerCascadeItem(
+                  index: 0,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: _EditorialSurfaceCard(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              l10n.failedLoadWithErr(e),
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.body.copyWith(
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            _CourseActionButton(
+                              label: l10n.retry,
+                              icon: AppIcons.sync,
+                              primary: true,
+                              onTap: () async {
+                                await ref.read(appDatabaseProvider).reopen();
+                                ref.invalidate(
+                                  courseDetailProvider(widget.courseId),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                data: (data) {
+                  if (data == null) {
+                    return StaggerCascadeItem(
+                      index: 0,
+                      child: Center(
+                        child: Text(
+                          l10n.courseNotFound,
                           style: AppTextStyles.body.copyWith(
                             color: p.textPrimary,
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        _CourseActionButton(
-                          label: 'Coba lagi',
-                          icon: AppIcons.sync,
-                          primary: true,
-                          onTap: () async {
-                            await ref.read(appDatabaseProvider).reopen();
-                            ref.invalidate(courseDetailProvider(widget.courseId));
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              data: (data) {
-                if (data == null) {
-                  return Center(
-                    child: Text(
-                      'Mata kuliah tidak ditemukan.',
-                      style: AppTextStyles.body.copyWith(color: p.textPrimary),
-                    ),
-                  );
-                }
+                      ),
+                    );
+                  }
                 final c = data.course;
                 if (c.baselineSyncedAt == null && !_autoSynced) {
                   _autoSynced = true;
@@ -344,14 +367,16 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                     AppSpacing.subPageBottomPadding(context),
                   ),
                   children: [
-                    _CourseHeroCard(
-                      course: c,
-                      accentColor: resolvedAccent,
-                      onOpenCourse: () => _openBrowser(context, c.viewUrl),
-                      onOpenAttendance: c.attendanceUrl == null
-                          ? null
-                          : () => _openBrowser(context, c.attendanceUrl!),
-                      onOpenGrades: () {
+                    StaggerCascadeItem(
+                      index: 0,
+                      child: _CourseHeroCard(
+                        course: c,
+                        accentColor: resolvedAccent,
+                        onOpenCourse: () => _openBrowser(context, c.viewUrl),
+                        onOpenAttendance: c.attendanceUrl == null
+                            ? null
+                            : () => _openBrowser(context, c.attendanceUrl!),
+                        onOpenGrades: () {
                         if (!isLoggedIn) {
                           unawaited(
                             showSpadaLoginRequiredDialog(
@@ -413,87 +438,130 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                         );
                       },
                     ),
+                    ),
                     if (_syncing &&
                         data.items.isEmpty &&
-                        data.sessions.isEmpty) ...[
-                      const CourseDetailContentSkeleton(),
-                    ] else ...[
+                        data.sessions.isEmpty)
+                      const CourseDetailContentSkeleton()
+                    else ...[
                       if (data.sessions.isNotEmpty) ...[
                         const SizedBox(height: 14),
-                        _DetectedSessionsCard(
-                          sessions: data.sessions,
-                          onOpenSessionUrl: (url) => _openBrowser(context, url),
+                        StaggerCascadeItem(
+                          key: const ValueKey<String>(
+                            'course_detail_sessions_cascade',
+                          ),
+                          index: 1,
+                          child: _DetectedSessionsCard(
+                            sessions: data.sessions,
+                            onOpenSessionUrl: (url) =>
+                                _openBrowser(context, url),
+                          ),
                         ),
                       ],
                       const SizedBox(height: 22),
-                      SectionHeadingRow(
-                        title: 'Tugas & Kuis',
-                        metaText: pendingTasks > 0
-                            ? '($pendingTasks belum selesai)'
-                            : null,
+                      StaggerCascadeItem(
+                        key: const ValueKey<String>(
+                          'course_detail_tasks_heading_cascade',
+                        ),
+                        index: 2,
+                        child: SectionHeadingRow(
+                          title: l10n.tasksAndQuizzes,
+                          metaText: pendingTasks > 0
+                              ? l10n.pendingTasksMeta(pendingTasks)
+                              : null,
+                        ),
                       ),
                       const SizedBox(height: 8),
                       if (tasks.isEmpty)
-                        _EditorialSurfaceCard(
-                          padding: const EdgeInsets.all(18),
-                          child: Text(
-                            'Belum ada tugas atau kuis.',
-                            style: AppTextStyles.body.copyWith(
-                              color: p.textPrimary,
+                        StaggerCascadeItem(
+                          key: const ValueKey<String>(
+                            'course_detail_empty_tasks_cascade',
+                          ),
+                          index: 3,
+                          child: _EditorialSurfaceCard(
+                            padding: const EdgeInsets.all(18),
+                            child: Text(
+                              l10n.noTasksOrQuizzes,
+                              style: AppTextStyles.body.copyWith(
+                                color: p.textPrimary,
+                              ),
                             ),
                           ),
                         )
                       else
-                        for (final t in tasks)
-                          PriorityDeadlineCard(
-                            key: ValueKey<String>('detail_task_card_${t.id}'),
-                            entry: CourseTaskWithCourse(
-                              course: c,
-                              item: t,
-                              pendingCountInCourse: pendingTasks,
+                        for (var ti = 0; ti < tasks.length; ti++)
+                          StaggerCascadeItem(
+                            key: ValueKey<String>(
+                              'detail_task_cascade_${tasks[ti].id}',
                             ),
-                            nowMs: nowMs,
-                            showCourseName: false,
-                            compact: true,
-                            onTap: () =>
-                                _openBrowser(context, t.itemUrl ?? c.viewUrl),
-                            onLongPress: canShowManualDoneToggle(t)
-                                ? (cardRect) => isLoggedIn
-                                    ? unawaited(
-                                        _openTaskFocusOverlay(
-                                          c,
-                                          t,
-                                          pendingCount: pendingTasks,
-                                          nowMs: nowMs,
-                                          cardRect: cardRect,
-                                        ),
-                                      )
-                                    : unawaited(
-                                        showSpadaLoginRequiredDialog(
-                                          context: context,
-                                          ref: ref,
-                                          site: activeSite,
-                                        ),
-                                      )
-                                : null,
+                            index: 3 + ti,
+                            child: PriorityDeadlineCard(
+                              key: ValueKey<String>(
+                                'detail_task_card_${tasks[ti].id}',
+                              ),
+                              entry: CourseTaskWithCourse(
+                                course: c,
+                                item: tasks[ti],
+                                pendingCountInCourse: pendingTasks,
+                              ),
+                              nowMs: nowMs,
+                              showCourseName: false,
+                              compact: true,
+                              onTap: () => _openBrowser(
+                                context,
+                                tasks[ti].itemUrl ?? c.viewUrl,
+                              ),
+                              onLongPress: canShowManualDoneToggle(tasks[ti])
+                                  ? (cardRect) => isLoggedIn
+                                      ? unawaited(
+                                          _openTaskFocusOverlay(
+                                            c,
+                                            tasks[ti],
+                                            pendingCount: pendingTasks,
+                                            nowMs: nowMs,
+                                            cardRect: cardRect,
+                                          ),
+                                        )
+                                      : unawaited(
+                                          showSpadaLoginRequiredDialog(
+                                            context: context,
+                                            ref: ref,
+                                            site: activeSite,
+                                          ),
+                                        )
+                                  : null,
+                            ),
                           ),
                       const SizedBox(height: 20),
-                      SectionHeadingRow(
-                        title: 'Materi Kuliah',
-                        metaText: materials.isEmpty
-                            ? null
-                            : '(${materials.length})',
+                      StaggerCascadeItem(
+                        key: const ValueKey<String>(
+                          'course_detail_materials_heading_cascade',
+                        ),
+                        index: 3 + tasks.length.clamp(1, 2),
+                        child: SectionHeadingRow(
+                          title: l10n.courseMaterialsTitle,
+                          metaText: materials.isEmpty
+                              ? null
+                              : '(${materials.length})',
+                        ),
                       ),
                       const SizedBox(height: 8),
-                      _MaterialsList(
-                        materials: materials,
-                        onOpenMaterial: (it) =>
-                            _openBrowser(context, it.itemUrl ?? c.viewUrl),
+                      StaggerCascadeItem(
+                        key: const ValueKey<String>(
+                          'course_detail_materials_list_cascade',
+                        ),
+                        index: 4 + tasks.length.clamp(1, 2),
+                        child: _MaterialsList(
+                          materials: materials,
+                          onOpenMaterial: (it) =>
+                              _openBrowser(context, it.itemUrl ?? c.viewUrl),
+                        ),
                       ),
                     ],
                   ],
                 );
               },
+            ),
             ),
           ),
         ],
@@ -523,11 +591,13 @@ class _EditorialSurfaceCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: p.surfaceCard,
         borderRadius: radius,
-        border: Border.all(
-          color: p.portalBannerBorder,
-          width: 1,
-        ),
-        boxShadow: boxShadow,
+        border: p.isDark
+            ? null
+            : Border.all(
+                color: p.portalBannerBorder,
+                width: 1,
+              ),
+        boxShadow: boxShadow ?? (p.isDark ? p.cardShadow : null),
       ),
       child: ClipRRect(
         borderRadius: radius,
@@ -562,9 +632,10 @@ class _CourseHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final semesterYear =
         course.semesterCode != null && course.semesterCode!.trim().isNotEmpty
-            ? SiteCourse.formatSemesterYearLabel(course.semesterCode!)
+            ? SiteCourse.formatSemesterYearLabel(course.semesterCode!, l10n)
             : null;
     final shortname = course.shortname.trim();
 
@@ -623,16 +694,17 @@ class _CourseHeroCard extends StatelessWidget {
                 const SizedBox(height: 16),
                 LayoutBuilder(
                   builder: (context, constraints) {
+                    final l10n = context.l10n;
                     final hasAttendance = onOpenAttendance != null;
                     final courseBtn = _CourseActionButton(
-                      label: 'Halaman Matkul',
+                      label: l10n.courseWebPageBtn,
                       icon: AppIcons.bookOpen,
                       primary: !hasAttendance,
                       onTap: onOpenCourse,
                     );
                     if (!hasAttendance) return courseBtn;
                     final attendanceBtn = _CourseActionButton(
-                      label: 'Buka Presensi',
+                      label: l10n.openAttendanceBtn,
                       icon: AppIcons.attendance,
                       primary: true,
                       onTap: onOpenAttendance!,
@@ -693,6 +765,7 @@ class _HeroQuickAccessStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     return LayoutBuilder(
       builder: (context, constraints) {
         final narrow = constraints.maxWidth < 310;
@@ -700,7 +773,7 @@ class _HeroQuickAccessStrip extends StatelessWidget {
             MediaQuery.textScalerOf(context).scale(1) > 1.35;
         final gradesItem = _HeroQuickAccessCell(
           key: const ValueKey<String>('course_detail_grades_btn'),
-          label: 'Nilai',
+          label: l10n.courseGradesBtn,
           icon: AppIcons.award,
           iconColor: p.isDark ? p.accentBlueFg : p.accentBlue,
           compact: narrow && !stack,
@@ -708,7 +781,7 @@ class _HeroQuickAccessStrip extends StatelessWidget {
         );
         final participantsItem = _HeroQuickAccessCell(
           key: const ValueKey<String>('course_detail_participants_btn'),
-          label: 'Partisipan',
+          label: l10n.courseParticipantsBtn,
           icon: AppIcons.usersGroup,
           iconColor: p.isDark
               ? p.resolveCategoryFg(p.accentPurple)
@@ -718,7 +791,7 @@ class _HeroQuickAccessStrip extends StatelessWidget {
         );
         final forumItem = _HeroQuickAccessCell(
           key: const ValueKey<String>('course_detail_forum_btn'),
-          label: 'Forum & Pengumuman',
+          label: l10n.courseForumBtn,
           icon: AppIcons.feedback,
           iconColor: p.isDark
               ? p.resolveCategoryFg(p.accentOrange)
@@ -1011,6 +1084,7 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard>
         sessions.where((s) => s.canSubmitNow && !s.isRecordedPresent).length;
 
     final p = context.palette;
+    final l10n = context.l10n;
     final sessionList = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1043,7 +1117,7 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard>
           Semantics(
             button: true,
             expanded: _expanded,
-            label: 'Sesi Presensi SPADA',
+            label: l10n.attendanceSessionsTitle,
             child: Material(
               color: Colors.transparent,
               child: InkWell(
@@ -1057,7 +1131,7 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Sesi Presensi SPADA',
+                              l10n.attendanceSessionsTitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.cardTitle.copyWith(
@@ -1069,8 +1143,15 @@ class _DetectedSessionsCardState extends State<_DetectedSessionsCard>
                             const SizedBox(height: 3),
                             Text(
                               openCount > 0
-                                  ? '$presentCount/$denom hadir · $openCount dibuka sekarang'
-                                  : '$presentCount/$denom sesi tercatat hadir',
+                                  ? l10n.attendanceSessionsSummaryOpen(
+                                      presentCount,
+                                      denom,
+                                      openCount,
+                                    )
+                                  : l10n.attendanceSessionsSummary(
+                                      presentCount,
+                                      denom,
+                                    ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.caption.copyWith(
@@ -1174,6 +1255,7 @@ class _SessionLedgerRow extends StatelessWidget {
             lower.contains('sakit'));
 
     final p = context.palette;
+    final l10n = context.l10n;
     final String statusIcon;
     final Color iconColor;
     final Color tagBg;
@@ -1184,13 +1266,13 @@ class _SessionLedgerRow extends StatelessWidget {
       iconColor = p.deadlineSuccessIcon;
       tagBg = p.successBg;
       tagFg = p.deadlineSuccessText;
-      statusLabel = rawStatus.isEmpty ? 'Hadir' : rawStatus;
+      statusLabel = rawStatus.isEmpty ? l10n.statusPresentFallback : rawStatus;
     } else if (isOpen) {
       statusIcon = AppIcons.attendance;
       iconColor = p.isDark ? p.accentBlueFg : p.accentBlue;
       tagBg = p.infoBg;
       tagFg = p.infoFg;
-      statusLabel = 'Dibuka';
+      statusLabel = l10n.statusOpenFallback;
     } else if (isAbsent) {
       statusIcon = AppIcons.circleClose;
       iconColor = p.dangerFg;
@@ -1210,7 +1292,7 @@ class _SessionLedgerRow extends StatelessWidget {
       tagFg = p.textOnInput;
       statusLabel =
           (rawStatus.isEmpty || rawStatus == '?' || rawStatus == '-')
-              ? 'Belum'
+              ? l10n.statusPendingFallback
               : rawStatus;
     }
 
@@ -1274,7 +1356,7 @@ class _SessionLedgerRow extends StatelessWidget {
                     ),
                     child: Center(
                       child: Text(
-                        'Isi Sekarang',
+                        l10n.fillNowBtn,
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -1326,7 +1408,7 @@ class _MaterialsList extends StatelessWidget {
       return _EditorialSurfaceCard(
         padding: const EdgeInsets.all(18),
         child: Text(
-          'Belum ada materi terdeteksi.',
+          context.l10n.noMaterialsDetected,
           style: AppTextStyles.body.copyWith(color: p.textPrimary),
         ),
       );

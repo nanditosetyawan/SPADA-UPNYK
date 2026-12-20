@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/haptic_bridge.dart';
 import '../../core/utils/speech_search_channel.dart';
@@ -20,20 +21,22 @@ import 'spada_auth_dialogs.dart';
 Future<String?> showVoiceSearchSheet({
   required BuildContext context,
   required SpeechSearchChannel channel,
-  String locale = 'id-ID',
+  String? locale,
 }) {
+  final l10n = context.l10n;
+  final resolvedLocale = locale ?? (l10n.isEn ? 'en-US' : 'id-ID');
   final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
   final p = AppPalette.of(context);
   return showGeneralDialog<String>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: 'Tutup pencarian suara',
+    barrierLabel: l10n.closeVoiceSearchTooltip,
     barrierColor: p.barrierScrim,
     transitionDuration:
         reduceMotion ? Duration.zero : const Duration(milliseconds: 240),
     pageBuilder: (ctx, animation, secondaryAnimation) => VoiceSearchSheet(
       channel: channel,
-      locale: locale,
+      locale: resolvedLocale,
     ),
     transitionBuilder: (ctx, animation, secondaryAnimation, child) {
       if (reduceMotion) return child;
@@ -136,8 +139,7 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
     if (!started && _phase == _VoicePhase.connecting) {
       setState(() {
         _phase = _VoicePhase.error;
-        _errorMessage =
-            'Layanan pengenalan suara tidak tersedia di perangkat ini.';
+        _errorMessage = AppStrings.current.speechUnavailable;
       });
     }
   }
@@ -182,7 +184,7 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
           setState(() {
             _phase = _VoicePhase.error;
             _targetRms = 0.0;
-            _errorMessage = 'Suara belum terbaca. Coba ucapkan lebih jelas.';
+            _errorMessage = AppStrings.current.speechNotRecognized;
           });
           return;
         }
@@ -197,7 +199,7 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
           _phase = _VoicePhase.error;
           _targetRms = 0.0;
           _errorMessage = event.errorMessage ??
-              'Pengenalan suara gagal. Ketuk coba lagi.';
+              AppStrings.current.speechFailed;
         });
     }
   }
@@ -243,7 +245,7 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
             _targetRms = 0.0;
             _smoothRms = 0.0;
             _phase = _VoicePhase.error;
-            _errorMessage = 'Mikrofon dijeda saat aplikasi di latar belakang.';
+            _errorMessage = AppStrings.current.micPausedBg;
           });
         }
       }
@@ -261,24 +263,28 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
     super.dispose();
   }
 
-  String get _statusText => switch (_phase) {
-        _VoicePhase.connecting => 'Menyiapkan mikrofon...',
-        _VoicePhase.listening => 'Mendengarkan...',
-        _VoicePhase.processing => 'Memproses...',
-        _VoicePhase.done => 'Selesai',
-        _VoicePhase.error => _errorMessage ?? 'Suara belum terbaca.',
-      };
+  String get _statusText {
+    final l10n = context.l10n;
+    return switch (_phase) {
+      _VoicePhase.connecting => l10n.preparingMic,
+      _VoicePhase.listening => l10n.listeningShort,
+      _VoicePhase.processing => l10n.processingSpeech,
+      _VoicePhase.done => l10n.doneSpeech,
+      _VoicePhase.error => _errorMessage ?? l10n.noSpeechReadShort,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final isError = _phase == _VoicePhase.error;
     final hasLiveText = _finalText.isNotEmpty || _partialText.isNotEmpty;
     final displayText = _finalText.isNotEmpty
         ? _finalText
         : (_partialText.isNotEmpty
             ? _partialText
-            : 'Sebutkan mata kuliah atau tugas');
+            : l10n.voicePromptHint);
 
     return BackdropFilter(
       filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
@@ -436,7 +442,7 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
                                   key: const ValueKey<String>(
                                     'voice-sheet-retry',
                                   ),
-                                  label: 'Coba Lagi',
+                                  label: l10n.retryTitle,
                                   icon: AppIcons.micFill,
                                   onPressed: _beginListening,
                                 ),

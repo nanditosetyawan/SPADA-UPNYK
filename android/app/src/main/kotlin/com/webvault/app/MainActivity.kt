@@ -66,6 +66,11 @@ class MainActivity : FlutterFragmentActivity() {
         val isDark = getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(THEME_DARK_KEY, false)
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.remove()
+            }
+        }
         lastAppliedNightMode = isDark
         applyNativeWindowTheme(isDark)
     }

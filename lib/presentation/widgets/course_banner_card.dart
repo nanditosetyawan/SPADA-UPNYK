@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/course_summary.dart';
 import '../../data/models/site_course.dart';
@@ -40,6 +41,7 @@ class CourseBannerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final c = summary.course;
     final doneTasks =
         (summary.totalTasks - summary.pendingTasks).clamp(0, summary.totalTasks);
@@ -61,7 +63,7 @@ class CourseBannerCard extends StatelessWidget {
     final semesterTag = _resolveSemesterTag(c);
     final category = _cleanCategory(c);
     final courseCode = _cleanShortname(c);
-    final deadlineCue = _resolveDeadlineCue(p);
+    final deadlineCue = _resolveDeadlineCue(p, l10n);
     final hasOpenAttendance = summary.openAttendanceSession != null;
     final hasMetaBlock = category != null || courseCode != null;
     final radius = BorderRadius.circular(AppRadii.cardRound);
@@ -72,7 +74,7 @@ class CourseBannerCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: p.surfaceCard,
           borderRadius: radius,
-          border: p.cardBorder != Colors.transparent
+          border: (!p.isDark && p.cardBorder != Colors.transparent)
               ? Border.all(color: p.cardBorder)
               : null,
           boxShadow: p.cardShadow,
@@ -102,8 +104,8 @@ class CourseBannerCard extends StatelessWidget {
                             child: Row(
                               children: [
                                 if (hasOpenAttendance)
-                                  const StatusPill(
-                                    label: 'Presensi Dibuka',
+                                  StatusPill(
+                                    label: l10n.attendanceOpenBadge,
                                     tone: StatusTone.success,
                                   ),
                                 if (hasOpenAttendance && semesterTag != null)
@@ -248,15 +250,19 @@ class CourseBannerCard extends StatelessWidget {
                                                 ? p.resolveCategoryFg(accentColor)
                                                 : accentColor,
                                             label: summary.totalTasks > 0
-                                                ? '$doneTasks/${summary.totalTasks} tugas'
-                                                : 'Belum ada tugas',
+                                                ? l10n.courseTasksFraction(
+                                                    doneTasks,
+                                                    summary.totalTasks,
+                                                  )
+                                                : l10n.noTasksYet,
                                           ),
                                           if (summary.materialCount > 0)
                                             _MetaMetric(
                                               icon: AppIcons.document,
                                               iconColor: p.textSecondary,
-                                              label:
-                                                  '${summary.materialCount} materi',
+                                              label: l10n.courseMaterialsCount(
+                                                summary.materialCount,
+                                              ),
                                             ),
                                         ],
                                       ),
@@ -338,14 +344,17 @@ class CourseBannerCard extends StatelessWidget {
     return short;
   }
 
-  ({String text, Color color})? _resolveDeadlineCue(AppPalette p) {
+  ({String text, Color color})? _resolveDeadlineCue(
+    AppPalette p,
+    AppStrings l10n,
+  ) {
     final due = summary.nextDueAt;
     if (due == null) return null;
-    final countdown = formatCountdown(due, nowMs, isSubmitted: false);
+    final countdown = formatCountdown(due, nowMs, isSubmitted: false, l10n: l10n);
     final rawTitle = summary.nextDueTitle?.trim();
     final label = (rawTitle != null && rawTitle.isNotEmpty)
         ? '$rawTitle · $countdown'
-        : 'Tenggat $countdown';
+        : l10n.taskDuePrefix(countdown);
     final diffMs = due - nowMs;
     final color = diffMs <= const Duration(hours: 5).inMilliseconds
         ? p.dangerFg

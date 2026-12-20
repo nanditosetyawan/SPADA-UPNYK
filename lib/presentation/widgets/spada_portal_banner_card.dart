@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import 'app_icon.dart';
 
@@ -21,14 +22,14 @@ class SpadaPortalBannerCard extends StatefulWidget {
   const SpadaPortalBannerCard({
     super.key,
     required this.onTap,
-    this.title = 'SPADA UPN Veteran Yogyakarta',
-    this.subtitle = 'Portal website',
+    this.title,
+    this.subtitle,
     @visibleForTesting this.debugPhase,
   });
 
   final VoidCallback onTap;
-  final String title;
-  final String subtitle;
+  final String? title;
+  final String? subtitle;
 
   /// Fase statis [0..1] khusus pengujian & pratinjau deterministik.
   final double? debugPhase;
@@ -172,6 +173,9 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
+    final resolvedTitle = widget.title ?? l10n.spadaPortalTitle;
+    final resolvedSubtitle = widget.subtitle ?? l10n.spadaPortalSubtitle;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final radius = BorderRadius.circular(AppRadii.cardRound);
@@ -179,7 +183,7 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
 
     return Semantics(
       button: true,
-      label: '${widget.title}, ${widget.subtitle}',
+      label: '$resolvedTitle, $resolvedSubtitle',
       child: LayoutBuilder(
         builder: (context, constraints) => AnimatedScale(
           scale: scale,
@@ -302,7 +306,7 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  widget.title,
+                                  resolvedTitle,
                                   softWrap: true,
                                   style: AppTextStyles.cardTitle.copyWith(
                                     fontSize: 18.5,
@@ -314,7 +318,7 @@ class _SpadaPortalBannerCardState extends State<SpadaPortalBannerCard>
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  widget.subtitle,
+                                  resolvedSubtitle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTextStyles.bodyMedium.copyWith(

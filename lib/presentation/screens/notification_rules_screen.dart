@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/notification_channels.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/log_sanitizer.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/notification_rule.dart';
@@ -82,41 +83,47 @@ class _NotificationRulesScreenState
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal menyimpan aturan: ${LogSanitizer.sanitizeError(e)}')),
+        SnackBar(
+          content: Text(
+            '${context.l10n.failedSaveCred(LogSanitizer.sanitizeError(e)).split(':').first}: ${LogSanitizer.sanitizeError(e)}',
+          ),
+        ),
       );
     }
   }
 
   Future<void> _testSound(NotificationRule rule) async {
     final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
     try {
       await LocalNotificationService.instance.showTestNotification(rule);
       if (!mounted) return;
       messenger.showSnackBar(
-        SnackBar(content: Text('Notifikasi uji dikirim (${rule.channelId}).')),
+        SnackBar(content: Text(l10n.ruleSentTest(rule.channelId))),
       );
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(
-        SnackBar(content: Text('Gagal uji bunyi: ${LogSanitizer.sanitizeError(e)}')),
+        SnackBar(content: Text('${l10n.failedLoadWithErr(LogSanitizer.sanitizeError(e))}')),
       );
     }
   }
 
   Future<void> _deleteRule(NotificationRule rule) async {
+    final l10n = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hapus aturan?'),
-        content: Text('Aturan "${rule.ruleName}" dan kanalnya akan dihapus.'),
+        title: Text(l10n.deleteRuleTitle),
+        content: Text(l10n.deleteRuleDesc(rule.ruleName)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
+            child: Text(l10n.delete),
           ),
         ],
       ),
@@ -129,28 +136,29 @@ class _NotificationRulesScreenState
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     return Scaffold(
       backgroundColor: p.bgCanvas,
       appBar: AppBar(
         backgroundColor: p.bgCanvas,
         leading: IconButton(
-          tooltip: 'Kembali',
+          tooltip: l10n.back,
           icon: const AppSvgIcon(AppIcons.back, size: 22),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        title: Text('Aturan Notifikasi · ${widget.site.name}'),
+        title: Text(l10n.rulesTitle(widget.site.name)),
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: p.accentBlue,
         foregroundColor: p.onAccentWhite,
         onPressed: () => _openEditor(),
         icon: AppSvgIcon(AppIcons.plus, size: 18, color: p.onAccentWhite),
-        label: const Text('Tambah aturan'),
+        label: Text(l10n.addRuleTooltip),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Text('Gagal memuat: $_error'))
+              ? Center(child: Text(l10n.failedLoadWithErr(_error!)))
               : _rules.isEmpty
                   ? Center(
                       child: Padding(
@@ -167,7 +175,7 @@ class _NotificationRulesScreenState
                               ),
                               const SizedBox(height: 12),
                               Text(
-                                'Belum ada aturan kata kunci. Notifikasi akan memakai nada standar.',
+                                l10n.noKeywordRulesDesc,
                                 textAlign: TextAlign.center,
                                 style: AppTextStyles.body.copyWith(
                                   color: p.textPrimary,
@@ -255,7 +263,7 @@ class _NotificationRulesScreenState
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       IconButton(
-                                        tooltip: 'Uji bunyi',
+                                        tooltip: context.l10n.testSoundBtn,
                                         icon: AppSvgIcon(
                                           AppIcons.sound,
                                           size: 18,
@@ -266,7 +274,7 @@ class _NotificationRulesScreenState
                                         onPressed: () => _testSound(rule),
                                       ),
                                       IconButton(
-                                        tooltip: 'Hapus',
+                                        tooltip: context.l10n.delete,
                                         icon: AppSvgIcon(
                                           AppIcons.trash,
                                           size: 18,
@@ -366,8 +374,9 @@ class _RuleEditorDialogState extends ConsumerState<_RuleEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: Text(widget.existing == null ? 'Aturan baru' : 'Ubah aturan'),
+      title: Text(widget.existing == null ? l10n.newRuleTitle : l10n.editRuleTitle),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -376,27 +385,27 @@ class _RuleEditorDialogState extends ConsumerState<_RuleEditorDialog> {
             children: [
               TextFormField(
                 controller: _name,
-                decoration: const InputDecoration(
-                  labelText: 'Nama aturan',
-                  hintText: 'Mis. Tugas mendesak',
+                decoration: InputDecoration(
+                  labelText: l10n.ruleNameLabel,
+                  hintText: l10n.ruleNameHint,
                 ),
                 validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+                    (v == null || v.trim().isEmpty) ? l10n.requiredField : null,
               ),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _pattern,
-                decoration: const InputDecoration(
-                  labelText: 'Kata kunci / Regex',
-                  hintText: 'tugas, kuis, deadline',
+                decoration: InputDecoration(
+                  labelText: l10n.ruleKeywordLabel,
+                  hintText: l10n.ruleKeywordHint,
                 ),
                 validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+                    (v == null || v.trim().isEmpty) ? l10n.requiredField : null,
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<MatchTarget>(
                 initialValue: _target,
-                decoration: const InputDecoration(labelText: 'Target pencocokan'),
+                decoration: InputDecoration(labelText: l10n.matchTargetLabel),
                 items: [
                   for (final t in MatchTarget.values)
                     DropdownMenuItem(value: t, child: Text(t.value)),
@@ -421,7 +430,7 @@ class _RuleEditorDialogState extends ConsumerState<_RuleEditorDialog> {
                         ctx,
                         ref,
                         currentSound: _sound,
-                        title: 'Suara Aturan Notifikasi',
+                        title: l10n.ruleSoundSheetTitle,
                       );
                       if (picked != null && mounted) {
                         setState(() => _sound = picked);
@@ -429,7 +438,7 @@ class _RuleEditorDialogState extends ConsumerState<_RuleEditorDialog> {
                     },
                     child: InputDecorator(
                       decoration: InputDecoration(
-                        labelText: 'Suara notifikasi (bawaan / file HP)',
+                        labelText: l10n.ruleSoundFieldLabel,
                         suffixIcon: Padding(
                           padding: const EdgeInsets.all(10),
                           child: AppSvgIcon(
@@ -452,13 +461,13 @@ class _RuleEditorDialogState extends ConsumerState<_RuleEditorDialog> {
               TextFormField(
                 controller: _priority,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Prioritas (lebih besar didahulukan)',
+                decoration: InputDecoration(
+                  labelText: l10n.rulePriorityLabel,
                 ),
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Aktifkan getaran'),
+                title: Text(l10n.ruleVibrationSwitch),
                 value: _vibrate,
                 onChanged: (v) => setState(() => _vibrate = v),
               ),
@@ -474,11 +483,11 @@ class _RuleEditorDialogState extends ConsumerState<_RuleEditorDialog> {
                   .showTestNotification(_buildRule());
             }
           },
-          child: const Text('Uji bunyi'),
+          child: Text(l10n.testSoundBtn),
         ),
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Batal'),
+          child: Text(l10n.cancel),
         ),
         FilledButton(
           onPressed: () {
@@ -486,7 +495,7 @@ class _RuleEditorDialogState extends ConsumerState<_RuleEditorDialog> {
               Navigator.pop(context, _buildRule());
             }
           },
-          child: const Text('Simpan'),
+          child: Text(l10n.save),
         ),
       ],
     );

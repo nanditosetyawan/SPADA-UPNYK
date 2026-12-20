@@ -1,3 +1,5 @@
+import '../../core/l10n/app_strings.dart';
+
 /// Menghilangkan duplikasi nama bawaan akun SPADA UPNYK secara aman.
 ///
 /// Secara default, impor akun SPADA sering mengisi kolom nama depan dan nama
@@ -163,13 +165,15 @@ class CourseParticipant {
   }
 
   String get roleLabel {
-    if (roles.isEmpty) return 'Peserta';
+    if (roles.isEmpty) return AppStrings.current.roleMemberFallback;
     return roles.map(_localizeRole).join(', ');
   }
 
-  String get groupLabel => groups.isEmpty ? 'Tanpa grup' : groups.join(', ');
+  String get groupLabel =>
+      groups.isEmpty ? AppStrings.current.noGroupLabel : groups.join(', ');
 
-  String get lastAccessLabel => _localizeLastAccess(lastAccess);
+  String get lastAccessLabel =>
+      AppStrings.current.localizeParticipantAccess(lastAccess);
 
   /// Inisial 1-2 huruf untuk avatar kosong tanpa foto profil.
   String get initials {
@@ -195,47 +199,21 @@ class CourseParticipant {
   }
 
   static String _localizeRole(String raw) {
+    final l10n = AppStrings.current;
     final lower = raw.trim().toLowerCase();
     switch (lower) {
       case 'student':
-        return 'Mahasiswa';
+        return l10n.roleStudent;
       case 'teacher':
       case 'editingteacher':
-        return 'Dosen';
+        return l10n.roleLecturer;
       case 'non-editing teacher':
-        return 'Dosen Pengajar';
+        return l10n.roleNonEditingLecturer;
       case 'manager':
-        return 'Pengelola';
+        return l10n.roleManager;
       default:
         return raw.trim();
     }
-  }
-
-  static String _localizeLastAccess(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return 'Belum tercatat';
-    final lower = trimmed.toLowerCase();
-    if (lower == 'never' || lower == 'tidak pernah') {
-      return 'Belum pernah akses';
-    }
-    if (lower == 'now' || lower == 'sekarang') {
-      return 'Baru saja';
-    }
-    final localized = trimmed
-        .replaceAll(RegExp(r'\byears?\b', caseSensitive: false), 'tahun')
-        .replaceAll(RegExp(r'\bmonths?\b', caseSensitive: false), 'bulan')
-        .replaceAll(RegExp(r'\bweeks?\b', caseSensitive: false), 'minggu')
-        .replaceAll(RegExp(r'\bdays?\b', caseSensitive: false), 'hari')
-        .replaceAll(RegExp(r'\bhours?\b', caseSensitive: false), 'jam')
-        .replaceAll(RegExp(r'\bmins?\b', caseSensitive: false), 'menit')
-        .replaceAll(RegExp(r'\bminutes?\b', caseSensitive: false), 'menit')
-        .replaceAll(RegExp(r'\bsecs?\b', caseSensitive: false), 'detik')
-        .replaceAll(RegExp(r'\bseconds?\b', caseSensitive: false), 'detik');
-    if (localized.toLowerCase().contains('lalu') ||
-        localized.toLowerCase().contains('ago')) {
-      return localized.replaceAll(RegExp(r'\bago\b', caseSensitive: false), 'lalu');
-    }
-    return '$localized lalu';
   }
 }
 

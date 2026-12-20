@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/app_icon_channel.dart';
 import '../providers/app_providers.dart';
@@ -56,8 +57,8 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
     await Clipboard.setData(const ClipboardData(text: _repoUrl));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Tautan GitHub disalin ke papan klip.'),
+      SnackBar(
+        content: Text(context.l10n.githubCopiedSnack),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -131,7 +132,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (!widget.isOnboardingGate)
-              const SoftSubPageHeader(title: 'S&K')
+              SoftSubPageHeader(title: context.l10n.termsShortTitle)
             else
               Padding(
                 padding: EdgeInsets.fromLTRB(
@@ -144,7 +145,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Syarat & Ketentuan',
+                      context.l10n.termsTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.displayTitle.copyWith(
@@ -155,7 +156,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Baca & setujui sebelum melanjutkan',
+                      context.l10n.termsReadApproveSubtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.bodyMedium.copyWith(
@@ -206,7 +207,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'SPADA UPNYK (Unofficial)',
+                                    context.l10n.termsBrandName,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTextStyles.cardTitle.copyWith(
@@ -217,7 +218,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Dikembangkan oleh Nandito Setyawan',
+                                    context.l10n.termsDeveloperCredit,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTextStyles.bodyMedium.copyWith(
@@ -235,7 +236,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                         const SizedBox(height: 12),
                         Semantics(
                           button: true,
-                          label: 'Salin tautan GitHub $_repoDisplay',
+                          label: context.l10n.copyGithubSemantic(_repoDisplay),
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTap: _copyGithub,
@@ -275,16 +276,14 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Ketentuan Penggunaan',
+                          context.l10n.termsUsageHeading,
                           style: AppTextStyles.sectionHeading.copyWith(
                             color: p.inkDark,
                           ),
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Aplikasi ini dibuat sebagai proyek pribadi (unofficial), '
-                          'bukan berasal dari pihak resmi instansi terkait, dan '
-                          'tidak diperuntukkan untuk tujuan komersial.',
+                          context.l10n.termsPara1,
                           style: AppTextStyles.body.copyWith(
                             color: p.textPrimary,
                             height: 1.5,
@@ -292,9 +291,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Dilarang memperjual-belikan atau mendistribusikan ulang '
-                          'aplikasi ini untuk kepentingan komersial tanpa izin '
-                          'tertulis dari pengembang.',
+                          context.l10n.termsPara2,
                           style: AppTextStyles.body.copyWith(
                             color: p.textPrimary,
                             height: 1.5,
@@ -302,10 +299,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Dengan mengunduh dan menggunakan aplikasi ini, Anda '
-                          'menyetujui segala efek maupun akibat yang timbul dari '
-                          'penggunaannya serta membebaskan kreator dari segala '
-                          'bentuk tanggung jawab dan tuntutan.',
+                          context.l10n.termsPara3,
                           style: AppTextStyles.body.copyWith(
                             color: p.textPrimary,
                             height: 1.5,
@@ -345,7 +339,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
                   key: const ValueKey<String>('terms_continue_button'),
                   enabled: isChecked,
                   stage: _confirmStage,
-                  label: 'Setuju & Lanjutkan',
+                  label: context.l10n.agreeAndContinue,
                   onPressed: _confirmAgreement,
                 ),
               ),
@@ -402,7 +396,7 @@ class _TermsCheckboxRow extends StatelessWidget {
       checked: checked,
       enabled: !locked,
       button: !locked,
-      label: 'Persetujuan Syarat dan Ketentuan',
+      label: context.l10n.termsConsentSemantic,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: locked ? null : onTap,
@@ -439,8 +433,8 @@ class _TermsCheckboxRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   locked
-                      ? 'Saya telah membaca dan menyetujui S&K di atas.'
-                      : 'Saya menyetujui S&K serta membebaskan kreator dari tanggung jawab.',
+                      ? context.l10n.termsLockedCheckLabel
+                      : context.l10n.termsGateCheckLabel,
                   style: AppTextStyles.bodyMedium.copyWith(
                     color: p.textPrimary,
                     fontWeight: FontWeight.w500,

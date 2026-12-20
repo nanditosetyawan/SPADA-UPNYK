@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/notification_channels.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/notifications/custom_sound_channel.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/custom_sound.dart';
@@ -28,13 +29,14 @@ Future<String?> showSoundPickerSheet(
   BuildContext context,
   WidgetRef ref, {
   required String currentSound,
-  String title = 'Pilih Audio',
+  String? title,
 }) async {
+  final l10n = context.l10n;
   final res = await showCategorySoundPickerSheet(
     context,
     ref,
     currentSound: currentSound,
-    title: title,
+    title: title ?? l10n.pickAudioTitle,
     allowReset: false,
   );
   if (res == null || res.resetToDefault) return null;
@@ -47,10 +49,11 @@ Future<SoundPickOutcome?> showCategorySoundPickerSheet(
   BuildContext context,
   WidgetRef ref, {
   required String currentSound,
-  String title = 'Pilih Audio',
+  String? title,
   bool allowReset = false,
-  String resetLabel = 'Ikuti Setel Suara',
+  String? resetLabel,
 }) {
+  final l10n = context.l10n;
   return showModalBottomSheet<SoundPickOutcome>(
     context: context,
     isScrollControlled: true,
@@ -62,9 +65,9 @@ Future<SoundPickOutcome?> showCategorySoundPickerSheet(
     ),
     builder: (_) => _SoundPickerSheet(
       currentSound: currentSound,
-      title: title,
+      title: title ?? l10n.pickAudioTitle,
       allowReset: allowReset,
-      resetLabel: resetLabel,
+      resetLabel: resetLabel ?? l10n.followGlobalSound,
     ),
   );
 }
@@ -111,10 +114,10 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
     super.dispose();
   }
 
-  String _builtInDescription(String sound) => switch (sound) {
-        NotificationChannels.soundDefault => 'Lonceng notifikasi standar',
-        NotificationChannels.soundUrgent => 'Nada tegas berulang 3 kali',
-        NotificationChannels.soundMessage => 'Nada ringan singkat',
+  String _builtInDescription(String sound, AppStrings l10n) => switch (sound) {
+        NotificationChannels.soundDefault => l10n.soundDefaultDesc,
+        NotificationChannels.soundUrgent => l10n.soundUrgentDesc,
+        NotificationChannels.soundMessage => l10n.soundLightDesc,
         _ => sound,
       };
 
@@ -130,7 +133,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
     if (!mounted) return;
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Audio tidak dapat diputar.')),
+        SnackBar(content: Text(context.l10n.cannotPlayAudio)),
       );
       setState(() => _playingSound = null);
     }
@@ -180,6 +183,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final customAsync = ref.watch(customSoundsProvider);
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final inTutorialPeek = ref.watch(
@@ -224,7 +228,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                     ),
                     IconButton(
                       key: const ValueKey<String>('tutorial_sound_sheet_close'),
-                      tooltip: 'Tutup',
+                      tooltip: l10n.close,
                       onPressed: () => Navigator.of(context).pop(),
                       icon: AppSvgIcon(
                         AppIcons.close,
@@ -237,7 +241,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                 if (inTutorialPeek) ...[
                   const SizedBox(height: 4),
                   Text(
-                    'Lihat opsi audio di sini atau tutup untuk melanjutkan tutorial.',
+                    l10n.soundTutorialHint,
                     style: AppTextStyles.caption.copyWith(
                       color: p.textOnInput,
                     ),
@@ -278,7 +282,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                               size: 17,
                               color: Colors.white,
                             ),
-                      label: const Text('Pilih File Audio (MP3/WAV)'),
+                      label: Text(l10n.pickCustomFileBtn),
                     ),
                     OutlinedButton.icon(
                       onPressed: _importing
@@ -300,7 +304,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                         size: 17,
                         color: p.textPrimary,
                       ),
-                      label: const Text('Nada Sistem HP'),
+                      label: Text(l10n.soundSystemToneLabel),
                     ),
                   ],
                 ),
@@ -353,7 +357,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                   const SizedBox(height: 14),
                 ],
                 Text(
-                  'Audio Kustom Anda',
+                  l10n.yourCustomAudioTitle,
                   style: AppTextStyles.caption.copyWith(
                     fontWeight: FontWeight.w600,
                     color: p.textSecondary,
@@ -368,7 +372,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                   error: (e, _) => Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
-                      'Gagal memuat: $e',
+                      l10n.failedLoadWithErr(e),
                       style: AppTextStyles.body.copyWith(color: p.textSecondary),
                     ),
                   ),
@@ -377,7 +381,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         child: Text(
-                          'Belum ada file audio kustom. Ketuk "Pilih File Audio" di atas.',
+                          l10n.noCustomAudioHint,
                           style: AppTextStyles.body.copyWith(
                             color: p.textSecondary,
                           ),
@@ -389,7 +393,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                         for (final s in list)
                           _AudioChoiceTile(
                             title: s.title,
-                            subtitle: 'File audio kustom',
+                            subtitle: l10n.customAudioSubtitle,
                             selected: widget.currentSound == s.uri,
                             playing: _playingSound == s.uri,
                             onSelect: () {
@@ -412,7 +416,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                 Divider(height: 1, color: p.dividerSoft),
                 const SizedBox(height: 12),
                 Text(
-                  'Suara Bawaan Aplikasi',
+                  l10n.builtInSoundsHeading,
                   style: AppTextStyles.caption.copyWith(
                     fontWeight: FontWeight.w600,
                     color: p.textSecondary,
@@ -428,7 +432,7 @@ class _SoundPickerSheetState extends ConsumerState<_SoundPickerSheet> {
                     for (final s in NotificationChannels.builtInSounds)
                       _AudioChoiceTile(
                         title: NotificationChannels.displaySoundLabel(s),
-                        subtitle: _builtInDescription(s),
+                        subtitle: _builtInDescription(s, l10n),
                         selected: widget.currentSound == s,
                         playing: _playingSound == s,
                         onSelect: () {
@@ -497,7 +501,9 @@ class _AudioChoiceTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            tooltip: playing ? 'Hentikan pratinjau' : 'Putar pratinjau',
+            tooltip: playing
+                ? context.l10n.stopPreviewTooltip
+                : context.l10n.playPreviewTooltip,
             onPressed: onTogglePlay,
             icon: AppSvgIcon(
               playing ? AppIcons.pause : AppIcons.play,
@@ -507,7 +513,7 @@ class _AudioChoiceTile extends StatelessWidget {
           ),
           if (onDelete != null)
             IconButton(
-              tooltip: 'Hapus dari daftar',
+              tooltip: context.l10n.removeFromListTooltip,
               onPressed: onDelete,
               icon: AppSvgIcon(
                 AppIcons.trash,

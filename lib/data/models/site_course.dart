@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/l10n/app_strings.dart';
 
 const Object _unset = Object();
 
@@ -91,32 +92,24 @@ class SiteCourse {
   }
 
   /// Memformat kode semester `20261` menjadi label akademik terbaca.
-  static String formatSemesterLabel(String code) {
+  static String formatSemesterLabel(String code, [AppStrings? l10n]) {
+    final s = l10n ?? AppStrings.current;
     final match = RegExp(r'^(\d{4})([123])$').firstMatch(code.trim());
-    if (match == null) return 'Semester $code';
+    if (match == null) return s.semesterCodeFallback(code);
     final year = int.parse(match.group(1)!);
     final term = match.group(2)!;
-    final label = switch (term) {
-      '1' => 'Gasal',
-      '2' => 'Genap',
-      _ => 'Antara',
-    };
-    return '$label $year/${year + 1} ($code)';
+    return '${s.semesterLabel(term, year)} ($code)';
   }
 
   /// Memformat kode semester `20261` menjadi label tahun ajaran bersih tanpa
   /// kode angka di dalam kurung (mis. `Gasal 2026/2027`).
-  static String formatSemesterYearLabel(String code) {
+  static String formatSemesterYearLabel(String code, [AppStrings? l10n]) {
+    final s = l10n ?? AppStrings.current;
     final match = RegExp(r'^(\d{4})([123])$').firstMatch(code.trim());
     if (match == null) return code.trim();
     final year = int.parse(match.group(1)!);
     final term = match.group(2)!;
-    final label = switch (term) {
-      '1' => 'Gasal',
-      '2' => 'Genap',
-      _ => 'Antara',
-    };
-    return '$label $year/${year + 1}';
+    return s.semesterLabel(term, year);
   }
 
   factory SiteCourse.fromMap(Map<String, Object?> map) {

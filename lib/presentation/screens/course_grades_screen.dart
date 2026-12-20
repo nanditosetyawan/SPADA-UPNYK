@@ -3,7 +3,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/skeleton_cascade_switcher.dart';
 import '../../data/models/course_grade_item.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
@@ -108,57 +110,69 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
       body: Column(
         children: [
           SoftSubPageHeader(
-            title: 'Nilai Mata Kuliah',
+            title: context.l10n.gradesTitle,
             subtitle: _decodeCourseLabel(widget.course.fullname),
             trailing: SoftCircleIconButton(
               icon: AppIcons.sync,
-              tooltip: 'Muat ulang nilai dari SPADA',
+              tooltip: context.l10n.refreshGradesTooltip,
               busy: isLoading,
               spinWhenBusy: true,
               onPressed: isLoading ? null : _refresh,
             ),
           ),
           Expanded(
-            child: gradesAsync.when(
-              skipLoadingOnReload: true,
-              loading: () => const _GradesLoadingSkeleton(),
-              error: (err, _) => _GradesStateView(
-                icon: AppIcons.info,
-                iconBg: p.dangerBg,
-                iconFg: p.dangerFg,
-                title: 'Gagal memuat nilai',
-                message: '$err',
-                primaryLabel: 'Coba lagi',
-                onPrimary: _refresh,
-              ),
-              data: (res) {
-                if (res.authExpired) {
-                  return _GradesStateView(
-                    icon: AppIcons.lock,
-                    iconBg: p.warningBg,
-                    iconFg: p.warningFg,
-                    title: 'Sesi SPADA kedaluwarsa',
-                    message: res.errorMessage ??
-                        'Silakan masuk kembali ke SPADA untuk melihat laporan nilai.',
-                    primaryLabel: 'Buka SPADA',
-                    onPrimary: () =>
-                        _openBrowser(_gradesWebUrl, refreshAfter: true),
-                  );
-                }
-                if (!res.ok || res.report == null) {
-                  return _GradesStateView(
+            child: SkeletonCascadeSwitcher(
+              isLoading: gradesAsync.isLoading && !gradesAsync.hasValue,
+              skeleton: const _GradesLoadingSkeleton(),
+              child: gradesAsync.when(
+                skipLoadingOnReload: true,
+                loading: () => const SizedBox.shrink(),
+                error: (err, _) => StaggerCascadeItem(
+                  index: 0,
+                  child: _GradesStateView(
                     icon: AppIcons.info,
                     iconBg: p.dangerBg,
                     iconFg: p.dangerFg,
-                    title: 'Laporan nilai belum dapat dimuat',
-                    message:
-                        res.errorMessage ?? 'Terjadi gangguan saat membaca SPADA.',
-                    primaryLabel: 'Coba lagi',
+                    title: context.l10n.failedLoadGradesTitle,
+                    message: '$err',
+                    primaryLabel: context.l10n.retry,
                     onPrimary: _refresh,
-                    secondaryLabel: 'Buka di Portal SPADA',
-                    onSecondary: () => _openBrowser(_gradesWebUrl),
-                  );
-                }
+                  ),
+                ),
+                data: (res) {
+                  if (res.authExpired) {
+                    return StaggerCascadeItem(
+                      index: 0,
+                      child: _GradesStateView(
+                        icon: AppIcons.lock,
+                        iconBg: p.warningBg,
+                        iconFg: p.warningFg,
+                        title: context.l10n.spadaSessionExpiredTitle,
+                        message: res.errorMessage ??
+                            context.l10n.reloginToViewGrades,
+                        primaryLabel: context.l10n.openSpada,
+                        onPrimary: () =>
+                            _openBrowser(_gradesWebUrl, refreshAfter: true),
+                      ),
+                    );
+                  }
+                  if (!res.ok || res.report == null) {
+                    return StaggerCascadeItem(
+                      index: 0,
+                      child: _GradesStateView(
+                        icon: AppIcons.info,
+                        iconBg: p.dangerBg,
+                        iconFg: p.dangerFg,
+                        title: context.l10n.gradesUnavailableTitle,
+                        message:
+                            res.errorMessage ?? context.l10n.spadaReadError,
+                        primaryLabel: context.l10n.retry,
+                        onPrimary: _refresh,
+                        secondaryLabel: context.l10n.openInSpadaPortal,
+                        onSecondary: () => _openBrowser(_gradesWebUrl),
+                      ),
+                    );
+                  }
                 final report = res.report!;
                 final displayRows = report.rows.where((r) {
                   if (r.kind == CourseGradeRowKind.courseTotal) return false;
@@ -179,8 +193,11 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
                       AppSpacing.subPageBottomPadding(context),
                     ),
                     children: [
-                      _GradesEmptyCard(
-                        onOpenWeb: () => _openBrowser(_gradesWebUrl),
+                      StaggerCascadeItem(
+                        index: 0,
+                        child: _GradesEmptyCard(
+                          onOpenWeb: () => _openBrowser(_gradesWebUrl),
+                        ),
                       ),
                     ],
                   );
@@ -223,53 +240,69 @@ class _CourseGradesScreenState extends ConsumerState<CourseGradesScreen> {
                     AppSpacing.subPageBottomPadding(context),
                   ),
                   children: [
-                    _CourseTotalHeroCard(
-                      site: widget.site,
-                      course: widget.course,
-                      report: report,
-                      accentColor: resolvedAccent,
+                    StaggerCascadeItem(
+                      index: 0,
+                      child: _CourseTotalHeroCard(
+                        site: widget.site,
+                        course: widget.course,
+                        report: report,
+                        accentColor: resolvedAccent,
+                      ),
                     ),
                     const SizedBox(height: 18),
-                    SectionHeadingRow(
-                      title: 'Rincian Penilaian',
-                      metaText: report.gradeItems.isEmpty
-                          ? null
-                          : '(${report.gradeItems.length})',
+                    StaggerCascadeItem(
+                      index: 1,
+                      child: SectionHeadingRow(
+                        title: context.l10n.gradeBreakdownTitle,
+                        metaText: report.gradeItems.isEmpty
+                            ? null
+                            : '(${report.gradeItems.length})',
+                      ),
                     ),
                     const SizedBox(height: 10),
                     if (displayRows.isEmpty)
-                      _GradesEmptyCard(
-                        onOpenWeb: () => _openBrowser(_gradesWebUrl),
+                      StaggerCascadeItem(
+                        index: 2,
+                        child: _GradesEmptyCard(
+                          onOpenWeb: () => _openBrowser(_gradesWebUrl),
+                        ),
                       )
                     else
-                      for (final row in displayRows) ...[
-                        if (row.kind == CourseGradeRowKind.category)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6, bottom: 8),
-                            child: Text(
-                              row.title,
-                              style: AppTextStyles.caption.copyWith(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: p.textOnInput,
-                                letterSpacing: 0.2,
+                      for (var ri = 0; ri < displayRows.length; ri++) ...[
+                        if (displayRows[ri].kind == CourseGradeRowKind.category)
+                          StaggerCascadeItem(
+                            index: 2 + ri,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 6, bottom: 8),
+                              child: Text(
+                                displayRows[ri].title,
+                                style: AppTextStyles.caption.copyWith(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textOnInput,
+                                  letterSpacing: 0.2,
+                                ),
                               ),
                             ),
                           )
                         else
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _GradeItemCard(
-                              site: widget.site,
-                              row: row,
-                              accentColor: resolvedAccent,
-                              onTap: () => _openGradeDetail(row),
+                          StaggerCascadeItem(
+                            index: 2 + ri,
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: _GradeItemCard(
+                                site: widget.site,
+                                row: displayRows[ri],
+                                accentColor: resolvedAccent,
+                                onTap: () => _openGradeDetail(displayRows[ri]),
+                              ),
                             ),
                           ),
                       ],
                   ],
                 );
               },
+            ),
             ),
           ),
         ],
@@ -364,7 +397,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'Total Nilai Mata Kuliah',
+                      context.l10n.courseTotalTitle,
                       style: AppTextStyles.caption.copyWith(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -385,7 +418,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                         ),
                       ),
                       child: Text(
-                        '$gradedCount/$itemCount dinilai',
+                        context.l10n.gradedFraction(gradedCount, itemCount),
                         style: AppTextStyles.sectionMetaTag.copyWith(
                           fontSize: 11,
                           color: p.textOnInput,
@@ -421,7 +454,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                             Padding(
                               padding: const EdgeInsets.only(bottom: 3),
                               child: Text(
-                                'Rentang $totalRange',
+                                context.l10n.gradeRangeLabel(totalRange),
                                 style: AppTextStyles.sectionMetaTag.copyWith(
                                   fontSize: 11.5,
                                   color: p.textSecondary,
@@ -468,7 +501,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                     total.letterGrade != '-') ...[
                   const SizedBox(height: 10),
                   Text(
-                    'Nilai huruf: ${total.letterGrade}',
+                    context.l10n.gradeLetterText('${total.letterGrade}'),
                     style: AppTextStyles.caption.copyWith(
                       fontWeight: FontWeight.w600,
                       color: p.textOnInput,
@@ -493,7 +526,7 @@ class _CourseTotalHeroCard extends StatelessWidget {
                       const SizedBox(width: 7),
                       Expanded(
                         child: Text(
-                          '$feedbackCount item memiliki feedback dosen',
+                          context.l10n.feedbackItemsCount(feedbackCount),
                           style: AppTextStyles.caption.copyWith(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -550,7 +583,7 @@ class _GradeItemCard extends StatelessWidget {
     final weightValue = () {
       final w = row.calculatedWeight?.trim();
       if (w == null || w.isEmpty) return '-';
-      return row.weightIsEmpty ? '$w (Kosong)' : w;
+      return row.weightIsEmpty ? context.l10n.emptyPlaceholderValue(w) : w;
     }();
     final rangeValue = (row.range == null || row.range!.trim().isEmpty)
         ? '-'
@@ -597,7 +630,7 @@ class _GradeItemCard extends StatelessWidget {
                     if (isSubTotal) ...[
                       const SizedBox(height: 2),
                       Text(
-                        'Ringkasan kategori',
+                        context.l10n.categorySummaryLabel,
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 11.5,
                           color: p.textSecondary,
@@ -645,19 +678,19 @@ class _GradeItemCard extends StatelessWidget {
             spacing: 16,
             runSpacing: 8,
             children: [
-              _GradeMetricDatum(label: 'Bobot', value: weightValue),
-              _GradeMetricDatum(label: 'Rentang', value: rangeValue),
-              _GradeMetricDatum(label: 'Kontribusi', value: contribValue),
+              _GradeMetricDatum(label: context.l10n.gradeWeightLabel, value: weightValue),
+              _GradeMetricDatum(label: context.l10n.gradeRangeShortLabel, value: rangeValue),
+              _GradeMetricDatum(label: context.l10n.gradeContributionLabel, value: contribValue),
               if (row.letterGrade != null &&
                   row.letterGrade!.isNotEmpty &&
                   row.letterGrade != '-')
-                _GradeMetricDatum(label: 'Huruf', value: row.letterGrade!),
+                _GradeMetricDatum(label: context.l10n.gradeLetterShortLabel, value: row.letterGrade!),
               if (row.rank != null && row.rank!.isNotEmpty && row.rank != '-')
-                _GradeMetricDatum(label: 'Peringkat', value: row.rank!),
+                _GradeMetricDatum(label: context.l10n.gradeRankLabel, value: row.rank!),
               if (row.average != null &&
                   row.average!.isNotEmpty &&
                   row.average != '-')
-                _GradeMetricDatum(label: 'Rata-rata', value: row.average!),
+                _GradeMetricDatum(label: context.l10n.gradeAverageLabel, value: row.average!),
             ],
           ),
           if (row.hasFeedback) ...[
@@ -921,7 +954,7 @@ class _FeedbackBannerBoxState extends ConsumerState<_FeedbackBannerBox>
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Feedback Dosen',
+                        context.l10n.lecturerFeedbackLabel,
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -964,7 +997,7 @@ class _FeedbackBannerBoxState extends ConsumerState<_FeedbackBannerBox>
               return Semantics(
                 button: true,
                 expanded: _expanded,
-                label: 'Feedback Dosen',
+                label: context.l10n.lecturerFeedbackLabel,
                 child: GestureDetector(
                   key: ValueKey<String>('grade_feedback_toggle_${widget.row.id}'),
                   behavior: HitTestBehavior.opaque,
@@ -1031,20 +1064,20 @@ class _AuthenticatedFeedbackImage extends ConsumerWidget {
         ),
       ),
       error: (_, __) => Text(
-        'Lampiran gambar feedback tidak dapat dimuat.',
+        context.l10n.failedLoadFeedbackImage,
         style: AppTextStyles.caption.copyWith(color: p.textSecondary),
       ),
       data: (bytes) {
         if (bytes == null || bytes.isEmpty) {
           return Text(
-            'Lampiran gambar feedback tidak dapat dimuat.',
+            context.l10n.failedLoadFeedbackImage,
             style: AppTextStyles.caption.copyWith(color: p.textSecondary),
           );
         }
         final rawBytes = Uint8List.fromList(bytes);
         return Semantics(
           button: true,
-          label: 'Perbesar gambar feedback dosen',
+          label: context.l10n.zoomFeedbackImage,
           child: GestureDetector(
             key: ValueKey<String>('grade_feedback_image_${url.hashCode}'),
             behavior: HitTestBehavior.opaque,
@@ -1074,7 +1107,7 @@ class _AuthenticatedFeedbackImage extends ConsumerWidget {
                 errorBuilder: (_, __, ___) => Padding(
                   padding: const EdgeInsets.all(10),
                   child: Text(
-                    'Lampiran gambar feedback tidak dapat dimuat.',
+                    context.l10n.failedLoadFeedbackImage,
                     style: AppTextStyles.caption.copyWith(
                       color: p.textSecondary,
                     ),
@@ -1097,7 +1130,7 @@ class _AuthenticatedFeedbackImage extends ConsumerWidget {
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: 'Tutup pratinjau gambar feedback',
+      barrierLabel: context.l10n.closeFeedbackPreview,
       barrierColor: Colors.black.withValues(alpha: 0.86),
       transitionDuration: reducedMotion
           ? Duration.zero
@@ -1209,7 +1242,7 @@ class _GradeDetailSheet extends StatelessWidget {
     final weightValue = () {
       final w = row.calculatedWeight?.trim();
       if (w == null || w.isEmpty) return '-';
-      return row.weightIsEmpty ? '$w (Kosong)' : w;
+      return row.weightIsEmpty ? context.l10n.emptyPlaceholderValue(w) : w;
     }();
     final rangeValue = (row.range == null || row.range!.trim().isEmpty)
         ? '-'
@@ -1325,28 +1358,28 @@ class _GradeDetailSheet extends StatelessWidget {
                       spacing: 18,
                       runSpacing: 10,
                       children: [
-                        _GradeMetricDatum(label: 'Bobot', value: weightValue),
-                        _GradeMetricDatum(label: 'Rentang', value: rangeValue),
+                        _GradeMetricDatum(label: context.l10n.gradeWeightLabel, value: weightValue),
+                        _GradeMetricDatum(label: context.l10n.gradeRangeShortLabel, value: rangeValue),
                         _GradeMetricDatum(
-                          label: 'Kontribusi',
+                          label: context.l10n.gradeContributionLabel,
                           value: contribValue,
                         ),
                         if (row.letterGrade != null &&
                             row.letterGrade!.isNotEmpty &&
                             row.letterGrade != '-')
                           _GradeMetricDatum(
-                            label: 'Huruf',
+                            label: context.l10n.gradeLetterShortLabel,
                             value: row.letterGrade!,
                           ),
                         if (row.rank != null &&
                             row.rank!.isNotEmpty &&
                             row.rank != '-')
-                          _GradeMetricDatum(label: 'Peringkat', value: row.rank!),
+                          _GradeMetricDatum(label: context.l10n.gradeRankLabel, value: row.rank!),
                         if (row.average != null &&
                             row.average!.isNotEmpty &&
                             row.average != '-')
                           _GradeMetricDatum(
-                            label: 'Rata-rata',
+                            label: context.l10n.gradeAverageLabel,
                             value: row.average!,
                           ),
                       ],
@@ -1379,7 +1412,7 @@ class _GradeDetailSheet extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Belum ada feedback dari dosen untuk item penilaian ini.',
+                          context.l10n.noFeedbackYet,
                           style: AppTextStyles.body.copyWith(
                             fontSize: 13,
                             color: p.textSecondary,
@@ -1392,7 +1425,7 @@ class _GradeDetailSheet extends StatelessWidget {
               if (onOpenWeb != null) ...[
                 const SizedBox(height: 16),
                 PrimaryGradientButton(
-                  label: 'Buka Aktivitas di SPADA',
+                  label: context.l10n.openActivityInSpada,
                   icon: AppIcons.external,
                   onPressed: onOpenWeb,
                 ),
@@ -1436,7 +1469,7 @@ class _GradesEmptyCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Belum ada rincian nilai',
+                  context.l10n.noGradesTitle,
                   style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
                 ),
               ),
@@ -1444,13 +1477,13 @@ class _GradesEmptyCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Dosen belum mempublikasikan item penilaian pada mata kuliah ini.',
+            context.l10n.noGradesDesc,
             style: AppTextStyles.body.copyWith(color: p.textPrimary),
           ),
           const SizedBox(height: 14),
           TextButton(
             onPressed: onOpenWeb,
-            child: const Text('Buka di Portal SPADA'),
+            child: Text(context.l10n.openInSpadaPortal),
           ),
         ],
       ),

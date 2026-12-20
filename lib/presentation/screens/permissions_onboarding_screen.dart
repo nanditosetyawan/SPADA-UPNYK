@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../providers/service_status_provider.dart';
 import '../widgets/app_icon.dart';
@@ -44,6 +45,7 @@ class _PermissionsOnboardingScreenState
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final status = ref.watch(serviceStatusProvider);
     final notifier = ref.read(serviceStatusProvider.notifier);
 
@@ -52,9 +54,9 @@ class _PermissionsOnboardingScreenState
       backgroundColor: p.bgCanvas,
       body: Column(
         children: [
-          const SoftSubPageHeader(
-            title: 'Izin Sistem',
-            subtitle: 'Notifikasi, latar belakang, & alarm',
+          SoftSubPageHeader(
+            title: l10n.systemPermissionsRowTitle,
+            subtitle: l10n.permissionsSubtitle,
           ),
           Expanded(
             child: ListView(
@@ -68,13 +70,12 @@ class _PermissionsOnboardingScreenState
                 _PermissionCard(
                   icon: AppIcons.bellRing,
                   badgeColor: p.accentOrange,
-                  title: 'Izin Notifikasi',
-                  description:
-                      'Kompatibel Android 8 hingga terbaru agar pemberitahuan materi, tugas, dan presensi masuk tepat waktu.',
+                  title: l10n.permNotifTitle,
+                  description: l10n.permNotifDesc,
                   granted: status.notificationGranted,
                   actionLabel: status.notificationGranted
-                      ? 'Diizinkan'
-                      : 'Minta izin',
+                      ? l10n.permAllowed
+                      : l10n.permRequestBtn,
                   onAction: status.notificationGranted
                       ? null
                       : () async {
@@ -84,11 +85,11 @@ class _PermissionsOnboardingScreenState
                           if (!ok && context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: const Text(
-                                  'Aktifkan izin notifikasi lewat Pengaturan Aplikasi.',
+                                content: Text(
+                                  context.l10n.permEnableFromSettings,
                                 ),
                                 action: SnackBarAction(
-                                  label: 'Pengaturan',
+                                  label: context.l10n.openSettings,
                                   onPressed: openAppSettings,
                                 ),
                               ),
@@ -100,13 +101,12 @@ class _PermissionsOnboardingScreenState
                 _PermissionCard(
                   icon: AppIcons.battery,
                   badgeColor: p.accentPurple,
-                  title: 'Abaikan Optimasi Baterai',
-                  description:
-                      'Menjaga layanan latar dan pengingat tidak dihentikan paksa saat layar mati.',
+                  title: l10n.permBatteryTitle,
+                  description: l10n.permBatteryDesc,
                   granted: status.batteryOptimizationIgnored,
                   actionLabel: status.batteryOptimizationIgnored
-                      ? 'Diizinkan'
-                      : 'Buka pengecualian',
+                      ? l10n.permAllowed
+                      : l10n.permOpenException,
                   onAction: status.batteryOptimizationIgnored
                       ? null
                       : () async {
@@ -117,12 +117,12 @@ class _PermissionsOnboardingScreenState
                 _PermissionCard(
                   icon: AppIcons.clock,
                   badgeColor: p.accentPink,
-                  title: 'Alarm & Pengingat Tepat Waktu',
-                  description:
-                      'Memastikan pengingat H-5 jam dan jam presensi matkul bunyi tepat menitnya.',
+                  title: l10n.permExactAlarmTitle,
+                  description: l10n.permExactAlarmDesc,
                   granted: status.exactAlarmGranted,
-                  actionLabel:
-                      status.exactAlarmGranted ? 'Diizinkan' : 'Izinkan alarm',
+                  actionLabel: status.exactAlarmGranted
+                      ? l10n.permAllowed
+                      : l10n.permAllowAlarm,
                   onAction: status.exactAlarmGranted
                       ? null
                       : () async {
@@ -148,7 +148,7 @@ class _PermissionsOnboardingScreenState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              status.engineMode.label,
+                              l10n.watchdogModeLabel(status.engineMode.value),
                               style: AppTextStyles.cardTitle.copyWith(
                                 fontSize: 14,
                                 color: p.textPrimary,
@@ -157,8 +157,10 @@ class _PermissionsOnboardingScreenState
                             const SizedBox(height: 2),
                             Text(
                               status.isRunning
-                                  ? 'Pemantauan latar aktif (${status.activeSiteCount} situs).'
-                                  : 'Pemantauan latar belum berjalan.',
+                                  ? l10n.backgroundActiveSites(
+                                      status.activeSiteCount,
+                                    )
+                                  : l10n.backgroundIdle,
                               style: AppTextStyles.caption.copyWith(
                                 color: p.textSecondary,
                               ),
@@ -169,7 +171,9 @@ class _PermissionsOnboardingScreenState
                       const SizedBox(width: 8),
                       FilledButton(
                         onPressed: status.isBusy ? null : notifier.toggle,
-                        child: Text(status.isRunning ? 'Hentikan' : 'Mulai'),
+                        child: Text(
+                          status.isRunning ? l10n.stopBtn : l10n.startBtn,
+                        ),
                       ),
                     ],
                   ),
@@ -178,7 +182,7 @@ class _PermissionsOnboardingScreenState
                 OutlinedButton.icon(
                   onPressed: openAppSettings,
                   icon: const AppSvgIcon(AppIcons.external, size: 18),
-                  label: const Text('Buka pengaturan aplikasi sistem'),
+                  label: Text(l10n.openSystemAppSettings),
                 ),
               ],
             ),
@@ -237,7 +241,9 @@ class _PermissionCard extends StatelessWidget {
               Flexible(
                 flex: 0,
                 child: StatusPill(
-                  label: granted ? 'Diizinkan' : 'Belum Aktif',
+                  label: granted
+                      ? context.l10n.permAllowed
+                      : context.l10n.statusInactive,
                   tone: granted ? StatusTone.success : StatusTone.warning,
                 ),
               ),

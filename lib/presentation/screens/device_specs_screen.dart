@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../../core/telemetry/chipset_visual_resolver.dart';
 import '../../core/theme/app_tokens.dart';
@@ -43,8 +44,8 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
       ref.invalidate(powerReport24hProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Uji bangun JobScheduler selesai dijalankan.'),
+          SnackBar(
+            content: Text(context.l10n.jobTestFinishedSnack),
           ),
         );
       }
@@ -56,6 +57,7 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final reportAsync = ref.watch(powerReport24hProvider);
     final serviceStatus = ref.watch(serviceStatusProvider);
 
@@ -63,9 +65,9 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
       backgroundColor: p.bgCanvas,
       body: Column(
         children: [
-          const SoftSubPageHeader(
-            title: 'Spesifikasi Perangkat',
-            subtitle: 'Chipset & detail perangkat keras',
+          SoftSubPageHeader(
+            title: l10n.deviceSpecsTitle,
+            subtitle: l10n.deviceSpecsSubtitle,
           ),
           Expanded(
             child: reportAsync.when(
@@ -74,7 +76,7 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    'Gagal membaca spesifikasi perangkat: $e',
+                    l10n.failedLoadSpecs(e),
                     textAlign: TextAlign.center,
                     style: AppTextStyles.body.copyWith(color: p.textPrimary),
                   ),
@@ -137,22 +139,22 @@ class _DeviceSpecsScreenState extends ConsumerState<DeviceSpecsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             _SpecRow(
-                              label: 'CPU & Arsitektur',
+                              label: l10n.cpuArchLabel,
                               value: _formatCpuArch(live, appleSpec),
                             ),
                             const Divider(height: 20),
                             _SpecRow(
-                              label: 'Model Perangkat',
+                              label: l10n.deviceModelLabel,
                               value: _formatDeviceModel(live, appleSpec),
                             ),
                             const Divider(height: 20),
                             _SpecRow(
-                              label: 'RAM Perangkat',
+                              label: l10n.deviceRamLabel,
                               value: _formatRam(live?.totalRamMb, appleSpec),
                             ),
                             const Divider(height: 20),
                             _SpecRow(
-                              label: 'Kode SoC',
+                              label: l10n.socCodeLabel,
                               value: _formatSocCode(live, appleSpec),
                             ),
                           ],
@@ -580,10 +582,11 @@ class _ActiveArchitectureCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final eco = serviceStatus.ecoStatus;
     final lastRunLabel = eco.lastRunAtMs > 0
         ? _formatClockMs(eco.lastRunAtMs)
-        : 'Belum berjalan';
+        : l10n.notRunYet;
 
     return SoftCard(
       radius: AppRadii.cardRound,
@@ -592,20 +595,20 @@ class _ActiveArchitectureCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _SpecRow(
-            label: 'Arsitektur Aktif',
-            value: serviceStatus.engineMode.label,
+            label: l10n.activeArchLabel,
+            value: l10n.watchdogModeLabel(serviceStatus.engineMode.value),
           ),
           if (serviceStatus.engineMode == WatchdogEngineMode.ecoSleep) ...[
             const Divider(height: 20),
             _SpecRow(
-              label: 'JobScheduler Terakhir',
+              label: l10n.lastJobSchedulerLabel,
               value:
-                  '$lastRunLabel${eco.lastDurationMs > 0 ? ' (${(eco.lastDurationMs / 1000.0).toStringAsFixed(1)} dtk)' : ''}',
+                  '$lastRunLabel${l10n.durationSecondsBracket(eco.lastDurationMs)}',
             ),
             if (eco.lastResult != null && eco.lastResult!.isNotEmpty) ...[
               const Divider(height: 20),
               _SpecRow(
-                label: 'Hasil Job Terakhir',
+                label: l10n.lastJobResultLabel,
                 value: eco.lastResult!,
               ),
             ],
@@ -637,8 +640,8 @@ class _ActiveArchitectureCard extends StatelessWidget {
                       Flexible(
                         child: Text(
                           testingJob
-                              ? 'Menjalankan uji job...'
-                              : 'Uji Bangun Job Sekarang',
+                              ? l10n.testingJobLabel
+                              : l10n.testJobNowBtn,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

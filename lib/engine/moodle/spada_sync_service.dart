@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/notification_channels.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/log_sanitizer.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../../core/security/tls_trust_helper.dart';
@@ -140,28 +141,26 @@ class _SyncScopeLabels {
     required this.fetchingCoursesDetail,
     required this.fetchingTimelineMessage,
     required this.scanningMessage,
-    required this.scanningPrepVerb,
-    required this.foundSuffix,
+    required this.includePastSemesters,
   });
 
   factory _SyncScopeLabels.from({required bool includePastSemesters}) {
+    final l10n = AppStrings.current;
     if (includePastSemesters) {
-      return const _SyncScopeLabels(
-        fetchingCoursesMessage: 'Mengambil semua mata kuliah...',
-        fetchingCoursesDetail: 'Memeriksa semua mata kuliah dari semua semester',
-        fetchingTimelineMessage: 'Mengambil jadwal semua semester...',
-        scanningMessage: 'Memindai semua materi...',
-        scanningPrepVerb: 'mata kuliah dari semua semester',
-        foundSuffix: 'semua mata kuliah ditemukan',
+      return _SyncScopeLabels(
+        fetchingCoursesMessage: l10n.syncFetchingAll,
+        fetchingCoursesDetail: l10n.syncCheckingAll,
+        fetchingTimelineMessage: l10n.fetchingAllTimelines,
+        scanningMessage: l10n.scanningAllMaterials,
+        includePastSemesters: true,
       );
     }
-    return const _SyncScopeLabels(
-      fetchingCoursesMessage: 'Mengambil mata kuliah semester aktif...',
-      fetchingCoursesDetail: 'Memeriksa mata kuliah semester aktif',
-      fetchingTimelineMessage: 'Mengambil jadwal semester aktif...',
-      scanningMessage: 'Memindai materi semester aktif...',
-      scanningPrepVerb: 'mata kuliah semester aktif',
-      foundSuffix: 'mata kuliah semester aktif ditemukan',
+    return _SyncScopeLabels(
+      fetchingCoursesMessage: l10n.syncFetchingCurrent,
+      fetchingCoursesDetail: l10n.syncCheckingCurrent,
+      fetchingTimelineMessage: l10n.fetchingCurrentTimeline,
+      scanningMessage: l10n.scanningCurrentMaterials,
+      includePastSemesters: false,
     );
   }
 
@@ -169,12 +168,13 @@ class _SyncScopeLabels {
   final String fetchingCoursesDetail;
   final String fetchingTimelineMessage;
   final String scanningMessage;
-  final String scanningPrepVerb;
-  final String foundSuffix;
+  final bool includePastSemesters;
 
-  String timelineFoundDetail(int count) => '$count $foundSuffix';
+  String timelineFoundDetail(int count) =>
+      AppStrings.current.coursesFoundSummary(count, includePastSemesters);
 
-  String scanningPrepDetail(int count) => 'Menyiapkan $count $scanningPrepVerb';
+  String scanningPrepDetail(int count) =>
+      AppStrings.current.preparingCoursesScan(count, includePastSemesters);
 }
 
 /// Sinkronisasi mata kuliah aktif semester, materi baru, daftar tugas + deadline,
@@ -248,8 +248,8 @@ class SpadaSyncService {
   final Map<String, _SyncHttpStats> _statsBySite = <String, _SyncHttpStats>{};
   final Map<String, CancelToken> _cancelTokensBySite = <String, CancelToken>{};
 
-  static const String _networkInterruptedMsg =
-      'Koneksi terputus di tengah sinkronisasi. Data yang sudah masuk tetap aman; ulangi saat sinyal stabil.';
+  static String get _networkInterruptedMsg =>
+      AppStrings.current.syncConnectionDropped;
 
   bool _isCancelled(String siteId) =>
       _cancelTokensBySite[siteId]?.isCancelled ?? false;
@@ -403,19 +403,20 @@ class SpadaSyncService {
     final stats = _SyncHttpStats();
     _statsBySite[site.id] = stats;
 
+    final l10n = AppStrings.current;
     try {
       final baseUri = Uri.tryParse(site.baseUrl);
       if (baseUri == null || !baseUri.hasAuthority) {
-        return const SpadaSyncOutcome(errorMessage: 'URL situs tidak valid.');
+        return SpadaSyncOutcome(errorMessage: l10n.invalidSiteUrl);
       }
       final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
       final nowMs = _clock();
       _emitProgress(
         site.id,
-        const SpadaSyncProgress(
+        SpadaSyncProgress(
           stage: SpadaSyncStage.connecting,
-          message: 'Memverifikasi sesi SPADA...',
-          detail: 'Menghubungi portal akademik UPNYK',
+          message: l10n.verifyingSpadaSession,
+          detail: l10n.contactingUpnykPortal,
         ),
       );
 
@@ -439,9 +440,9 @@ class SpadaSyncService {
 
       var sesskey = await _ensureSesskey(site, baseOrigin, nowMs);
       if (sesskey == null) {
-        return const SpadaSyncOutcome(
+        return SpadaSyncOutcome(
           authExpired: true,
-          errorMessage: 'Sesi SPADA habis atau belum login.',
+          errorMessage: l10n.sessionExpiredOrNotLoggedIn,
         );
       }
 
@@ -499,9 +500,9 @@ class SpadaSyncService {
         final refreshed =
             await _refreshSesskeyFromDashboard(site, baseOrigin, nowMs);
         if (refreshed == null) {
-          return const SpadaSyncOutcome(
+          return SpadaSyncOutcome(
             authExpired: true,
-            errorMessage: 'Sesi SPADA kedaluwarsa.',
+            errorMessage: l10n.spadaSessionExpiredShort,
           );
         }
         sesskey = refreshed;
@@ -520,7 +521,7 @@ class SpadaSyncService {
 
       if (coursesRes.body == null) {
         return SpadaSyncOutcome(
-          errorMessage: coursesRes.error ?? 'Gagal mengambil daftar matkul.',
+          errorMessage: coursesRes.error ?? l10n.failedFetchCourseList,
         );
       }
 
@@ -530,8 +531,8 @@ class SpadaSyncService {
         return const SpadaSyncOutcome(authExpired: true);
       }
       if (!parsedCourses.ok) {
-        return const SpadaSyncOutcome(
-          errorMessage: 'Respons daftar mata kuliah tidak dikenali.',
+        return SpadaSyncOutcome(
+          errorMessage: l10n.unrecognizedCourseList,
         );
       }
 
@@ -765,8 +766,11 @@ class SpadaSyncService {
               SpadaSyncProgress(
                 stage: SpadaSyncStage.scanningCourses,
                 message: labels.scanningMessage,
-                detail:
-                    '$doneCount dari ${coursesToSync.length} matkul · ${course.fullname}',
+                detail: AppStrings.current.syncCourseProgress(
+                  doneCount,
+                  coursesToSync.length,
+                  course.fullname,
+                ),
                 completedCourses: doneCount,
                 totalCourses: coursesToSync.length,
                 dataChanged: true,
@@ -815,10 +819,10 @@ class SpadaSyncService {
 
       _emitProgress(
         site.id,
-        const SpadaSyncProgress(
+        SpadaSyncProgress(
           stage: SpadaSyncStage.evaluatingReminders,
-          message: 'Menyusun pengingat deadline & presensi...',
-          detail: 'Menyimpan jadwal lokal & notifikasi',
+          message: l10n.syncBuildingReminders,
+          detail: l10n.syncSavingLocal,
         ),
       );
       var remindersFired = 0;
@@ -878,8 +882,8 @@ class SpadaSyncService {
         site.id,
         SpadaSyncProgress(
           stage: SpadaSyncStage.done,
-          message: 'Sinkronisasi selesai',
-          detail: '$reportedCourseCount mata kuliah diperbarui',
+          message: l10n.syncDone,
+          detail: l10n.syncCoursesUpdated(reportedCourseCount),
           completedCourses: coursesToSync.length,
           totalCourses: coursesToSync.length,
         ),
@@ -934,18 +938,19 @@ class SpadaSyncService {
     CourseItem item, {
     required bool completed,
   }) async {
+    final l10n = AppStrings.current;
     if (!SpadaParser.isMoodleSite(site)) {
       return (
         ok: false,
         authExpired: false,
-        errorMessage: 'Situs bukan portal Moodle.',
+        errorMessage: l10n.notMoodleSite,
       );
     }
     if (item.category != CourseItemCategory.task) {
       return (
         ok: false,
         authExpired: false,
-        errorMessage: 'Aksi ini hanya tersedia untuk tugas dan kuis.',
+        errorMessage: l10n.taskQuizOnlyAction,
       );
     }
     final cmidInt = int.tryParse(item.remoteCmid.trim());
@@ -953,7 +958,7 @@ class SpadaSyncService {
       return (
         ok: false,
         authExpired: false,
-        errorMessage: 'ID aktivitas tugas belum siap. Sinkronkan matkul dulu.',
+        errorMessage: l10n.taskIdNotReady,
       );
     }
     final baseUri = Uri.tryParse(site.baseUrl);
@@ -961,7 +966,7 @@ class SpadaSyncService {
       return (
         ok: false,
         authExpired: false,
-        errorMessage: 'URL situs tidak valid.',
+        errorMessage: l10n.invalidSiteUrl,
       );
     }
 
@@ -970,7 +975,7 @@ class SpadaSyncService {
       return (
         ok: false,
         authExpired: false,
-        errorMessage: 'Sedang memproses perubahan status...',
+        errorMessage: l10n.processingChange,
       );
     }
 
@@ -982,7 +987,7 @@ class SpadaSyncService {
         return (
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA habis. Silakan masuk ulang terlebih dahulu.',
+          errorMessage: l10n.sessionExpiredRelogin,
         );
       }
 
@@ -1005,14 +1010,14 @@ class SpadaSyncService {
           return (
             ok: false,
             authExpired: true,
-            errorMessage: 'Sesi SPADA kedaluwarsa.',
+            errorMessage: l10n.spadaSessionExpiredShort,
           );
         }
         if (ajaxRes.body == null) {
           return (
             ok: false,
             authExpired: false,
-            errorMessage: ajaxRes.error ?? 'Gagal menghubungi server SPADA.',
+            errorMessage: ajaxRes.error ?? l10n.failedConnectSpada,
           );
         }
         return SpadaParser.parseManualCompletionUpdateResponse(ajaxRes.body!);
@@ -1067,12 +1072,13 @@ class SpadaSyncService {
       return (ok: true, authExpired: false, errorMessage: null);
     }
     try {
+      final l10n = AppStrings.current;
       final course = await _academic.getCourseById(courseId);
       if (course == null) {
         return (
           ok: false,
           authExpired: false,
-          errorMessage: 'Mata kuliah tidak ditemukan.',
+          errorMessage: l10n.courseNotFound,
         );
       }
       final baseUri = Uri.tryParse(site.baseUrl);
@@ -1080,7 +1086,7 @@ class SpadaSyncService {
         return (
           ok: false,
           authExpired: false,
-          errorMessage: 'URL situs tidak valid.',
+          errorMessage: l10n.invalidSiteUrl,
         );
       }
       final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
@@ -1114,7 +1120,7 @@ class SpadaSyncService {
         return (
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA kedaluwarsa.',
+          errorMessage: l10n.spadaSessionExpiredShort,
         );
       }
       try {
@@ -1751,12 +1757,13 @@ class SpadaSyncService {
     required bool isTask,
   }) async {
     if (!course.isCurrentSemester || !course.monitorEnabled) return;
+    final l10n = AppStrings.current;
     final dueText = isTask && item.dueAt != null
-        ? ', deadline ${_formatReadableDue(item.dueAt!)}'
+        ? l10n.deadlineSuffixReadable(_formatReadableDue(item.dueAt!))
         : '';
     final title = isTask
-        ? 'Tugas baru · ${course.fullname}'
-        : 'Materi baru · ${course.fullname}';
+        ? '${l10n.notifNewTaskPrefix} · ${course.fullname}'
+        : '${l10n.notifNewMaterialPrefix} · ${course.fullname}';
     final body = '${item.title}$dueText';
     final url = item.itemUrl ?? course.viewUrl;
     final cfg = await _safeReadSoundConfig();
@@ -1860,9 +1867,13 @@ class SpadaSyncService {
     SiteProfile site,
     CourseSemesterDiff diff,
   ) async {
-    final title = 'Mata kuliah semester diperbarui';
-    final body =
-        '${diff.activeCourses.length} matkul aktif (${diff.addedCourses.length} baru, ${diff.archivedCount} diarsipkan).';
+    final l10n = AppStrings.current;
+    final title = l10n.semesterCoursesUpdatedTitle;
+    final body = l10n.semesterCoursesUpdatedBody(
+      diff.activeCourses.length,
+      diff.addedCourses.length,
+      diff.archivedCount,
+    );
     if (_router != null) {
       await _router.route(
         WebNotificationPayload(
@@ -2726,8 +2737,11 @@ class SpadaSyncService {
             SpadaSyncProgress(
               stage: SpadaSyncStage.scanningCourses,
               message: labels.scanningMessage,
-              detail:
-                  '$doneCount dari ${coursesToSync.length} matkul · ${course.fullname}',
+              detail: AppStrings.current.syncCourseProgress(
+                doneCount,
+                coursesToSync.length,
+                course.fullname,
+              ),
               completedCourses: doneCount,
               totalCourses: coursesToSync.length,
               dataChanged: true,
@@ -2776,12 +2790,13 @@ class SpadaSyncService {
       });
     }
 
+    final l10n = AppStrings.current;
     _emitProgress(
       site.id,
-      const SpadaSyncProgress(
+      SpadaSyncProgress(
         stage: SpadaSyncStage.evaluatingReminders,
-        message: 'Menyusun pengingat deadline & presensi...',
-        detail: 'Menyimpan jadwal lokal & notifikasi',
+        message: l10n.syncBuildingReminders,
+        detail: l10n.syncSavingLocal,
       ),
     );
     var remindersFired = 0;
@@ -2823,8 +2838,8 @@ class SpadaSyncService {
       site.id,
       SpadaSyncProgress(
         stage: SpadaSyncStage.done,
-        message: 'Sinkronisasi selesai',
-        detail: '$reportedCourseCount mata kuliah diperbarui',
+        message: l10n.syncDone,
+        detail: l10n.syncCoursesUpdated(reportedCourseCount),
         completedCourses: coursesToSync.length,
         totalCourses: coursesToSync.length,
       ),
@@ -3503,11 +3518,12 @@ class SpadaSyncService {
     required int remoteCourseId,
     required String courseName,
   }) async {
+    final l10n = AppStrings.current;
     final baseUri = Uri.tryParse(site.baseUrl);
     if (baseUri == null || !baseUri.hasAuthority) {
-      return const CourseGradeFetchResult(
+      return CourseGradeFetchResult(
         ok: false,
-        errorMessage: 'URL situs SPADA tidak valid.',
+        errorMessage: l10n.invalidSiteUrl,
       );
     }
     final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
@@ -3516,10 +3532,10 @@ class SpadaSyncService {
     try {
       final res = await _getHtml(site, url, nowMs, respectSiteCancel: false);
       if (res.authExpired) {
-        return const CourseGradeFetchResult(
+        return CourseGradeFetchResult(
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          errorMessage: l10n.spadaSessionExpiredRelogin,
         );
       }
       if (res.html == null) {
@@ -3527,8 +3543,8 @@ class SpadaSyncService {
         return CourseGradeFetchResult(
           ok: false,
           errorMessage: code == 403
-              ? 'Dosen belum membuka akses halaman nilai untuk mata kuliah ini.'
-              : 'Gagal memuat nilai mata kuliah${code != null ? ' (HTTP $code)' : ''}.',
+              ? l10n.gradesAccessNotOpened
+              : l10n.failedLoadCourseGrades(code),
         );
       }
       final report = SpadaParser.parseGradesHtml(
@@ -3546,7 +3562,7 @@ class SpadaSyncService {
       return CourseGradeFetchResult(
         ok: false,
         errorMessage: isTimeout
-            ? 'Koneksi ke SPADA terputus saat memuat nilai. Coba lagi.'
+            ? l10n.connectionDroppedGrades
             : LogSanitizer.sanitizeError(e),
       );
     } catch (e) {
@@ -3564,11 +3580,12 @@ class SpadaSyncService {
     required int remoteCourseId,
     required String courseName,
   }) async {
+    final l10n = AppStrings.current;
     final baseUri = Uri.tryParse(site.baseUrl);
     if (baseUri == null || !baseUri.hasAuthority) {
-      return const CourseParticipantsFetchResult(
+      return CourseParticipantsFetchResult(
         ok: false,
-        errorMessage: 'URL situs SPADA tidak valid.',
+        errorMessage: l10n.invalidSiteUrl,
       );
     }
     final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
@@ -3577,10 +3594,10 @@ class SpadaSyncService {
     try {
       final res = await _getHtml(site, url, nowMs, respectSiteCancel: false);
       if (res.authExpired) {
-        return const CourseParticipantsFetchResult(
+        return CourseParticipantsFetchResult(
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          errorMessage: l10n.spadaSessionExpiredRelogin,
         );
       }
       if (res.html == null) {
@@ -3588,8 +3605,8 @@ class SpadaSyncService {
         return CourseParticipantsFetchResult(
           ok: false,
           errorMessage: code == 403
-              ? 'Daftar partisipan tidak tersedia untuk mata kuliah ini.'
-              : 'Gagal memuat daftar partisipan${code != null ? ' (HTTP $code)' : ''}.',
+              ? l10n.participantsUnavailable
+              : l10n.failedLoadCourseParticipants(code),
         );
       }
       final report = SpadaParser.parseParticipantsHtml(
@@ -3607,7 +3624,7 @@ class SpadaSyncService {
       return CourseParticipantsFetchResult(
         ok: false,
         errorMessage: isTimeout
-            ? 'Koneksi ke SPADA terputus saat memuat partisipan. Coba lagi.'
+            ? l10n.connectionDroppedParticipants
             : LogSanitizer.sanitizeError(e),
       );
     } catch (e) {
@@ -3682,11 +3699,12 @@ class SpadaSyncService {
     required int year,
     required int month,
   }) async {
+    final l10n = AppStrings.current;
     final baseUri = Uri.tryParse(site.baseUrl);
     if (baseUri == null || !baseUri.hasAuthority) {
-      return const SpadaCalendarFetchResult(
+      return SpadaCalendarFetchResult(
         ok: false,
-        errorMessage: 'URL situs SPADA tidak valid.',
+        errorMessage: l10n.invalidSiteUrl,
       );
     }
     final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
@@ -3694,10 +3712,10 @@ class SpadaSyncService {
     try {
       var sesskey = await _ensureSesskey(site, baseOrigin, nowMs);
       if (sesskey == null) {
-        return const SpadaCalendarFetchResult(
+        return SpadaCalendarFetchResult(
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          errorMessage: l10n.spadaSessionExpiredRelogin,
         );
       }
 
@@ -3733,10 +3751,10 @@ class SpadaSyncService {
         final refreshed =
             await _refreshSesskeyFromDashboard(site, baseOrigin, nowMs);
         if (refreshed == null) {
-          return const SpadaCalendarFetchResult(
+          return SpadaCalendarFetchResult(
             ok: false,
             authExpired: true,
-            errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+            errorMessage: l10n.spadaSessionExpiredRelogin,
           );
         }
         res = await _callMoodleAjax(
@@ -3761,17 +3779,16 @@ class SpadaSyncService {
       }
 
       if (res.authExpired || parsed.authExpired) {
-        return const SpadaCalendarFetchResult(
+        return SpadaCalendarFetchResult(
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          errorMessage: l10n.spadaSessionExpiredRelogin,
         );
       }
       if (!parsed.ok) {
         return SpadaCalendarFetchResult(
           ok: false,
-          errorMessage:
-              res.error ?? 'Gagal memuat data kalender bulanan dari SPADA.',
+          errorMessage: res.error ?? l10n.failedLoadMonthlyCalendar,
         );
       }
       return SpadaCalendarFetchResult(
@@ -3798,11 +3815,12 @@ class SpadaSyncService {
     required int remoteCourseId,
     required String courseName,
   }) async {
+    final l10n = AppStrings.current;
     final baseUri = Uri.tryParse(site.baseUrl);
     if (baseUri == null || !baseUri.hasAuthority) {
-      return const CourseForumIndexFetchResult(
+      return CourseForumIndexFetchResult(
         ok: false,
-        errorMessage: 'URL situs SPADA tidak valid.',
+        errorMessage: l10n.invalidSiteUrl,
       );
     }
     final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
@@ -3811,10 +3829,10 @@ class SpadaSyncService {
     try {
       final res = await _getHtml(site, url, nowMs, respectSiteCancel: false);
       if (res.authExpired) {
-        return const CourseForumIndexFetchResult(
+        return CourseForumIndexFetchResult(
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          errorMessage: l10n.spadaSessionExpiredRelogin,
         );
       }
       if (res.html == null) {
@@ -3822,8 +3840,8 @@ class SpadaSyncService {
         return CourseForumIndexFetchResult(
           ok: false,
           errorMessage: code == 403
-              ? 'Forum tidak terbuka untuk mata kuliah ini.'
-              : 'Gagal memuat forum mata kuliah${code != null ? ' (HTTP $code)' : ''}.',
+              ? l10n.forumClosedForCourse
+              : l10n.failedLoadCourseForums(code),
         );
       }
       final report = SpadaParser.parseForumIndexHtml(
@@ -3854,11 +3872,12 @@ class SpadaSyncService {
     required String forumUrl,
     required String forumName,
   }) async {
+    final l10n = AppStrings.current;
     final baseUri = Uri.tryParse(site.baseUrl);
     if (baseUri == null || !baseUri.hasAuthority) {
-      return const CourseForumDiscussionsFetchResult(
+      return CourseForumDiscussionsFetchResult(
         ok: false,
-        errorMessage: 'URL situs SPADA tidak valid.',
+        errorMessage: l10n.invalidSiteUrl,
       );
     }
     final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
@@ -3868,18 +3887,17 @@ class SpadaSyncService {
       final res =
           await _getHtml(site, safeForumUrl, nowMs, respectSiteCancel: false);
       if (res.authExpired) {
-        return const CourseForumDiscussionsFetchResult(
+        return CourseForumDiscussionsFetchResult(
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          errorMessage: l10n.spadaSessionExpiredRelogin,
         );
       }
       if (res.html == null) {
         final code = res.httpStatus;
         return CourseForumDiscussionsFetchResult(
           ok: false,
-          errorMessage:
-              'Gagal memuat topik forum${code != null ? ' (HTTP $code)' : ''}.',
+          errorMessage: l10n.failedLoadForumTopicsHttp(code),
         );
       }
       final report = SpadaParser.parseForumDiscussionsHtml(
@@ -3928,11 +3946,12 @@ class SpadaSyncService {
     required String discussionUrl,
     required String subject,
   }) async {
+    final l10n = AppStrings.current;
     final baseUri = Uri.tryParse(site.baseUrl);
     if (baseUri == null || !baseUri.hasAuthority) {
-      return const CourseForumThreadFetchResult(
+      return CourseForumThreadFetchResult(
         ok: false,
-        errorMessage: 'URL situs SPADA tidak valid.',
+        errorMessage: l10n.invalidSiteUrl,
       );
     }
     final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
@@ -3945,18 +3964,17 @@ class SpadaSyncService {
         respectSiteCancel: false,
       );
       if (res.authExpired) {
-        return const CourseForumThreadFetchResult(
+        return CourseForumThreadFetchResult(
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          errorMessage: l10n.spadaSessionExpiredRelogin,
         );
       }
       if (res.html == null) {
         final code = res.httpStatus;
         return CourseForumThreadFetchResult(
           ok: false,
-          errorMessage:
-              'Gagal memuat diskusi forum${code != null ? ' (HTTP $code)' : ''}.',
+          errorMessage: l10n.failedLoadForumThreadHttp(code),
         );
       }
       final report = SpadaParser.parseForumDiscussionPostsHtml(
@@ -3987,18 +4005,19 @@ class SpadaSyncService {
     required bool triggerPush,
     bool includeMessageHistory = true,
   }) async {
+    final l10n = AppStrings.current;
     final combiner = _combiner;
     if (combiner == null) {
-      return const SpadaOfficialNotifSyncResult(
+      return SpadaOfficialNotifSyncResult(
         ok: false,
-        errorMessage: 'Combiner notifikasi belum tersedia.',
+        errorMessage: l10n.notifCombinerUnavailable,
       );
     }
     final baseUri = Uri.tryParse(site.baseUrl);
     if (baseUri == null || !baseUri.hasAuthority) {
-      return const SpadaOfficialNotifSyncResult(
+      return SpadaOfficialNotifSyncResult(
         ok: false,
-        errorMessage: 'URL situs SPADA tidak valid.',
+        errorMessage: l10n.invalidSiteUrl,
       );
     }
     final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
@@ -4020,10 +4039,10 @@ class SpadaSyncService {
           sesskey.isEmpty ||
           userid == null ||
           userid.isEmpty) {
-        return const SpadaOfficialNotifSyncResult(
+        return SpadaOfficialNotifSyncResult(
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          errorMessage: l10n.spadaSessionExpiredRelogin,
         );
       }
 
@@ -4056,10 +4075,10 @@ class SpadaSyncService {
         final refreshed =
             await _refreshSesskeyFromDashboard(site, baseOrigin, nowMs);
         if (refreshed == null) {
-          return const SpadaOfficialNotifSyncResult(
+          return SpadaOfficialNotifSyncResult(
             ok: false,
             authExpired: true,
-            errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+            errorMessage: l10n.spadaSessionExpiredRelogin,
           );
         }
         sesskey = refreshed;
@@ -4084,10 +4103,10 @@ class SpadaSyncService {
       }
 
       if (popupRes.authExpired || parsedPopup.authExpired) {
-        return const SpadaOfficialNotifSyncResult(
+        return SpadaOfficialNotifSyncResult(
           ok: false,
           authExpired: true,
-          errorMessage: 'Sesi SPADA kedaluwarsa. Silakan masuk kembali.',
+          errorMessage: l10n.spadaSessionExpiredRelogin,
         );
       }
 
@@ -4134,7 +4153,7 @@ class SpadaSyncService {
         return SpadaOfficialNotifSyncResult(
           ok: false,
           errorMessage:
-              popupRes.error ?? 'Gagal membaca notifikasi resmi dari SPADA.',
+              popupRes.error ?? l10n.failedReadOfficialNotifs,
         );
       }
 

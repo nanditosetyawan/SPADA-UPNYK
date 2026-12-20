@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../screens/courses_screen.dart';
@@ -196,23 +197,23 @@ class _PriorityDeadlineCardState extends State<PriorityDeadlineCard>
       cornerIconSize = 18;
     }
 
+    final l10n = context.l10n;
     final topStatusLabel = due == null
-        ? (item.isSubmitted
-            ? (item.submissionStatus == 'Ditutup'
-                ? 'Ditutup'
-                : 'Sudah dikumpulkan')
-            : item.isMarkedDoneOnly
-                ? 'Ditandai selesai'
-                : (item.submissionStatus ?? 'Tanpa tenggat'))
+        ? l10n.localizedDeadlineStatus(
+            item.submissionStatus,
+            isSubmitted: item.isSubmitted,
+            isManualDone: item.isMarkedDoneOnly,
+          )
         : formatCountdown(
             due,
             widget.nowMs,
             isSubmitted: item.isSubmitted,
             isManualDone: item.isMarkedDoneOnly,
             submissionStatus: item.submissionStatus,
+            l10n: l10n,
           );
     final bottomDeadlineDate =
-        due == null ? 'Belum ada batas waktu' : formatEpochReadable(due);
+        due == null ? l10n.statusNoDeadlineSet : formatEpochReadable(due);
     final radius = BorderRadius.circular(AppRadii.cardRound);
 
     final cardBody = SizedBox(
@@ -544,7 +545,7 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
       res = (
         ok: false,
         authExpired: false,
-        errorMessage: 'Gagal mengubah status selesai di SPADA.',
+        errorMessage: context.l10n.failedToggleDone,
       );
     }
     if (!mounted) return;
@@ -555,8 +556,8 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
     setState(() {
       _busy = false;
       _errorNotice = res.authExpired
-          ? 'Sesi SPADA habis. Silakan masuk kembali dulu.'
-          : (res.errorMessage ?? 'Gagal mengubah status selesai di SPADA.');
+          ? context.l10n.sessionExpiredRelogin
+          : (res.errorMessage ?? context.l10n.failedToggleDone);
     });
   }
 
@@ -625,9 +626,10 @@ class _DeadlineFocusBlurOverlayState extends State<_DeadlineFocusBlurOverlay> {
       ),
     );
 
+    final l10n = context.l10n;
     final actionLabel = _busy
-        ? 'Menyimpan...'
-        : (isMarkedDone ? 'Batal tandai selesai' : 'Tandai selesai');
+        ? l10n.saving
+        : (isMarkedDone ? l10n.unmarkDone : l10n.markDone);
     final actionIcon = isMarkedDone ? AppIcons.undo : AppIcons.wavyCheck;
     final actionIconColor =
         isMarkedDone ? p.textPrimary : p.deadlineSuccessIcon;

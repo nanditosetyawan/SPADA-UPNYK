@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/app_icon_channel.dart';
 import '../providers/app_providers.dart';
@@ -30,14 +31,14 @@ class _AppIconPickerScreenState extends ConsumerState<AppIconPickerScreen> {
       final ok =
           await ref.read(activeAppIconProvider.notifier).selectIcon(option.id);
       if (!mounted) return;
+      final l10n = context.l10n;
+      final displayLabel = l10n.iconLabel(option.id, option.label);
       final messenger = ScaffoldMessenger.maybeOf(context);
       messenger?.hideCurrentSnackBar();
       messenger?.showSnackBar(
         SnackBar(
           content: Text(
-            ok
-                ? 'Ikon aplikasi diubah ke ${option.label}.'
-                : 'Gagal mengganti ikon aplikasi. Coba lagi.',
+            ok ? l10n.iconChangedSnack(displayLabel) : l10n.iconChangeFailedSnack,
           ),
           duration: const Duration(seconds: 2),
         ),
@@ -56,6 +57,7 @@ class _AppIconPickerScreenState extends ConsumerState<AppIconPickerScreen> {
         ? const Duration(milliseconds: 1)
         : const Duration(milliseconds: 180);
 
+    final l10n = context.l10n;
     const icons = AppIconCatalog.all;
     final p = context.palette;
     const columns = 3;
@@ -65,9 +67,9 @@ class _AppIconPickerScreenState extends ConsumerState<AppIconPickerScreen> {
       backgroundColor: p.bgCanvas,
       body: Column(
         children: [
-          const SoftSubPageHeader(
-            title: 'Icon Aplikasi',
-            subtitle: 'Pilih tampilan ikon di layar utama',
+          SoftSubPageHeader(
+            title: l10n.appIconRowTitle,
+            subtitle: l10n.appIconPickerSubtitle,
           ),
           Expanded(
             child: ListView(
@@ -131,7 +133,7 @@ class _AppIconPickerScreenState extends ConsumerState<AppIconPickerScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Peluncur Android memperbarui ikon dalam 1 sampai 2 detik.',
+                          l10n.iconUpdateDelayNote,
                           style: AppTextStyles.caption.copyWith(
                             color: p.textSecondary,
                             height: 1.45,
@@ -168,10 +170,12 @@ class _AppIconGridTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
+    final displayLabel = l10n.iconLabel(option.id, option.label);
     return Semantics(
       button: true,
       selected: selected,
-      label: 'Ikon ${option.label}',
+      label: l10n.appIconSemantic(displayLabel),
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(20),
@@ -257,7 +261,7 @@ class _AppIconGridTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  option.label,
+                  displayLabel,
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,

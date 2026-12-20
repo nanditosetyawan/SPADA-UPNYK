@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:otp/otp.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/circuit_breaker.dart';
 import '../../data/models/session_log_entry.dart';
 import '../../data/models/site_profile.dart';
@@ -87,6 +88,25 @@ class AutoReauthController {
     return _hasPasswordField(controller);
   }
 
+  /// Mendeteksi halaman Moodle guest / logged-out (mis. beranda SPADA dengan
+  /// tautan `Masuk` saat sesi habis) dan mengembalikan URL form login tujuan.
+  Future<String?> detectGuestLoginUrl(InAppWebViewController controller) async {
+    try {
+      final raw = await controller.evaluateJavascript(
+        source: JsScripts.detectMoodleGuestState,
+      );
+      final map = _decode(raw);
+      if (map['guest'] == true) {
+        final link = map['loginUrl']?.toString().trim();
+        if (link != null && link.isNotEmpty) return link;
+        return loginUri.toString();
+      }
+    } catch (_) {
+      // Abaikan bila konteks halaman sedang berpindah.
+    }
+    return null;
+  }
+
   /// Dipanggil dari handler `onAuthExpired` (HTTP 401).
   Future<ReauthOutcome> onAuthExpired(InAppWebViewController controller) =>
       reauthenticate(controller);
@@ -96,6 +116,7 @@ class AutoReauthController {
   Future<ReauthOutcome> reauthenticate(InAppWebViewController controller) async {
     if (_running) return ReauthOutcome.alreadyRunning;
     _running = true;
+    final l10n = AppStrings.current;
     try {
       final creds = await _sites.readCredentials(site.id);
       if (creds == null || creds.username.isEmpty || creds.password.isEmpty) {
@@ -103,8 +124,7 @@ class AutoReauthController {
       }
 
       if (!_breaker.canAttempt(site.id)) {
-        await _log(SessionEventType.circuitOpen,
-            'Circuit breaker OPEN, login manual dibutuhkan.');
+        await _log(SessionEventType.circuitOpen, l10n.arCircuitOpen);
         await _requireManual('circuit_open');
         return ReauthOutcome.circuitOpen;
       }
@@ -112,10 +132,10 @@ class AutoReauthController {
 
       progress.value = ReauthProgress.preparing;
       await _sites.updateAuthStatus(site.id, AuthStatus.reauthInProgress);
-      await _log(SessionEventType.reauthStart, 'Memulai login ulang otomatis.');
+      await _log(SessionEventType.reauthStart, l10n.arStartingLog);
 
       if (!await _ensureLoginForm(controller)) {
-        await _fail('Form login tidak ditemukan.');
+        await _fail(l10n.hrNoFormMsg);
         return ReauthOutcome.failed;
       }
 
@@ -133,7 +153,7 @@ class AutoReauthController {
       );
       final fill = _decode(fillRaw);
       if (fill['ok'] != true) {
-        await _fail('Pengisian form gagal (${fill['reason'] ?? 'tidak diketahui'}).');
+        await _fail(l10n.arFillFailed('${fill['reason'] ?? l10n.unknownLabel}'));
         return ReauthOutcome.failed;
       }
 
@@ -145,23 +165,23 @@ class AutoReauthController {
         ),
       );
       if (_decode(submitRaw)['ok'] != true) {
-        await _fail('Submit form gagal.');
+        await _fail(l10n.hrSubmitFailMsg);
         return ReauthOutcome.failed;
       }
 
       progress.value = ReauthProgress.verifying;
       if (!await _waitUntilLoggedIn(controller)) {
-        await _fail('Masih di halaman login setelah ${verifyTimeout.inSeconds} detik.');
+        await _fail(l10n.arStillOnLogin(verifyTimeout.inSeconds));
         return ReauthOutcome.failed;
       }
 
       await _cookieSync.syncFromWebView(site, controller: controller);
       _breaker.reset(site.id);
       await _sites.updateAuthStatus(site.id, AuthStatus.active);
-      await _log(SessionEventType.reauthSuccess, 'Login ulang berhasil.');
+      await _log(SessionEventType.reauthSuccess, l10n.arSuccessLog);
       return ReauthOutcome.success;
     } catch (e) {
-      await _fail('Kesalahan tak terduga saat login ulang.');
+      await _fail(l10n.arUnexpectedErr);
       return ReauthOutcome.failed;
     } finally {
       progress.value = ReauthProgress.idle;
@@ -189,7 +209,7 @@ class AutoReauthController {
     }
   }
 
-  Uri get _loginUri {
+  Uri get loginUri {
     final base = Uri.parse(site.baseUrl);
     final pattern = site.loginUrlPattern.trim();
     final abs = Uri.tryParse(pattern);
@@ -203,7 +223,7 @@ class AutoReauthController {
   Future<bool> _ensureLoginForm(InAppWebViewController controller) async {
     final url = (await controller.getUrl())?.toString() ?? '';
     if (!matchesLoginUrl(url) || !await _hasPasswordField(controller)) {
-      await controller.loadUrl(urlRequest: URLRequest(url: WebUri.uri(_loginUri)));
+      await controller.loadUrl(urlRequest: URLRequest(url: WebUri.uri(loginUri)));
     }
     final deadline = DateTime.now().add(verifyTimeout);
     while (DateTime.now().isBefore(deadline)) {

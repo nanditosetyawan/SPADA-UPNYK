@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/spada_preset.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/tls_trust_helper.dart';
 import '../../data/models/site_credentials.dart';
 import '../../data/models/site_profile.dart';
@@ -77,13 +78,14 @@ class SpadaAccountSnapshot {
   final SpadaUserProfile? profileDetails;
 
   /// Label pendek yang tampil pada tombol paling kanan navbar (`Login` vs `Profile`).
-  String get navLabel => isLoggedIn ? 'Profile' : 'Login';
+  String get navLabel =>
+      isLoggedIn ? AppStrings.current.navProfile : AppStrings.current.navLogin;
 
   /// Nama tampilan mahasiswa untuk halaman Profil (tanpa menampilkan NIM).
   String get profileDisplayName {
     final name = displayName?.trim();
     if (name != null && name.isNotEmpty) return name;
-    return 'Mahasiswa SPADA';
+    return AppStrings.current.studentDefaultName;
   }
 
   /// Nama tampilan lengkap untuk kartu identitas.
@@ -101,9 +103,9 @@ class SpadaAccountSnapshot {
       return displayName!.trim();
     }
     if (userid != null && userid!.isNotEmpty) {
-      return 'Pengguna #$userid';
+      return AppStrings.current.userNumberLabel(userid!);
     }
-    return 'Akun SPADA';
+    return AppStrings.current.spadaAccountDefault;
   }
 }
 
@@ -235,10 +237,13 @@ final siteAttendanceSessionsProvider = FutureProvider.autoDispose
 });
 
 /// Helper ringkas pemformat status autentikasi ke bahasa alami bebas jargon teknis.
-String describeAuthStatus(AuthStatus status) => switch (status) {
-      AuthStatus.active => 'Sesi Aktif',
-      AuthStatus.expired => 'Sesi Habis',
-      AuthStatus.reauthInProgress => 'Memulihkan',
-      AuthStatus.manualActionRequired => 'Perlu Masuk Ulang',
-      AuthStatus.unknown => 'Belum Login',
-    };
+String describeAuthStatus(AuthStatus status, [AppStrings? l10n]) {
+  final s = l10n ?? AppStrings.current;
+  return switch (status) {
+    AuthStatus.active => s.navSessionActive,
+    AuthStatus.expired => s.navSessionExpired,
+    AuthStatus.reauthInProgress => s.navSessionRecovering,
+    AuthStatus.manualActionRequired => s.navSessionManual,
+    AuthStatus.unknown => s.navSessionLoggedOut,
+  };
+}

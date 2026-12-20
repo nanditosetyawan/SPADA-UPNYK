@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/constants/app_constants.dart';
 
 const Object _unset = Object();
@@ -44,16 +45,11 @@ class AttendanceSchedule {
   String get timeRangeLabel =>
       '${formatMinute(startMinute)} - ${formatMinute(endMinute)}';
 
-  static String weekdayLabel(int weekday) => switch (weekday) {
-        DateTime.monday => 'Senin',
-        DateTime.tuesday => 'Selasa',
-        DateTime.wednesday => 'Rabu',
-        DateTime.thursday => 'Kamis',
-        DateTime.friday => 'Jumat',
-        DateTime.saturday => 'Sabtu',
-        DateTime.sunday => 'Minggu',
-        _ => 'Hari $weekday',
-      };
+  static String weekdayLabel(int weekday, [AppStrings? l10n]) {
+    final s = l10n ?? AppStrings.current;
+    if (weekday >= 1 && weekday <= 7) return s.fullWeekday(weekday);
+    return s.dayFallback(weekday);
+  }
 
   static String formatMinute(int minuteOfDay) {
     final m = minuteOfDay.clamp(0, 1439);

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/circuit_breaker.dart';
 import '../../core/security/tls_trust_helper.dart';
 import '../../core/utils/totp_helper.dart';
@@ -61,27 +62,30 @@ class HeadlessReauthRunner {
   final int Function() _now;
 
   Future<HeadlessReauthResult> reauthenticate(SiteProfile site) async {
+    final l10n = AppStrings.current;
     if (!_breaker.canAttempt(site.id)) {
       await _sites.updateAuthStatus(site.id, AuthStatus.manualActionRequired);
-      await _log(site.id, SessionEventType.circuitOpen,
-          'Circuit breaker OPEN pada headless reauth.');
-      return const HeadlessReauthResult(
+      await _log(site.id, SessionEventType.circuitOpen, l10n.hrCircuitOpenLog);
+      return HeadlessReauthResult(
         status: HeadlessReauthStatus.circuitOpen,
-        message: 'Circuit breaker OPEN.',
+        message: l10n.hrCircuitOpenMsg,
       );
     }
 
     _breaker.recordAttempt(site.id);
     await _sites.updateAuthStatus(site.id, AuthStatus.reauthInProgress);
-    await _log(site.id, SessionEventType.reauthStart,
-        'Memulai headless reauth (batas ${timeout.inSeconds} detik).');
+    await _log(
+      site.id,
+      SessionEventType.reauthStart,
+      l10n.hrStarting(timeout.inSeconds),
+    );
 
     final creds = await _sites.readCredentials(site.id);
     if (creds == null || creds.username.isEmpty || creds.password.isEmpty) {
-      await _markFailed(site.id, 'Kredensial belum tersimpan.');
-      return const HeadlessReauthResult(
+      await _markFailed(site.id, l10n.hrNoCredsLog);
+      return HeadlessReauthResult(
         status: HeadlessReauthStatus.noCredentials,
-        message: 'Kredensial kosong.',
+        message: l10n.hrNoCredsMsg,
       );
     }
 
@@ -91,17 +95,16 @@ class HeadlessReauthRunner {
               creds.totpSecret, (h) => headless = h)
           .timeout(timeout);
     } on TimeoutException {
-      await _markFailed(
-          site.id, 'Headless reauth melewati batas ${timeout.inSeconds} detik.');
-      return const HeadlessReauthResult(
+      await _markFailed(site.id, l10n.hrTimeoutLog(timeout.inSeconds));
+      return HeadlessReauthResult(
         status: HeadlessReauthStatus.timeout,
-        message: 'Timeout 20 detik tercapai.',
+        message: l10n.hrTimeoutMsg,
       );
     } catch (_) {
-      await _markFailed(site.id, 'Headless reauth gagal dijalankan.');
-      return const HeadlessReauthResult(
+      await _markFailed(site.id, l10n.hrFailedLaunchLog);
+      return HeadlessReauthResult(
         status: HeadlessReauthStatus.failed,
-        message: 'Gagal menjalankan WebView headless.',
+        message: l10n.hrFailedLaunchMsg,
       );
     } finally {
       // Wajib buang instance WebView agar RAM latar belakang tidak bocor.
@@ -149,12 +152,13 @@ class HeadlessReauthRunner {
     await headless.run();
 
     final controller = await controllerReady.future;
+    final l10n = AppStrings.current;
     final hasForm = await _waitForForm(controller, site, deadline);
     if (!hasForm) {
-      await _markFailed(site.id, 'Form login tidak muncul di headless WebView.');
-      return const HeadlessReauthResult(
+      await _markFailed(site.id, l10n.hrNoFormLog);
+      return HeadlessReauthResult(
         status: HeadlessReauthStatus.failed,
-        message: 'Form login tidak ditemukan.',
+        message: l10n.hrNoFormMsg,
       );
     }
 
@@ -187,10 +191,10 @@ class HeadlessReauthRunner {
       ),
     );
     if (_decode(submitRaw)['ok'] != true) {
-      await _markFailed(site.id, 'Submit form headless gagal.');
-      return const HeadlessReauthResult(
+      await _markFailed(site.id, l10n.hrSubmitFailLog);
+      return HeadlessReauthResult(
         status: HeadlessReauthStatus.failed,
-        message: 'Submit gagal.',
+        message: l10n.hrSubmitFailMsg,
       );
     }
 
@@ -202,10 +206,10 @@ class HeadlessReauthRunner {
       currentLoadCount: () => loadCount,
     );
     if (!loggedIn) {
-      await _markFailed(site.id, 'Verifikasi keluar halaman login gagal.');
-      return const HeadlessReauthResult(
+      await _markFailed(site.id, l10n.hrStillLoginLog);
+      return HeadlessReauthResult(
         status: HeadlessReauthStatus.failed,
-        message: 'Masih di halaman login.',
+        message: l10n.hrStillLoginMsg,
       );
     }
 
@@ -213,20 +217,19 @@ class HeadlessReauthRunner {
         await _cookieSync.syncFromWebView(site, controller: controller);
     if (syncResult == CookieSyncResult.failed ||
         syncResult == CookieSyncResult.nothingToSync) {
-      await _markFailed(site.id, 'Cookie sesi baru tidak ditemukan pasca-login.');
-      return const HeadlessReauthResult(
+      await _markFailed(site.id, l10n.hrNoCookieLog);
+      return HeadlessReauthResult(
         status: HeadlessReauthStatus.failed,
-        message: 'Sinkronisasi cookie gagal.',
+        message: l10n.cookieFailedSnack,
       );
     }
 
     _breaker.reset(site.id);
     await _sites.updateAuthStatus(site.id, AuthStatus.active);
-    await _log(site.id, SessionEventType.reauthSuccess,
-        'Headless reauth berhasil dan cookie disinkronkan.');
-    return const HeadlessReauthResult(
+    await _log(site.id, SessionEventType.reauthSuccess, l10n.hrSuccessLog);
+    return HeadlessReauthResult(
       status: HeadlessReauthStatus.success,
-      message: 'Sesi dipulihkan.',
+      message: l10n.hrRestoredMsg,
     );
   }
 

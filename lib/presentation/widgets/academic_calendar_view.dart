@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/site_profile.dart';
 import '../../data/models/spada_calendar_event.dart';
@@ -278,19 +279,10 @@ class _MonthlyGridCard extends StatelessWidget {
   final ValueChanged<int> onSelectDay;
   final VoidCallback onRetryRemote;
 
-  static const List<String> _dayHeaders = <String>[
-    'Sen',
-    'Sel',
-    'Rab',
-    'Kam',
-    'Jum',
-    'Sab',
-    'Min',
-  ];
-
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final firstWeekday =
         DateTime(displayedMonth.year, displayedMonth.month, 1).weekday;
     final leadingBlanks = firstWeekday - 1;
@@ -318,7 +310,7 @@ class _MonthlyGridCard extends StatelessWidget {
                 _MonthStepButton(
                   key: const ValueKey<String>('calendar_prev_month_btn'),
                   icon: AppIcons.back,
-                  tooltip: 'Bulan sebelumnya',
+                  tooltip: l10n.prevMonth,
                   onPressed: onPrevMonth,
                 ),
                 const SizedBox(width: 8),
@@ -327,6 +319,7 @@ class _MonthlyGridCard extends StatelessWidget {
                     AcademicCalendarAggregator.formatMonthYear(
                       displayedMonth.year,
                       displayedMonth.month,
+                      l10n,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -355,13 +348,13 @@ class _MonthlyGridCard extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    child: const Text('Hari ini'),
+                    child: Text(l10n.today),
                   ),
                 const SizedBox(width: 6),
                 _MonthStepButton(
                   key: const ValueKey<String>('calendar_next_month_btn'),
                   icon: AppIcons.chevronRight,
-                  tooltip: 'Bulan berikutnya',
+                  tooltip: l10n.nextMonth,
                   onPressed: onNextMonth,
                 ),
               ],
@@ -369,11 +362,11 @@ class _MonthlyGridCard extends StatelessWidget {
             const SizedBox(height: 12),
             Row(
               children: [
-                for (var i = 0; i < _dayHeaders.length; i++)
+                for (var i = 0; i < 7; i++)
                   Expanded(
                     child: Center(
                       child: Text(
-                        _dayHeaders[i],
+                        l10n.shortWeekday(i + 1),
                         style: AppTextStyles.caption.copyWith(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -420,15 +413,15 @@ class _MonthlyGridCard extends StatelessWidget {
                   children: [
                     _DotLegend(
                       color: p.accentBlueFg,
-                      label: 'Kuliah',
+                      label: l10n.legendClass,
                     ),
                     _DotLegend(
                       color: p.accentOrange,
-                      label: 'Deadline',
+                      label: l10n.legendDeadline,
                     ),
                     _DotLegend(
                       color: p.deadlineSuccessIcon,
-                      label: 'Selesai',
+                      label: l10n.legendDone,
                     ),
                   ],
                 ),
@@ -441,10 +434,10 @@ class _MonthlyGridCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       loadingRemote
-                          ? 'Memuat agenda SPADA bulan ini...'
+                          ? l10n.loadingMonthAgenda
                           : (authExpired
-                              ? 'Sesi SPADA perlu disegarkan; menampilkan data lokal.'
-                              : 'Menampilkan jadwal & deadline lokal (offline).'),
+                              ? l10n.calendarSessionExpiredLocal
+                              : l10n.calendarOfflineLocal),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption.copyWith(
@@ -463,7 +456,7 @@ class _MonthlyGridCard extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      child: const Text('Muat ulang'),
+                      child: Text(l10n.reloadTitle),
                     ),
                 ],
               ),
@@ -657,9 +650,10 @@ class _AgendaSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final label = selectedDate == today
-        ? 'Hari ini · ${AcademicCalendarAggregator.formatFullDay(selectedDate)}'
-        : AcademicCalendarAggregator.formatFullDay(selectedDate);
+        ? l10n.calendarSelectedDayHeader(selectedDate)
+        : AcademicCalendarAggregator.formatFullDay(selectedDate, l10n);
     return Text(
       label,
       maxLines: 2,
@@ -703,7 +697,7 @@ class _EmptyDayAgendaCard extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Text(
-              'Tidak ada jadwal kuliah atau deadline pada tanggal ${date.day}.',
+              context.l10n.noAgendaForDay(date.day),
               style: AppTextStyles.body.copyWith(color: p.textSecondary),
             ),
           ),
@@ -761,16 +755,19 @@ class _CalendarScheduleCard extends StatelessWidget {
       statusIcon = AppIcons.attendance;
     }
 
+    final l10n = context.l10n;
     final rawStatus = entry.statusLabel?.trim() ?? '';
     final topLabel = rawStatus.isNotEmpty
         ? rawStatus
         : (entry.kind == CalendarAgendaKind.attendanceSession
-            ? 'Sesi presensi'
-            : 'Jadwal kuliah');
+            ? l10n.calAttendanceSession
+            : l10n.calClassSchedule);
     final normalizedTitle = entry.title.trim().toLowerCase();
     final showSubtitle = entry.title.trim().isNotEmpty &&
         normalizedTitle != 'jadwal kuliah' &&
         normalizedTitle != 'sesi presensi' &&
+        normalizedTitle != 'class schedule' &&
+        normalizedTitle != 'attendance session' &&
         normalizedTitle != entry.courseName.trim().toLowerCase();
 
     return _CalendarBeaconCardSurface(
@@ -820,6 +817,7 @@ class _CalendarTaskEventCard extends StatelessWidget {
         ? p.deadlineSuccessText
         : (urgent ? p.dangerFg : p.warningFg);
 
+    final l10n = context.l10n;
     return _CalendarBeaconCardSurface(
       borderColor: borderColor,
       primaryWash: primaryWash,
@@ -827,7 +825,7 @@ class _CalendarTaskEventCard extends StatelessWidget {
       accentColor: accentColor,
       statusColor: statusColor,
       statusBarIcon: done ? AppIcons.check : AppIcons.clock,
-      statusLabel: done ? 'Selesai' : 'Agenda terjadwal',
+      statusLabel: done ? l10n.legendDone : l10n.calAgendaScheduled,
       cornerIcon: done ? AppIcons.wavyCheck : AppIcons.warning,
       title: entry.title,
       subtitle: entry.courseName,

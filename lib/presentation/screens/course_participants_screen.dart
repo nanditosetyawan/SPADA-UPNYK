@@ -3,7 +3,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/skeleton_cascade_switcher.dart';
 import '../../data/models/course_participant.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
@@ -138,6 +140,7 @@ class _CourseParticipantsScreenState
     final participantsAsync =
         ref.watch(courseParticipantsProvider(_providerKey));
     final p = context.palette;
+    final l10n = context.l10n;
     final isLoading = participantsAsync.isLoading || _refreshing;
 
     return Scaffold(
@@ -145,59 +148,70 @@ class _CourseParticipantsScreenState
       body: Column(
         children: [
           SoftSubPageHeader(
-            title: 'Partisipan',
+            title: l10n.participantsTitle,
             subtitle: _cleanCourseSubtitle,
             trailing: SoftCircleIconButton(
               icon: AppIcons.sync,
-              tooltip: 'Muat ulang partisipan dari SPADA',
+              tooltip: l10n.refreshParticipantsTooltip,
               busy: isLoading,
               spinWhenBusy: true,
               onPressed: isLoading ? null : _refresh,
             ),
           ),
           Expanded(
-            child: participantsAsync.when(
-              skipLoadingOnReload: true,
-              loading: () => const _ParticipantsLoadingSkeleton(),
-              error: (err, _) => _ParticipantsStateView(
-                icon: AppIcons.info,
-                iconBg: p.dangerBg,
-                iconFg: p.dangerFg,
-                title: 'Gagal memuat partisipan',
-                message: '$err',
-                primaryLabel: 'Coba lagi',
-                onPrimary: _refresh,
-              ),
-              data: (res) {
-                if (res.authExpired) {
-                  return _ParticipantsStateView(
-                    icon: AppIcons.lock,
-                    iconBg: p.warningBg,
-                    iconFg: p.warningFg,
-                    title: 'Sesi SPADA kedaluwarsa',
-                    message: res.errorMessage ??
-                        'Silakan masuk kembali ke SPADA untuk melihat daftar partisipan.',
-                    primaryLabel: 'Buka SPADA',
-                    onPrimary: () => _openBrowser(
-                      _participantsWebUrl,
-                      refreshAfter: true,
-                    ),
-                  );
-                }
-                if (!res.ok || res.report == null) {
-                  return _ParticipantsStateView(
+            child: SkeletonCascadeSwitcher(
+              isLoading: participantsAsync.isLoading && !participantsAsync.hasValue,
+              skeleton: const _ParticipantsLoadingSkeleton(),
+              child: participantsAsync.when(
+                skipLoadingOnReload: true,
+                loading: () => const SizedBox.shrink(),
+                error: (err, _) => StaggerCascadeItem(
+                  index: 0,
+                  child: _ParticipantsStateView(
                     icon: AppIcons.info,
                     iconBg: p.dangerBg,
                     iconFg: p.dangerFg,
-                    title: 'Daftar partisipan belum tersedia',
-                    message: res.errorMessage ??
-                        'Terjadi gangguan saat membaca SPADA.',
-                    primaryLabel: 'Coba lagi',
+                    title: l10n.failedLoadParticipants,
+                    message: '$err',
+                    primaryLabel: l10n.retry,
                     onPrimary: _refresh,
-                    secondaryLabel: 'Buka di Portal SPADA',
-                    onSecondary: () => _openBrowser(_participantsWebUrl),
-                  );
-                }
+                  ),
+                ),
+                data: (res) {
+                  if (res.authExpired) {
+                    return StaggerCascadeItem(
+                      index: 0,
+                      child: _ParticipantsStateView(
+                        icon: AppIcons.lock,
+                        iconBg: p.warningBg,
+                        iconFg: p.warningFg,
+                        title: l10n.spadaSessionExpiredTitle,
+                        message:
+                            res.errorMessage ?? l10n.reloginToViewParticipants,
+                        primaryLabel: l10n.openSpada,
+                        onPrimary: () => _openBrowser(
+                          _participantsWebUrl,
+                          refreshAfter: true,
+                        ),
+                      ),
+                    );
+                  }
+                  if (!res.ok || res.report == null) {
+                    return StaggerCascadeItem(
+                      index: 0,
+                      child: _ParticipantsStateView(
+                        icon: AppIcons.info,
+                        iconBg: p.dangerBg,
+                        iconFg: p.dangerFg,
+                        title: l10n.participantsUnavailable,
+                        message: res.errorMessage ?? l10n.spadaReadError,
+                        primaryLabel: l10n.retry,
+                        onPrimary: _refresh,
+                        secondaryLabel: l10n.openInSpadaPortal,
+                        onSecondary: () => _openBrowser(_participantsWebUrl),
+                      ),
+                    );
+                  }
 
                 final report = res.report!;
                 final visible = _filterAndSort(report.participants);
@@ -215,92 +229,111 @@ class _CourseParticipantsScreenState
                   ),
                   children: [
                     if (report.participants.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: PillSearchBar(
-                          key: const ValueKey<String>(
-                            'participants-pill-search-bar',
+                      StaggerCascadeItem(
+                        index: 0,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: PillSearchBar(
+                            key: const ValueKey<String>(
+                              'participants-pill-search-bar',
+                            ),
+                            controller: _searchCtrl,
+                            focusNode: _searchFocusNode,
+                            hintText: l10n.searchParticipantsHint,
+                            onChanged: (v) => setState(() => _query = v),
+                            onClear: () {
+                              _searchCtrl.clear();
+                              setState(() => _query = '');
+                            },
                           ),
-                          controller: _searchCtrl,
-                          focusNode: _searchFocusNode,
-                          hintText: 'Cari nama, peran, atau grup...',
-                          onChanged: (v) => setState(() => _query = v),
-                          onClear: () {
-                            _searchCtrl.clear();
-                            setState(() => _query = '');
-                          },
                         ),
                       ),
                       const SizedBox(height: 14),
                       if (showRoleFilters)
-                        _RoleSegmentedBar(
-                          selected: _roleFilter,
-                          allCount: report.participants.length,
-                          teacherCount: report.teacherCount,
-                          studentCount: report.studentCount,
-                          onChanged: (next) =>
-                              setState(() => _roleFilter = next),
+                        StaggerCascadeItem(
+                          index: 1,
+                          child: _RoleSegmentedBar(
+                            selected: _roleFilter,
+                            allCount: report.participants.length,
+                            teacherCount: report.teacherCount,
+                            studentCount: report.studentCount,
+                            onChanged: (next) =>
+                                setState(() => _roleFilter = next),
+                          ),
                         )
                       else
-                        Text(
-                          '${report.totalFound} partisipan terdaftar',
-                          style: AppTextStyles.sectionMetaTag.copyWith(
-                            fontSize: 11.5,
-                            color: p.textSecondary,
+                        StaggerCascadeItem(
+                          index: 1,
+                          child: Text(
+                            l10n.totalParticipantsFound(report.totalFound),
+                            style: AppTextStyles.sectionMetaTag.copyWith(
+                              fontSize: 11.5,
+                              color: p.textSecondary,
+                            ),
                           ),
                         ),
                       const SizedBox(height: 14),
                     ],
                     if (report.participants.isEmpty)
-                      _ParticipantSurfaceCard(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Belum ada data partisipan',
-                              style: AppTextStyles.cardTitle.copyWith(
-                                color: p.textPrimary,
+                      StaggerCascadeItem(
+                        index: 0,
+                        child: _ParticipantSurfaceCard(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.noParticipantsTitle,
+                                style: AppTextStyles.cardTitle.copyWith(
+                                  color: p.textPrimary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Daftar peserta tidak ditampilkan untuk mata kuliah ini.',
-                              style: AppTextStyles.body.copyWith(
-                                color: p.textPrimary,
+                              const SizedBox(height: 6),
+                              Text(
+                                l10n.noParticipantsDesc,
+                                style: AppTextStyles.body.copyWith(
+                                  color: p.textPrimary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextButton(
-                              onPressed: () =>
-                                  _openBrowser(_participantsWebUrl),
-                              child: const Text('Buka di Portal SPADA'),
-                            ),
-                          ],
+                              const SizedBox(height: 12),
+                              TextButton(
+                                onPressed: () =>
+                                    _openBrowser(_participantsWebUrl),
+                                child: Text(l10n.openInSpadaPortal),
+                              ),
+                            ],
+                          ),
                         ),
                       )
                     else if (visible.isEmpty)
-                      _ParticipantSurfaceCard(
-                        padding: const EdgeInsets.all(18),
-                        child: Text(
-                          'Tidak ada partisipan yang cocok dengan "$_query".',
-                          style: AppTextStyles.body.copyWith(
-                            color: p.textPrimary,
+                      StaggerCascadeItem(
+                        index: 2,
+                        child: _ParticipantSurfaceCard(
+                          padding: const EdgeInsets.all(18),
+                          child: Text(
+                            l10n.noParticipantSearchMatch(_query),
+                            style: AppTextStyles.body.copyWith(
+                              color: p.textPrimary,
+                            ),
                           ),
                         ),
                       )
                     else
-                      for (final p in visible)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: _ParticipantCard(
-                            site: widget.site,
-                            participant: p,
+                      for (var pi = 0; pi < visible.length; pi++)
+                        StaggerCascadeItem(
+                          index: 2 + pi,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: _ParticipantCard(
+                              site: widget.site,
+                              participant: visible[pi],
+                            ),
                           ),
                         ),
                   ],
                 );
               },
+            ),
             ),
           ),
         ],
@@ -361,6 +394,7 @@ class _RoleSegmentedBar extends StatelessWidget {
     final p = context.palette;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final l10n = context.l10n;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: p.isDark ? const Color(0xFF131926) : p.trackEmpty,
@@ -373,7 +407,7 @@ class _RoleSegmentedBar extends StatelessWidget {
             Expanded(
               child: _RoleSegmentTab(
                 key: const ValueKey<String>('role_seg_all'),
-                label: 'Semua',
+                label: l10n.all,
                 count: allCount,
                 selected: selected == _ParticipantRoleFilter.all,
                 reducedMotion: reducedMotion,
@@ -384,7 +418,7 @@ class _RoleSegmentedBar extends StatelessWidget {
             Expanded(
               child: _RoleSegmentTab(
                 key: const ValueKey<String>('role_seg_teacher'),
-                label: 'Dosen',
+                label: l10n.roleLecturer,
                 count: teacherCount,
                 selected: selected == _ParticipantRoleFilter.teacher,
                 reducedMotion: reducedMotion,
@@ -395,7 +429,7 @@ class _RoleSegmentedBar extends StatelessWidget {
             Expanded(
               child: _RoleSegmentTab(
                 key: const ValueKey<String>('role_seg_student'),
-                label: 'Mahasiswa',
+                label: l10n.roleStudent,
                 count: studentCount,
                 selected: selected == _ParticipantRoleFilter.student,
                 reducedMotion: reducedMotion,
@@ -698,7 +732,7 @@ class _ParticipantAvatar extends ConsumerWidget {
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: 'Tutup pratinjau foto profil',
+      barrierLabel: context.l10n.closeAvatarPreview,
       barrierColor: Colors.black.withValues(alpha: 0.82),
       transitionDuration: reducedMotion
           ? Duration.zero
@@ -747,7 +781,7 @@ class _ParticipantAvatar extends ConsumerWidget {
         final raw = Uint8List.fromList(bytes);
         return Semantics(
           button: true,
-          label: 'Perbesar foto ${participant.displayName}',
+          label: context.l10n.zoomPhotoOf(participant.displayName),
           child: GestureDetector(
             key: ValueKey<String>(
               'participant_avatar_${participant.userId ?? participant.displayName}',
@@ -838,7 +872,7 @@ class _FramelessSquareAvatarLightbox extends ConsumerWidget {
             top: 12,
             right: 16,
             child: Tooltip(
-              message: 'Tutup',
+              message: context.l10n.close,
               child: Material(
                 color: Colors.black.withValues(alpha: 0.45),
                 shape: const CircleBorder(),

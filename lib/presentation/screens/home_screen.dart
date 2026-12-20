@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/log_sanitizer.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/skeleton_cascade_switcher.dart';
 import '../../data/models/course_item.dart';
 import '../../data/models/course_summary.dart';
 import '../../data/models/site_course.dart';
@@ -102,7 +104,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return (
         ok: false,
         authExpired: false,
-        errorMessage: 'Sedang memproses perubahan status...',
+        errorMessage: context.l10n.processingChange,
       );
     }
     setState(() => _togglingTaskIds.add(item.id));
@@ -129,6 +131,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required bool completed,
     required bool isLoggedIn,
   }) {
+    final l10n = context.l10n;
     _snackAutoHideTimer?.cancel();
     _snackAutoHideTimer = showAutoDismissSnackBar(
       ScaffoldMessenger.maybeOf(context),
@@ -136,12 +139,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       snackBar: SnackBar(
         content: Text(
           completed
-              ? '"${item.title}" ditandai selesai di SPADA.'
-              : 'Tanda selesai "${item.title}" dibatalkan.',
+              ? l10n.snackTaskMarkedDone(item.title)
+              : l10n.snackTaskUnmarked(item.title),
         ),
         action: completed
             ? SnackBarAction(
-                label: 'Urungkan',
+                label: l10n.undo,
                 textColor: context.palette.snackBarActionFg,
                 onPressed: () => unawaited(
                   _toggleTaskDone(
@@ -239,8 +242,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     } else if (res.authExpired) {
       messenger?.hideCurrentSnackBar();
       messenger?.showSnackBar(
-        const SnackBar(
-          content: Text('Sesi SPADA habis. Silakan masuk kembali dulu.'),
+        SnackBar(
+          content: Text(context.l10n.sessionExpiredRelogin),
         ),
       );
     } else {
@@ -248,7 +251,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       messenger?.showSnackBar(
         SnackBar(
           content: Text(
-            res.errorMessage ?? 'Gagal mengubah status selesai di SPADA.',
+            res.errorMessage ?? context.l10n.failedToggleDone,
           ),
         ),
       );
@@ -293,12 +296,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         if (!micStatus.isGranted) {
           messenger.showSnackBar(
             SnackBar(
-              content: const Text(
-                'Izin mikrofon diperlukan untuk pencarian suara.',
-              ),
+              content: Text(context.l10n.micPermissionNeeded),
               action: micStatus.isPermanentlyDenied
-                  ? const SnackBarAction(
-                      label: 'Pengaturan',
+                  ? SnackBarAction(
+                      label: context.l10n.openSettings,
                       onPressed: openAppSettings,
                     )
                   : null,
@@ -325,7 +326,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
       // Fallback bila perangkat tidak memiliki RecognitionService tetapi punya Intent suara.
       final outcome = await channel.listen(
-        prompt: 'Sebutkan nama mata kuliah atau tugas',
+        prompt: context.l10n.voicePromptHint,
       );
       if (!mounted) return;
       if (outcome.hasText) {
@@ -459,17 +460,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final accountAsync = ref.watch(spadaAccountProvider);
 
-    return accountAsync.when(
-      loading: () => const HomePageSkeleton(),
-      error: (e, _) => _HomeErrorView(
-        message: LogSanitizer.sanitizeError(e),
-        onRetry: () async {
-          await ref.read(appDatabaseProvider).reopen();
-          ref.invalidate(spadaSiteProvider);
-          ref.invalidate(spadaAccountProvider);
-        },
+    return SkeletonCascadeSwitcher(
+      isLoading: accountAsync.isLoading && !accountAsync.hasValue,
+      skeleton: const HomePageSkeleton(),
+      child: accountAsync.when(
+        skipLoadingOnReload: true,
+        loading: () => const SizedBox.shrink(),
+        error: (e, _) => StaggerCascadeItem(
+          index: 0,
+          child: _HomeErrorView(
+            message: LogSanitizer.sanitizeError(e),
+            onRetry: () async {
+              await ref.read(appDatabaseProvider).reopen();
+              ref.invalidate(spadaSiteProvider);
+              ref.invalidate(spadaAccountProvider);
+            },
+          ),
+        ),
+        data: (account) => _buildBody(context, account),
       ),
-      data: (account) => _buildBody(context, account),
     );
   }
 
@@ -574,11 +583,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         courses
             .map((c) => c.course.semesterCode)
             .firstWhere((c) => c != null && c.isNotEmpty, orElse: () => null);
+    final l10n = context.l10n;
     final headerSubtitle = semCode != null
-        ? SiteCourse.formatSemesterYearLabel(semCode)
+        ? SiteCourse.formatSemesterYearLabel(semCode, l10n)
         : (account.isLoggedIn
             ? account.profileDisplayName
-            : 'Portal akademik mahasiswa UPNVYK');
+            : l10n.homeSubtitle);
 
     final onHomeTab = ref.watch(spadaTabProvider) == 0;
     final canPopFromHome =
@@ -603,9 +613,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
       children: [
         // Header bersih tanpa burger button & tanpa avatar (`design.md` override).
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        StaggerCascadeItem(
+          index: 0,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -646,8 +658,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   key: const ValueKey<String>('home_notif_inbox_btn'),
                   icon: AppIcons.bellOutline,
                   tooltip: unread > 0
-                      ? 'Kotak Notifikasi ($unread baru)'
-                      : 'Kotak Notifikasi',
+                      ? l10n.notifInboxUnreadLabel(unread)
+                      : l10n.notifInboxLabel,
                   showBadgeDot: unread > 0,
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -659,18 +671,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ],
         ),
+        ),
 
           const SizedBox(height: 24),
 
           // Search Bar "05 GLOW" (5-Layer Optical Bloom) dengan ruang bebas
           // pendar di sekeliling kapsul tanpa terpotong.
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: PillSearchBar(
+          StaggerCascadeItem(
+            index: 1,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: PillSearchBar(
               key: const ValueKey<String>('home-pill-search-bar'),
               controller: _searchCtrl,
               focusNode: _searchFocusNode,
-              hintText: 'Cari mata kuliah atau tugas...',
+              hintText: l10n.searchBarHint,
               voiceListening: _voiceListening,
               onVoiceSearch: _startVoiceSearch,
               onChanged: (v) => setState(() => _query = v),
@@ -685,6 +700,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 _query = '';
               }),
             ),
+          ),
           ),
           const SizedBox(height: 10),
 
@@ -712,7 +728,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
                         // Banner Portal Website SPADA penuh-lebar dengan aksen
                         // pastel lembut bergerak di sisi kanan.
-                        SpadaPortalBannerCard(
+                        StaggerCascadeItem(
+                          index: 2,
+                          child: SpadaPortalBannerCard(
                           key: TutorialTargets.keyOf(
                             TutorialTargetId.homePortalCard,
                           ),
@@ -728,18 +746,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   context: context,
                                   ref: ref,
                                   site: site,
+                                  targetUrl: site.baseUrl,
+                                  openTargetAfterLogin: true,
                                 ),
                               );
                             }
                           },
+                        ),
                         ),
 
                         const SizedBox(height: 22),
 
                         // Seksi Deadline Prioritas di luar kartu, sejajar gaya Mata Kuliah Aktif.
                         SectionHeadingRow(
-                          title: 'Deadline Prioritas',
-                          actionLabel: 'Lihat',
+                          title: l10n.priorityDeadlines,
+                          actionLabel: l10n.seeAll,
                           onAction: () => _openCourses(
                             site,
                             isLoggedIn: account.isLoggedIn,
@@ -776,7 +797,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 radius: AppRadii.cardRound,
                                 padding: const EdgeInsets.all(16),
                                 child: _InlineRetryBox(
-                                  message: 'Gagal memuat daftar tugas.',
+                                  message: l10n.failedLoadTasks,
                                   onRetry: () async {
                                     await ref
                                         .read(appDatabaseProvider)
@@ -787,44 +808,53 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               );
                             }
 
+                            final showInitialDeadlineSkeleton =
+                                !syncingNow &&
+                                    tasksAsync.isLoading &&
+                                    sortedTasks.isEmpty;
                             final showStreamingSkeleton =
-                                (syncingNow || tasksAsync.isLoading) &&
-                                    visiblePending.length < 2;
+                                syncingNow && visiblePending.length < 2;
 
                             if (visiblePending.isEmpty &&
-                                !showStreamingSkeleton) {
-                              return KeyedSubtree(
-                                key: TutorialTargets.keyOf(
-                                  TutorialTargetId.homeDeadlineTarget,
-                                ),
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => ref
-                                      .read(tutorialProvider.notifier)
-                                      .completeStep(
-                                        TutorialStep.postHomeDeadlineLongPress,
-                                      ),
-                                  child: SizedBox(
-                                    width: double.infinity,
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: context.palette.surfaceCard,
-                                        borderRadius: BorderRadius.circular(
-                                          AppRadii.cardRound,
+                                !showStreamingSkeleton &&
+                                !showInitialDeadlineSkeleton) {
+                              return StaggerCascadeItem(
+                                index: 3,
+                                child: KeyedSubtree(
+                                  key: TutorialTargets.keyOf(
+                                    TutorialTargetId.homeDeadlineTarget,
+                                  ),
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => ref
+                                        .read(tutorialProvider.notifier)
+                                        .completeStep(
+                                          TutorialStep.postHomeDeadlineLongPress,
                                         ),
-                                        border: Border.all(
-                                          color: context.palette.portalBannerBorder,
-                                          width: 1,
+                                    child: SizedBox(
+                                      width: double.infinity,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: context.palette.surfaceCard,
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadii.cardRound,
+                                          ),
+                                          border: Border.all(
+                                            color: context
+                                                .palette.portalBannerBorder,
+                                            width: 1,
+                                          ),
                                         ),
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(18),
-                                        child: Text(
-                                          sortedTasks.isEmpty
-                                              ? 'Belum ada tugas terdeteksi. Tarik ke bawah untuk sinkronisasi SPADA.'
-                                              : 'Semua tugas semester ini sudah selesai atau ditutup.',
-                                          style: AppTextStyles.body.copyWith(
-                                            color: context.palette.textSecondary,
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(18),
+                                          child: Text(
+                                            sortedTasks.isEmpty
+                                                ? l10n.noTasksPullRefresh
+                                                : l10n.allTasksCompletedThisTerm,
+                                            style: AppTextStyles.body.copyWith(
+                                              color:
+                                                  context.palette.textSecondary,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -834,93 +864,122 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               );
                             }
 
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (var i = 0; i < visiblePending.length; i++)
-                                  Builder(
-                                    builder: (context) {
-                                      final t = visiblePending[i];
-                                      return LiveRevealItem(
-                                        key: ValueKey<String>(
-                                          'home_deadline_reveal_${t.item.id}',
-                                        ),
-                                        animate: syncingNow,
-                                        child: KeyedSubtree(
-                                          key: i == 0
-                                              ? TutorialTargets.keyOf(
-                                                  TutorialTargetId
-                                                      .homeDeadlineTarget,
-                                                )
-                                              : null,
-                                          child: PriorityDeadlineCard(
-                                            key: ValueKey<String>(
-                                              'home_deadline_card_${t.item.id}',
-                                            ),
-                                            entry: t,
-                                            nowMs: nowMs,
-                                            onLongPress:
-                                                canShowManualDoneToggle(t.item)
-                                                    ? (cardRect) => unawaited(
-                                                          _openDeadlineFocusOverlay(
-                                                            site,
-                                                            t,
-                                                            nowMs: nowMs,
-                                                            cardRect: cardRect,
-                                                            isLoggedIn: account
-                                                                .isLoggedIn,
-                                                          ),
-                                                        )
+                            return StaggerCascadeItem(
+                              index: 3,
+                              child: SkeletonCascadeSwitcher(
+                                isLoading: showInitialDeadlineSkeleton,
+                                skeleton: const SpadaShimmer(
+                                  key: ValueKey<String>('home-deadline-skeleton'),
+                                  child: DeadlineCardSkeleton(),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (var i = 0;
+                                        i < visiblePending.length;
+                                        i++)
+                                      Builder(
+                                        builder: (context) {
+                                          final t = visiblePending[i];
+                                          return StaggerCascadeItem(
+                                            index: i,
+                                            child: LiveRevealItem(
+                                              key: ValueKey<String>(
+                                                'home_deadline_reveal_${t.item.id}',
+                                              ),
+                                              animate: syncingNow,
+                                              child: KeyedSubtree(
+                                                key: i == 0
+                                                    ? TutorialTargets.keyOf(
+                                                        TutorialTargetId
+                                                            .homeDeadlineTarget,
+                                                      )
                                                     : null,
-                                            onTap: () {
-                                              if (ref
-                                                      .read(tutorialProvider)
-                                                      .step ==
-                                                  TutorialStep
-                                                      .postHomeDeadlineLongPress) {
-                                                ScaffoldMessenger.maybeOf(
-                                                  context,
-                                                )?.showSnackBar(
-                                                  const SnackBar(
-                                                    content: Text(
-                                                      'Tekan & tahan kartu deadline untuk menandai selesai.',
-                                                    ),
+                                                child: PriorityDeadlineCard(
+                                                  key: ValueKey<String>(
+                                                    'home_deadline_card_${t.item.id}',
                                                   ),
-                                                );
-                                                return;
-                                              }
-                                              if (account.isLoggedIn) {
-                                                unawaited(
-                                                  _openBrowser(
-                                                    site,
-                                                    url: t.item.itemUrl ??
-                                                        t.course.viewUrl,
-                                                    courseId: t.course.id,
-                                                  ),
-                                                );
-                                              } else {
-                                                unawaited(
-                                                  showSpadaLoginRequiredDialog(
-                                                    context: context,
-                                                    ref: ref,
-                                                    site: site,
-                                                  ),
-                                                );
-                                              }
-                                            },
-                                          ),
+                                                  entry: t,
+                                                  nowMs: nowMs,
+                                                  onLongPress:
+                                                      canShowManualDoneToggle(
+                                                    t.item,
+                                                  )
+                                                          ? (cardRect) =>
+                                                              unawaited(
+                                                                _openDeadlineFocusOverlay(
+                                                                  site,
+                                                                  t,
+                                                                  nowMs: nowMs,
+                                                                  cardRect:
+                                                                      cardRect,
+                                                                  isLoggedIn:
+                                                                      account
+                                                                          .isLoggedIn,
+                                                                ),
+                                                              )
+                                                          : null,
+                                                  onTap: () {
+                                                    if (ref
+                                                            .read(
+                                                              tutorialProvider,
+                                                            )
+                                                            .step ==
+                                                        TutorialStep
+                                                            .postHomeDeadlineLongPress) {
+                                                      ScaffoldMessenger.maybeOf(
+                                                        context,
+                                                      )?.showSnackBar(
+                                                        SnackBar(
+                                                          content: Text(
+                                                            l10n.longPressDeadlineHint,
+                                                          ),
+                                                        ),
+                                                      );
+                                                      return;
+                                                    }
+                                                    if (account.isLoggedIn) {
+                                                      unawaited(
+                                                        _openBrowser(
+                                                          site,
+                                                          url: t.item.itemUrl ??
+                                                              t.course.viewUrl,
+                                                          courseId: t.course.id,
+                                                        ),
+                                                      );
+                                                    } else {
+                                                      unawaited(
+                                                        showSpadaLoginRequiredDialog(
+                                                          context: context,
+                                                          ref: ref,
+                                                          site: site,
+                                                          targetUrl:
+                                                              t.item.itemUrl ??
+                                                                  t.course
+                                                                      .viewUrl,
+                                                          openTargetAfterLogin:
+                                                              true,
+                                                        ),
+                                                      );
+                                                    }
+                                                  },
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    if (showStreamingSkeleton)
+                                      const SpadaShimmer(
+                                        key: ValueKey<String>(
+                                          'home-deadline-skeleton',
                                         ),
-                                      );
-                                    },
-                                  ),
-                                if (showStreamingSkeleton)
-                                  const SpadaShimmer(
-                                    key: ValueKey<String>(
-                                      'home-deadline-skeleton',
-                                    ),
-                                    child: DeadlineCardSkeleton(),
-                                  ),
-                              ],
+                                        child: DeadlineCardSkeleton(),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             );
                           },
                         ),
@@ -966,17 +1025,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   children: [
                     SectionHeadingRow(
                       title: showAllSemesters
-                          ? 'Semua Mata Kuliah'
-                          : 'Mata Kuliah Aktif',
-                      trailingText:
-                          shownCount > 0 ? '$shownCount Tersedia' : null,
+                          ? l10n.allCoursesTitle
+                          : l10n.activeCoursesTitle,
+                      trailingText: shownCount > 0
+                          ? l10n.coursesAvailableCount(shownCount)
+                          : null,
                       trailingAccent: true,
                     ),
                     const SizedBox(height: 14),
                     if (summariesAsync.hasError && courses.isEmpty)
                       _InlineRetryBox(
-                        message:
-                            'Gagal memuat mata kuliah dari database lokal.',
+                        message: l10n.failedLoadCoursesDb,
                         onRetry: () async {
                           await ref.read(appDatabaseProvider).reopen();
                           _invalidateAcademic(site.id);
@@ -997,14 +1056,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Belum ada data tersinkron.',
+                              l10n.noSyncedDataTitle,
                               style: AppTextStyles.cardTitle.copyWith(
                                 color: context.palette.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Masuk lewat portal SPADA atau ketuk Sinkronkan untuk mengambil mata kuliah semester ini.',
+                              l10n.noSyncedDataDesc,
                               style: AppTextStyles.body.copyWith(
                                 color: context.palette.textSecondary,
                               ),
@@ -1019,9 +1078,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           context: context,
                                           ref: ref,
                                           site: site,
+                                          targetUrl: site.baseUrl,
+                                          openTargetAfterLogin: true,
                                         ),
-                                  child: const Text(
-                                    'Buka SPADA',
+                                  child: Text(
+                                    l10n.openSpada,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -1033,8 +1094,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                             site,
                                             isLoggedIn: account.isLoggedIn,
                                           ),
-                                  child: const Text(
-                                    'Sinkronkan',
+                                  child: Text(
+                                    l10n.syncNow,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -1062,36 +1123,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ],
                         ),
                       )
-                    else ...[
-                      for (var i = 0; i < readyCourses.length; i++)
-                        LiveRevealItem(
-                          key: ValueKey<String>(
-                            'home_course_reveal_${readyCourses[i].course.id}',
-                          ),
-                          animate: syncingNow,
-                          child: KeyedSubtree(
-                            key: i == 0
-                                ? TutorialTargets.keyOf(
-                                    TutorialTargetId.homeCourseTarget,
-                                  )
-                                : null,
-                            child: _buildCourseProgressRow(
-                              context,
-                              site: site,
-                              summary: readyCourses[i],
-                              index: i,
-                              nowMs: nowMs,
-                              isLoggedIn: account.isLoggedIn,
-                              showSemesterTag: showAllSemesters,
-                            ),
-                          ),
-                        ),
-                      if (hasPendingCourses || showInitialSkeleton)
-                        const SpadaShimmer(
+                    else
+                      SkeletonCascadeSwitcher(
+                        isLoading: showInitialSkeleton,
+                        skeleton: const SpadaShimmer(
                           key: ValueKey<String>('home-courses-skeleton'),
                           child: CourseBannerCardSkeleton(),
                         ),
-                    ],
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < readyCourses.length; i++)
+                              StaggerCascadeItem(
+                                index: i,
+                                child: LiveRevealItem(
+                                  key: ValueKey<String>(
+                                    'home_course_reveal_${readyCourses[i].course.id}',
+                                  ),
+                                  animate: syncingNow,
+                                  child: KeyedSubtree(
+                                    key: i == 0
+                                        ? TutorialTargets.keyOf(
+                                            TutorialTargetId.homeCourseTarget,
+                                          )
+                                        : null,
+                                    child: _buildCourseProgressRow(
+                                      context,
+                                      site: site,
+                                      summary: readyCourses[i],
+                                      index: i,
+                                      nowMs: nowMs,
+                                      isLoggedIn: account.isLoggedIn,
+                                      showSemesterTag: showAllSemesters,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (hasPendingCourses)
+                              const SpadaShimmer(
+                                key: ValueKey<String>('home-courses-skeleton'),
+                                child: CourseBannerCardSkeleton(),
+                              ),
+                          ],
+                        ),
+                      ),
                   ],
                 );
               },
@@ -1099,8 +1174,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ] else ...[
             if (filteredCourses.isEmpty && sortedTasks.isEmpty) ...[
               SectionHeadingRow(
-                title: 'Hasil Pencarian (0)',
-                actionLabel: 'Reset',
+                title: l10n.searchResultsCount(0),
+                actionLabel: l10n.reset,
                 onAction: _exitSearchMode,
               ),
               const SizedBox(height: 6),
@@ -1110,14 +1185,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Tidak ada yang cocok dengan "$q".',
+                      l10n.noSearchMatches(q),
                       style: AppTextStyles.cardTitle.copyWith(
                         color: context.palette.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Ubah kata kunci pencarian untuk mencoba lagi.',
+                      l10n.tryAnotherKeyword,
                       style: AppTextStyles.body.copyWith(
                         color: context.palette.textSecondary,
                       ),
@@ -1128,8 +1203,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ] else ...[
               if (filteredCourses.isNotEmpty) ...[
                 SectionHeadingRow(
-                  title: 'Hasil Pencarian (${filteredCourses.length})',
-                  actionLabel: 'Reset',
+                  title: l10n.searchResultsCount(filteredCourses.length),
+                  actionLabel: l10n.reset,
                   onAction: _exitSearchMode,
                 ),
                 const SizedBox(height: 6),
@@ -1148,12 +1223,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 if (filteredCourses.isNotEmpty) const SizedBox(height: 18),
                 SectionHeadingRow(
                   title: filteredCourses.isEmpty
-                      ? 'Tugas Terkait (${sortedTasks.length})'
-                      : 'Tugas Terkait',
-                  actionLabel: filteredCourses.isEmpty ? 'Reset' : null,
+                      ? l10n.relatedTasksCount(sortedTasks.length)
+                      : l10n.relatedTasksTitle,
+                  actionLabel: filteredCourses.isEmpty ? l10n.reset : null,
                   onAction: filteredCourses.isEmpty ? _exitSearchMode : null,
                   trailingText: filteredCourses.isNotEmpty
-                      ? '${sortedTasks.length} Tersedia'
+                      ? l10n.coursesAvailableCount(sortedTasks.length)
                       : null,
                   trailingAccent: true,
                 ),
@@ -1178,6 +1253,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             context: context,
                             ref: ref,
                             site: site,
+                            targetUrl: sortedTasks[i].item.itemUrl ??
+                                sortedTasks[i].course.viewUrl,
+                            openTargetAfterLogin: true,
                           ),
                     onLongPress: canShowManualDoneToggle(sortedTasks[i].item)
                         ? (rect) => unawaited(
@@ -1259,7 +1337,7 @@ class _InlineRetryBox extends StatelessWidget {
           ),
           TextButton(
             onPressed: onRetry,
-            child: const Text('Coba lagi'),
+            child: Text(context.l10n.retry),
           ),
         ],
       ),
@@ -1294,7 +1372,7 @@ class _HomeErrorView extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Database lokal sedang dimuat ulang',
+                context.l10n.reloadingLocalDb,
                 style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
                 textAlign: TextAlign.center,
               ),
@@ -1306,7 +1384,7 @@ class _HomeErrorView extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               PrimaryGradientButton(
-                label: 'Muat Ulang',
+                label: context.l10n.reloadTitle,
                 icon: AppIcons.sync,
                 onPressed: onRetry,
               ),

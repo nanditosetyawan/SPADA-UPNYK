@@ -1802,6 +1802,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              startupSplashEnabledProvider.overrideWithValue(false),
               powerSnapshotLifecycleProvider.overrideWithValue(null),
               initialSecurityConfigProvider.overrideWithValue(vault.config),
               secureVaultProvider.overrideWithValue(vault),
@@ -2499,10 +2500,7 @@ void main() {
           ),
         ).first;
         final courseDec = courseCardBox.decoration as BoxDecoration;
-        expect(
-          (courseDec.border! as Border).bottom.color,
-          AppPalette.dark.cardBorder,
-        );
+        expect(courseDec.border, isNull);
         expect(courseDec.boxShadow, AppPalette.dark.cardShadow);
 
         // 3. Partisipan & Forum & Kalender di Mode Gelap bebas outline AI slop & merender bersih.

@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/app_database.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/biometric_gate.dart';
+import '../../engine/background/watchdog_service.dart';
 import '../../core/security/screen_security_channel.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../../core/telemetry/chipset_image_cache.dart';
@@ -276,6 +278,50 @@ final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
   ThemeModeNotifier.new,
 );
 
+/// Pengelola bahasa antarmuka aplikasi (`Indonesia` / `Inggris`).
+/// Dibaca sinkron sebelum frame pertama dan tersimpan persisten di brankas.
+class AppLanguageNotifier extends Notifier<AppLanguage> {
+  bool _userChangedThisSession = false;
+
+  @override
+  AppLanguage build() {
+    final initial = ref.watch(initialSecurityConfigProvider);
+    final lang = initial?.language ?? AppLanguage.id;
+    AppStrings.setCurrent(lang);
+    return lang;
+  }
+
+  void syncFromConfig(AppSecurityConfig config) {
+    if (_userChangedThisSession) return;
+    final desired = config.language;
+    AppStrings.setCurrent(desired);
+    if (state != desired) {
+      state = desired;
+    }
+  }
+
+  Future<void> setLanguage(AppLanguage next) async {
+    _userChangedThisSession = true;
+    AppStrings.setCurrent(next);
+    if (state != next) {
+      state = next;
+    }
+    final vault = ref.read(secureVaultProvider);
+    try {
+      await vault.updateSecurityConfig(
+        (current) => current.copyWith(languageCode: next.code),
+      );
+      unawaited(WatchdogService.reloadSites());
+    } catch (e) {
+      debugPrint('Gagal menyimpan preferensi bahasa: $e');
+    }
+  }
+}
+
+final appLanguageProvider = NotifierProvider<AppLanguageNotifier, AppLanguage>(
+  AppLanguageNotifier.new,
+);
+
 class _PowerLifecycleObserver with WidgetsBindingObserver {
   _PowerLifecycleObserver({required this.onEvent});
 
@@ -289,4 +335,9 @@ class _PowerLifecycleObserver with WidgetsBindingObserver {
     }
   }
 }
+
+/// Penanda apakah overlay Splash Screen **02 Logo Draw** aktif di `WebVaultApp`.
+/// Pengujian widget non-splash dapat meng-override ke `false`.
+final startupSplashEnabledProvider = Provider<bool>((_) => true);
+
 

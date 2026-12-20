@@ -130,6 +130,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            startupSplashEnabledProvider.overrideWithValue(false),
             secureVaultProvider.overrideWithValue(_StubSecureVault()),
             powerSnapshotLifecycleProvider.overrideWithValue(null),
             serviceStatusProvider.overrideWith(_StubServiceStatusNotifier.new),

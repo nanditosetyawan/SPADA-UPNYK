@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/constants/app_constants.dart';
+import 'core/l10n/app_strings.dart';
 import 'core/security/secure_vault_service.dart';
 import 'core/theme/app_tokens.dart';
+import 'core/utils/app_icon_channel.dart';
 import 'engine/notifications/local_notification_service.dart';
 import 'presentation/providers/app_providers.dart';
 import 'presentation/providers/service_status_provider.dart';
@@ -19,6 +21,7 @@ import 'presentation/screens/browser_screen.dart';
 import 'presentation/screens/terms_screen.dart';
 import 'presentation/widgets/interactive_tutorial_overlay.dart';
 import 'presentation/widgets/spada_sync_dialog.dart';
+import 'presentation/widgets/splash/logo_draw_splash_screen.dart';
 import 'presentation/widgets/theme_reveal_overlay.dart';
 
 class WebVaultApp extends ConsumerStatefulWidget {
@@ -32,14 +35,20 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
     with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final TutorialNavigatorObserver _tutorialObserver;
+  final ValueNotifier<double> _splashExitProgress = ValueNotifier<double>(1.0);
   DateTime? _pausedAt;
   ({String siteId, String? targetUrl, String? action})? _pendingDeepLink;
   bool _startupPermissionsChecked = false;
   late bool _isUiForeground;
+  late bool _splashActive;
+  bool _splashExiting = false;
+  int _splashEpoch = 1;
+  int _lastPreparedSplashEpoch = -1;
 
   @override
   void initState() {
     super.initState();
+    _splashActive = ref.read(startupSplashEnabledProvider);
     _tutorialObserver = TutorialNavigatorObserver(
       (isRoot) => ref.read(tutorialProvider.notifier).setRootRouteActive(isRoot),
     );
@@ -74,6 +83,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _startupPermissionsChecked) return;
+      if (_splashActive) return;
       if (ref.read(appLockProvider)) return;
       if (ref.read(appSecurityConfigProvider).value?.termsAccepted != true) {
         return;
@@ -105,8 +115,8 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
     if (link == null || !mounted) return;
     final termsReady =
         ref.read(appSecurityConfigProvider).value?.termsAccepted ?? false;
-    if (!termsReady || ref.read(appLockProvider)) {
-      // Tunda sampai S&K disetujui dan kunci biometrik dibuka.
+    if (!termsReady || ref.read(appLockProvider) || _splashActive) {
+      // Tunda sampai Splash, S&K, dan kunci biometrik selesai.
       _pendingDeepLink = link;
       return;
     }
@@ -135,6 +145,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _splashExitProgress.dispose();
     super.dispose();
   }
 
@@ -200,9 +211,63 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
         await vault.clearLastUnlockedAtMs();
       } catch (_) {}
       vault.clearMemoryCache();
+      if (!mounted) return;
+      if (ref.read(startupSplashEnabledProvider) && !_splashActive) {
+        setState(() {
+          _splashActive = true;
+          _splashExiting = false;
+          _splashEpoch++;
+        });
+      }
       ref.read(appLockProvider.notifier).lock();
     } else {
       unawaited(_persistLastUnlockedAt(nowMs));
+    }
+  }
+
+  /// Dijalankan selama fase *Brand Hold* splash agar pemeriksaan vault dan grace
+  /// window kunci biometrik beres sebelum splash keluar ke layar tujuan.
+  Future<void> _prepareAppForSplashExit(int epoch) async {
+    if (_lastPreparedSplashEpoch == epoch) return;
+    _lastPreparedSplashEpoch = epoch;
+    final vault = ref.read(secureVaultProvider);
+    AppSecurityConfig config;
+    try {
+      config = await ref.read(appSecurityConfigProvider.future);
+    } catch (_) {
+      try {
+        config = await vault.readSecurityConfig();
+      } catch (_) {
+        config = ref.read(initialSecurityConfigProvider) ??
+            const AppSecurityConfig();
+      }
+    }
+    if (!mounted) return;
+    if (!config.termsAccepted) return;
+
+    if (!config.biometricEnabled) {
+      ref.read(appLockProvider.notifier).unlock();
+      return;
+    }
+
+    if (ref.read(appLockProvider)) {
+      int? lastUnlockedAtMs;
+      try {
+        lastUnlockedAtMs = await vault.readLastUnlockedAtMs();
+      } catch (_) {
+        lastUnlockedAtMs = null;
+      }
+      if (!mounted) return;
+      final nowMs = vault.nowMs();
+      final elapsedMs =
+          lastUnlockedAtMs == null ? -1 : (nowMs - lastUnlockedAtMs);
+      final timeoutMs = config.autoLockTimeoutSec * 1000;
+      if (lastUnlockedAtMs != null &&
+          elapsedMs >= 0 &&
+          elapsedMs < timeoutMs) {
+        unawaited(_persistLastUnlockedAt(nowMs));
+        ref.read(appLockProvider.notifier).unlock();
+      }
     }
   }
 
@@ -221,7 +286,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       final termsReady =
           ref.read(appSecurityConfigProvider).value?.termsAccepted ?? false;
       final pending = _pendingDeepLink;
-      if (termsReady && !locked && pending != null) {
+      if (termsReady && !locked && !_splashActive && pending != null) {
         _pendingDeepLink = null;
         unawaited(_openDeepLink(pending));
       }
@@ -235,6 +300,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       final nextCfg = next.value;
       if (nextCfg != null) {
         ref.read(themeModeProvider.notifier).syncFromConfig(nextCfg);
+        ref.read(appLanguageProvider.notifier).syncFromConfig(nextCfg);
       }
       final nowAccepted = next.value?.termsAccepted ?? false;
       final wasAccepted = prev?.value?.termsAccepted ?? false;
@@ -251,6 +317,9 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
     });
 
     final themeMode = ref.watch(themeModeProvider);
+    final language = ref.watch(appLanguageProvider);
+    AppStrings.setCurrent(language);
+    final l10n = AppStrings.forLanguage(language);
     final isDark = themeMode == ThemeMode.dark;
     final secAsync = ref.watch(appSecurityConfigProvider);
     final secConfig = secAsync.value ?? ref.watch(initialSecurityConfigProvider);
@@ -262,6 +331,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       activeMaterialApp = MaterialApp(
         key: const ValueKey<String>('terms_gate_loading'),
         title: AppConstants.appName,
+        locale: Locale(language.code),
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
@@ -273,6 +343,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       activeMaterialApp = MaterialApp(
         key: const ValueKey<String>('terms_gate'),
         title: AppConstants.appName,
+        locale: Locale(language.code),
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
@@ -285,7 +356,8 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
         key: const ValueKey<String>('main_app'),
         navigatorKey: _navigatorKey,
         navigatorObservers: <NavigatorObserver>[_tutorialObserver],
-        title: AppConstants.appName,
+        title: l10n.appName,
+        locale: Locale(language.code),
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
@@ -316,21 +388,122 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       systemNavigationBarContrastEnforced: false,
     );
 
+    final splashEnabled = ref.watch(startupSplashEnabledProvider);
+    final bool effectiveSplashActive = splashEnabled && _splashActive;
+    final bool effectiveSplashExiting = splashEnabled && _splashExiting;
+    final activeIconId = ref.watch(activeAppIconProvider).value ??
+        secConfig?.appIconId ??
+        AppIconCatalog.defaultId;
+
     // Pengaman baterai UI: saat aplikasi pindah ke Recents (inactive),
     // diminimalkan (hidden/paused), atau ditutup total (detached), seluruh
     // Ticker & AnimationController UI (termasuk shader GLSL, kilau, denyut)
     // langsung dibekukan penuh (0 FPS / 0 GPU) tanpa mengganggu backend.
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: overlayStyle,
-      child: TickerMode(
-        enabled: _isUiForeground,
-        child: ThemeRevealHost(
-          isDark: isDark,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 340),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child: activeMaterialApp,
+    return AppStringsScope(
+      strings: l10n,
+      child: SplashSessionScope(
+        active: effectiveSplashActive,
+        exiting: effectiveSplashExiting,
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlayStyle,
+          child: TickerMode(
+            enabled: _isUiForeground,
+            child: ThemeRevealHost(
+              isDark: isDark,
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: Stack(
+                  children: <Widget>[
+                    ValueListenableBuilder<double>(
+                      valueListenable: _splashExitProgress,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 340),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        child: activeMaterialApp,
+                      ),
+                      builder: (context, exitT, child) {
+                        if (!effectiveSplashExiting) {
+                          return child ?? const SizedBox.shrink();
+                        }
+                        final double enterOpacity = exitT.clamp(0.0, 1.0);
+                        final double enterDy = 10.0 * (1.0 - enterOpacity);
+                        return Opacity(
+                          opacity: enterOpacity,
+                          child: Transform.translate(
+                            offset: Offset(0.0, enterDy),
+                            child: child,
+                          ),
+                        );
+                      },
+                    ),
+                    if (effectiveSplashActive)
+                      Positioned.fill(
+                        child: Builder(
+                          builder: (splashCtx) {
+                            final int activeEpoch = _splashEpoch;
+                            final splashWidget = LogoDrawSplashOverlay(
+                              key: ValueKey<int>(activeEpoch),
+                              iconId: activeIconId,
+                              isDark: isDark,
+                              prepareAppBeforeExit: () =>
+                                  _prepareAppForSplashExit(activeEpoch),
+                              onExitProgressChanged: (double progress) {
+                                if (!mounted || activeEpoch != _splashEpoch) {
+                                  return;
+                                }
+                                if (!_splashExiting) {
+                                  _splashExitProgress.value = 0.0;
+                                  setState(() => _splashExiting = true);
+                                }
+                                _splashExitProgress.value = progress;
+                              },
+                              onCompleted: () {
+                                if (!mounted || activeEpoch != _splashEpoch) {
+                                  return;
+                                }
+                                _splashExitProgress.value = 1.0;
+                                setState(() {
+                                  _splashActive = false;
+                                  _splashExiting = false;
+                                });
+                                final termsReady = ref
+                                        .read(appSecurityConfigProvider)
+                                        .value
+                                        ?.termsAccepted ??
+                                    false;
+                                final lockedNow = ref.read(appLockProvider);
+                                final pendingNow = _pendingDeepLink;
+                                if (termsReady &&
+                                    !lockedNow &&
+                                    pendingNow != null) {
+                                  _pendingDeepLink = null;
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    if (mounted) {
+                                      unawaited(_openDeepLink(pendingNow));
+                                    }
+                                  });
+                                }
+                                if (termsReady && !lockedNow) {
+                                  _scheduleStartupPermissionCheck();
+                                }
+                              },
+                            );
+                            if (MediaQuery.maybeOf(splashCtx) != null) {
+                              return splashWidget;
+                            }
+                            return MediaQuery.fromView(
+                              view: View.of(splashCtx),
+                              child: splashWidget,
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),

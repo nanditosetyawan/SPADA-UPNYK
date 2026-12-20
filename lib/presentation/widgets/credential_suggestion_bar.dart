@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import 'app_icon.dart';
 
@@ -42,6 +43,7 @@ class CredentialSuggestionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     if (!showSavePrompt && !showSuggestion) return const SizedBox.shrink();
 
     if (showSavePrompt && pendingUsername != null) {
@@ -73,15 +75,15 @@ class CredentialSuggestionBar extends StatelessWidget {
                     children: [
                       Text(
                         isUpdatingExisting
-                            ? 'Perbarui kata sandi $siteName?'
-                            : 'Simpan login untuk $siteName?',
+                            ? l10n.updatePassPrompt(siteName)
+                            : l10n.savePassPrompt(siteName),
                         style: AppTextStyles.cardTitle.copyWith(
                           fontSize: 14,
                           color: p.textPrimary,
                         ),
                       ),
                       Text(
-                        'Akun: $pendingUsername · Disimpan terenkripsi',
+                        l10n.pendingAccountEncrypted(pendingUsername!),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.caption.copyWith(
@@ -93,11 +95,11 @@ class CredentialSuggestionBar extends StatelessWidget {
                 ),
                 TextButton(
                   onPressed: onDismissSave,
-                  child: const Text('Jangan'),
+                  child: Text(l10n.neverSaveBtn),
                 ),
                 FilledButton(
                   onPressed: onSave,
-                  child: const Text('Simpan'),
+                  child: Text(l10n.save),
                 ),
               ],
             ),
@@ -142,7 +144,7 @@ class CredentialSuggestionBar extends StatelessWidget {
                                 color: p.textPrimary,
                               ),
                               label: Text(
-                                'Isi: $savedUsername',
+                                l10n.fillAccountBtn(savedUsername!),
                                 style: TextStyle(color: p.textPrimary),
                               ),
                               onPressed: onFillOnly,
@@ -150,13 +152,13 @@ class CredentialSuggestionBar extends StatelessWidget {
                             const SizedBox(width: 8),
                             FilledButton(
                               onPressed: onFillAndSubmit,
-                              child: const Text('Isi & Masuk'),
+                              child: Text(l10n.fillAndLoginBtn),
                             ),
                             if (hasOtherAccounts) ...[
                               const SizedBox(width: 6),
                               TextButton(
                                 onPressed: onPickFromVault,
-                                child: const Text('Akun lain'),
+                                child: Text(l10n.anotherAccountShort),
                               ),
                             ],
                           ],
@@ -167,8 +169,8 @@ class CredentialSuggestionBar extends StatelessWidget {
                           Expanded(
                             child: Text(
                               hasOtherAccounts
-                                  ? 'Belum ada login tersimpan untuk akun ini.'
-                                  : 'Masuk sekali, tanpa login ulang',
+                                  ? l10n.noSavedLoginYet
+                                  : l10n.singleSignInTagline,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.caption.copyWith(
@@ -179,13 +181,13 @@ class CredentialSuggestionBar extends StatelessWidget {
                           if (hasOtherAccounts)
                             FilledButton.tonal(
                               onPressed: onPickFromVault,
-                              child: const Text('Pilih akun'),
+                              child: Text(l10n.chooseAccountSemantic),
                             ),
                         ],
                       ),
               ),
               IconButton(
-                tooltip: 'Tutup saran',
+                tooltip: l10n.dismissSuggestionSemantic,
                 icon: AppSvgIcon(
                   AppIcons.close,
                   size: 18,

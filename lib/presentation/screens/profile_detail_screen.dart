@@ -4,12 +4,15 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/skeleton_cascade_switcher.dart';
 import '../../data/models/spada_user_profile.dart';
 import '../providers/spada_session_provider.dart';
 import '../providers/tutorial_provider.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/soft_components.dart';
+import '../widgets/spada_skeleton.dart';
 
 /// Halaman Data Diri mahasiswa (tanpa bottom navbar) yang menampilkan seluruh
 /// atribut profil dari akun SPADA: identitas, kontak/alamat, data pribadi,
@@ -96,25 +99,22 @@ class _ProfileDetailScreenState extends ConsumerState<ProfileDetailScreen> {
         ref.invalidate(spadaAccountProvider);
       } else if (_profile == null) {
         setState(() {
-          _error =
-              'Server SPADA sedang tidak merespons. Coba muat ulang beberapa saat lagi.';
+          _error = AppStrings.current.spadaUnresponsiveRetry;
         });
       } else {
         setState(() {
-          _syncNotice =
-              'Server SPADA sedang tidak merespons · menampilkan data tersimpan.';
+          _syncNotice = AppStrings.current.spadaUnresponsiveCached;
         });
       }
     } catch (_) {
       if (!mounted) return;
       if (_profile == null) {
         setState(() {
-          _error = 'Gagal menghubungi server SPADA.';
+          _error = AppStrings.current.spadaContactFailed;
         });
       } else {
         setState(() {
-          _syncNotice =
-              'Gagal menghubungi server SPADA · menampilkan data tersimpan.';
+          _syncNotice = AppStrings.current.spadaContactFailedCached;
         });
       }
     } finally {
@@ -214,8 +214,8 @@ class _ProfileDetailScreenState extends ConsumerState<ProfileDetailScreen> {
       body: Column(
         children: [
           SoftSubPageHeader(
-            title: 'Data Diri',
-            subtitle: 'Informasi akun SPADA',
+            title: context.l10n.profileDetailTitle,
+            subtitle: context.l10n.profileDetailSubtitle,
             backButtonKey: TutorialTargets.keyOf(
               TutorialTargetId.profileDetailBackBtn,
             ),
@@ -309,69 +309,120 @@ class _ProfileDetailScreenState extends ConsumerState<ProfileDetailScreen> {
                     ),
                     const SizedBox(height: 14),
                   ],
-                  if (_loading && grouped.isEmpty)
-                    SoftCard(
-                      radius: AppRadii.cardRound,
-                      padding: const EdgeInsets.symmetric(vertical: 32),
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const CircularProgressIndicator(strokeWidth: 2.5),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Mengambil data diri dari SPADA...',
-                              style: AppTextStyles.caption.copyWith(
-                                color: p.textSecondary,
+                  SkeletonCascadeSwitcher(
+                    isLoading: _loading && grouped.isEmpty,
+                    skeleton: const _ProfileDetailLoadingSkeleton(),
+                    child: grouped.isEmpty
+                        ? StaggerCascadeItem(
+                            index: 0,
+                            child: SoftCard(
+                              radius: AppRadii.cardRound,
+                              padding: const EdgeInsets.all(20),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    _error ?? context.l10n.profileUnavailable,
+                                    textAlign: TextAlign.center,
+                                    style: AppTextStyles.body.copyWith(
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  FilledButton(
+                                    onPressed: _loading
+                                        ? null
+                                        : () => _loadFromSpada(),
+                                    child: Text(context.l10n.reloadTitle),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    )
-                  else if (grouped.isEmpty)
-                    SoftCard(
-                      radius: AppRadii.cardRound,
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Text(
-                            _error ?? 'Data diri belum tersedia.',
-                            textAlign: TextAlign.center,
-                            style: AppTextStyles.body.copyWith(
-                              color: p.textPrimary,
-                            ),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < grouped.entries.length; i++) ...[
+                                StaggerCascadeItem(
+                                  index: i,
+                                  child: _ProfileSectionCard(
+                                    title: context.l10n.profileSectionLabel(
+                                      grouped.entries.elementAt(i).key.value,
+                                    ),
+                                    fields: grouped.entries.elementAt(i).value,
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                              ],
+                              StaggerCascadeItem(
+                                index: grouped.entries.length,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  child: Text(
+                                    context.l10n.profileFieldsNote,
+                                    textAlign: TextAlign.center,
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 14),
-                          FilledButton(
-                            onPressed: _loading ? null : () => _loadFromSpada(),
-                            child: const Text('Muat Ulang'),
-                          ),
-                        ],
-                      ),
-                    )
-                  else ...[
-                    for (final entry in grouped.entries) ...[
-                      _ProfileSectionCard(
-                        title: entry.key.label,
-                        fields: entry.value,
-                      ),
-                      const SizedBox(height: 14),
-                    ],
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Text(
-                        'Menampilkan seluruh kolom yang terisi pada profil SPADA Anda.',
-                        textAlign: TextAlign.center,
-                        style: AppTextStyles.caption.copyWith(
-                          color: p.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ],
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileDetailLoadingSkeleton extends StatelessWidget {
+  const _ProfileDetailLoadingSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SpadaShimmer(
+      key: ValueKey<String>('profile-detail-loading-skeleton'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SoftCard(
+            radius: AppRadii.cardRound,
+            padding: EdgeInsets.fromLTRB(18, 16, 18, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBox(width: 96, height: 12, radius: 5, soft: true),
+                SizedBox(height: 16),
+                SkeletonBox(width: 72, height: 10, radius: 4, soft: true),
+                SizedBox(height: 6),
+                SkeletonBox(width: 196, height: 14, radius: 6),
+                SizedBox(height: 16),
+                SkeletonBox(width: 84, height: 10, radius: 4, soft: true),
+                SizedBox(height: 6),
+                SkeletonBox(width: 158, height: 14, radius: 6),
+              ],
+            ),
+          ),
+          SizedBox(height: 14),
+          SoftCard(
+            radius: AppRadii.cardRound,
+            padding: EdgeInsets.fromLTRB(18, 16, 18, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBox(width: 118, height: 12, radius: 5, soft: true),
+                SizedBox(height: 16),
+                SkeletonBox(width: 90, height: 10, radius: 4, soft: true),
+                SizedBox(height: 6),
+                SkeletonBox(width: 214, height: 14, radius: 6),
+              ],
             ),
           ),
         ],

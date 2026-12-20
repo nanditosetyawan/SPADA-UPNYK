@@ -8,6 +8,7 @@ import 'package:timezone/data/latest_10y.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/constants/notification_channels.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/notifications/custom_sound_channel.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/app_icon_channel.dart';
@@ -336,7 +337,8 @@ class LocalNotificationService implements NotificationDispatcher {
           NotificationChannels.baseDefault,
           NotificationChannels.defaultChannelVersion,
         );
-    final channelName = effectiveRule?.ruleName ?? 'Notifikasi Situs';
+    final channelName =
+        effectiveRule?.ruleName ?? AppStrings.current.siteNotifsFallbackTitle;
     final vib = effectiveRule?.vibrationPattern;
 
     if (effectiveRule != null) {
@@ -365,9 +367,10 @@ class LocalNotificationService implements NotificationDispatcher {
       ),
     );
 
+    final l10n = AppStrings.current;
     final prefix = (siteName != null && siteName.isNotEmpty) ? '[$siteName] ' : '';
     final title = payload.title.isEmpty
-        ? (siteName ?? 'Notifikasi baru')
+        ? (siteName ?? l10n.newNotifFallbackTitle)
         : '$prefix${payload.title}';
     final deepLink = encodeDeepLink(
       siteId: payload.siteId,
@@ -427,7 +430,7 @@ class LocalNotificationService implements NotificationDispatcher {
     final vib = effectiveRule.vibrationPattern;
     await _plugin.show(
       id: _nonReservedNotificationId(effectiveRule.id.hashCode),
-      title: 'Uji suara: ${effectiveRule.ruleName}',
+      title: AppStrings.current.testRuleNotifTitle(effectiveRule.ruleName),
       body:
           'Kanal ${effectiveRule.channelId} (${NotificationChannels.displaySoundLabel(effectiveRule.soundResourceName)})',
       notificationDetails: NotificationDetails(
@@ -470,13 +473,14 @@ class LocalNotificationService implements NotificationDispatcher {
     final alertChannel = urgentState.boostChannel
         ? NotificationChannels.alertBoostedChannelId
         : NotificationChannels.alertChannelId;
+    final l10n = AppStrings.current;
     final detail = reason == null || reason.isEmpty
-        ? 'Buka situs untuk login manual.'
-        : 'Login manual dibutuhkan ($reason).';
+        ? l10n.manualLoginOpenSite
+        : l10n.manualLoginNeededReason(reason);
     try {
       await _plugin.show(
         id: _nonReservedNotificationId(('manual_$siteId').hashCode),
-        title: '$siteName: Sesi perlu perhatian',
+        title: l10n.siteSessionAttentionTitle(siteName),
         body: detail,
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
@@ -502,7 +506,7 @@ class LocalNotificationService implements NotificationDispatcher {
       if (!_isInvalidSoundError(e)) rethrow;
       await _plugin.show(
         id: _nonReservedNotificationId(('manual_$siteId').hashCode),
-        title: '$siteName: Sesi perlu perhatian',
+        title: l10n.siteSessionAttentionTitle(siteName),
         body: detail,
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
@@ -694,10 +698,11 @@ class LocalNotificationService implements NotificationDispatcher {
     final android = _android;
     if (android == null) return channelId;
 
+    final l10n = AppStrings.current;
     final channelName = switch (kind) {
-      'deadline' => 'Deadline Tugas',
-      'attendance' => 'Jadwal Presensi',
-      _ => 'Materi & Tugas Baru',
+      'deadline' => l10n.deadlineTaskChannelLabel,
+      'attendance' => l10n.scheduleChannelLabel,
+      _ => l10n.materialTaskChannelLabel,
     };
     final label = NotificationChannels.displaySoundLabel(sound);
     await _createChannelSafe(
@@ -752,7 +757,7 @@ class LocalNotificationService implements NotificationDispatcher {
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             channelId,
-            'Notifikasi Akademik',
+            AppStrings.current.academicNotifsChannelName,
             icon: notificationSmallIcon,
             color: AppColors.accentBlue,
             importance: Importance.max,
@@ -776,7 +781,7 @@ class LocalNotificationService implements NotificationDispatcher {
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             channelId,
-            'Notifikasi Akademik',
+            AppStrings.current.academicNotifsChannelName,
             icon: notificationSmallIcon,
             color: AppColors.accentBlue,
             importance: Importance.max,
@@ -835,7 +840,7 @@ class LocalNotificationService implements NotificationDispatcher {
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             channelId,
-            'Notifikasi Akademik',
+            AppStrings.current.academicNotifsChannelName,
             icon: notificationSmallIcon,
             color: AppColors.accentBlue,
             importance: Importance.max,
@@ -861,7 +866,7 @@ class LocalNotificationService implements NotificationDispatcher {
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             channelId,
-            'Notifikasi Akademik',
+            AppStrings.current.academicNotifsChannelName,
             icon: notificationSmallIcon,
             color: AppColors.accentBlue,
             importance: Importance.max,

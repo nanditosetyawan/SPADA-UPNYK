@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/tls_trust_helper.dart';
 import '../../core/utils/user_agent_helper.dart';
 import '../../data/models/site_profile.dart';
@@ -88,21 +89,22 @@ class SpadaProfileService {
     SiteProfile site, {
     bool waitForProfile = false,
   }) async {
+    final l10n = AppStrings.current;
     final cancelToken = _boundCancelToken;
     final initMeta = await _sites.readSessionMeta(site.id);
     if (initMeta?['manualLogout'] == true) {
-      return const ProfileRefreshOutcome(
+      return ProfileRefreshOutcome(
         sessionActive: false,
-        message: 'Belum login SPADA.',
+        message: l10n.spadaNotLoggedInYet,
       );
     }
 
     final ping = await _keepAlive.ping(site, cancelToken: cancelToken);
     if (cancelToken?.isCancelled ?? false) {
-      return const ProfileRefreshOutcome(
+      return ProfileRefreshOutcome(
         sessionActive: false,
         isNetworkError: true,
-        message: 'Sinkronisasi dibatalkan.',
+        message: l10n.syncCancelledMsg,
       );
     }
     var active = ping.status == KeepAliveStatus.ok;
@@ -131,7 +133,9 @@ class SpadaProfileService {
             'manualLogout': false,
             'reauthAttempts': <int>[],
           });
-        } else if (reauth.message.contains('Koneksi')) {
+        } else if (reauth.isNetworkError ||
+            reauth.message.contains('Koneksi') ||
+            reauth.message.contains('Connection')) {
           reauthNetworkFailed = true;
         }
       }
@@ -144,8 +148,8 @@ class SpadaProfileService {
         sessionActive: false,
         isNetworkError: networkIssue,
         message: networkIssue
-            ? 'Gagal menghubungi server SPADA.'
-            : 'Sesi SPADA berakhir. Silakan login kembali.',
+            ? l10n.spadaContactFailed
+            : l10n.spadaSessionEndedRelogin,
       );
     }
 
@@ -169,8 +173,8 @@ class SpadaProfileService {
       reauthenticated: reauthenticated,
       profile: profile,
       message: reauthenticated
-          ? 'Sesi dipulihkan otomatis.'
-          : 'Sesi aktif diperpanjang.',
+          ? l10n.sessionAutoRestored
+          : l10n.activeSessionExtended,
     );
   }
 

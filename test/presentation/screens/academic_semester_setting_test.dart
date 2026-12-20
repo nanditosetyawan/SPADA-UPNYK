@@ -268,6 +268,8 @@ void main() {
         expect(find.text('Semua'), findsNothing);
 
         // Ketuk Akademik -> melebar ke bawah menampilkan Semester Ini & Semua.
+        await tester.ensureVisible(find.text('Akademik'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Akademik'));
         await tester.pumpAndSettle();
         expect(find.text('Tampilan Semester'), findsOneWidget);
@@ -275,19 +277,27 @@ void main() {
         expect(find.text('Semua semester yang pernah dilalui'), findsOneWidget);
 
         // Pilih Semua -> tersimpan ke vault & ringkasan header berubah menjadi Semua.
+        await tester.ensureVisible(find.text('Semua'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Semua'));
         await tester.pumpAndSettle();
         expect((await vault.readSecurityConfig()).showAllSemesters, isTrue);
         expect(vault.saveCount, 1);
 
         // Lipat kembali -> ringkasan header menunjukkan Semua.
+        await tester.ensureVisible(find.text('Akademik'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Akademik'));
         await tester.pumpAndSettle();
         expect(find.text('Tampilan Semester'), findsNothing);
         expect(find.text('Semua'), findsOneWidget);
 
         // Buka lagi dan pilih kembali Semester Ini -> tersimpan false.
+        await tester.ensureVisible(find.text('Akademik'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Akademik'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Semester Ini'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Semester Ini'));
         await tester.pumpAndSettle();
@@ -324,7 +334,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(find.text('Akademik'), 200);
+        await tester.scrollUntilVisible(find.text('Akademik'), 120);
+        await tester.ensureVisible(find.text('Akademik'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Akademik'));
         await tester.pumpAndSettle();
         expect(find.text('Tampilan Semester'), findsOneWidget);
@@ -533,7 +545,11 @@ void main() {
         // Buka Settings -> Akademik -> pilih Semua.
         tabNotifier.value = 2;
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Akademik'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Akademik'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Semua'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Semua'));
         await tester.pumpAndSettle();
@@ -577,6 +593,8 @@ void main() {
 
         // Kembali ke Settings -> ubah kembali ke Semester Ini -> instan tanpa sync ulang.
         tabNotifier.value = 2;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Semester Ini'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Semester Ini'));
         await tester.pumpAndSettle();

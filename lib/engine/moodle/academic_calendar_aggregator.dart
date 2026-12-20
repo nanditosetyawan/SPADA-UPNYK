@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/spada_calendar_event.dart';
 import '../../data/repositories/academic_repository.dart';
@@ -76,41 +77,11 @@ class CalendarDaySummary {
 class AcademicCalendarAggregator {
   AcademicCalendarAggregator._();
 
-  static const List<String> _monthNames = <String>[
-    'Januari',
-    'Februari',
-    'Maret',
-    'April',
-    'Mei',
-    'Juni',
-    'Juli',
-    'Agustus',
-    'September',
-    'Oktober',
-    'November',
-    'Desember',
-  ];
+  static String formatMonthYear(int year, int month, [AppStrings? l10n]) =>
+      (l10n ?? AppStrings.current).formatMonthYear(year, month);
 
-  static const List<String> _weekdayNames = <String>[
-    'Senin',
-    'Selasa',
-    'Rabu',
-    'Kamis',
-    'Jumat',
-    'Sabtu',
-    'Minggu',
-  ];
-
-  static String formatMonthYear(int year, int month) {
-    final safeMonth = month.clamp(1, 12);
-    return '${_monthNames[safeMonth - 1]} $year';
-  }
-
-  static String formatFullDay(DateTime date) {
-    final wd = _weekdayNames[(date.weekday - 1).clamp(0, 6)];
-    final mo = _monthNames[(date.month - 1).clamp(0, 11)];
-    return '$wd, ${date.day} $mo ${date.year}';
-  }
+  static String formatFullDay(DateTime date, [AppStrings? l10n]) =>
+      (l10n ?? AppStrings.current).formatFullDay(date);
 
   static String cleanCourseTitle(String raw) => raw
       .replaceAll('&amp;', '&')
@@ -200,13 +171,15 @@ class AcademicCalendarAggregator {
         CalendarAgendaEntry(
           id: 'att_sess_${s.id}',
           kind: CalendarAgendaKind.attendanceSession,
-          title: cleanedDesc.isNotEmpty ? cleanedDesc : 'Sesi Presensi',
+          title: cleanedDesc.isNotEmpty
+              ? cleanedDesc
+              : AppStrings.current.calSessionTitle,
           courseName: cleanCourseTitle(sEntry.course.fullname),
           sortMinute: minuteOfDay,
           timeLabel: timeLabel,
           statusLabel: isPresent
-              ? (s.statusText ?? 'Hadir')
-              : (isOpen ? 'Presensi dibuka' : null),
+              ? (s.statusText ?? AppStrings.current.statusPresentFallback)
+              : (isOpen ? AppStrings.current.calAttendanceOpen : null),
           isCompleted: isPresent,
           isOpenNow: isOpen,
           targetUrl:
@@ -245,8 +218,9 @@ class AcademicCalendarAggregator {
 
         hasClassByDay[day] = true;
         final customLabel = cleanAgendaLabel(sched.label ?? '');
-        final title =
-            customLabel.isNotEmpty ? customLabel : 'Jadwal Kuliah';
+        final title = customLabel.isNotEmpty
+            ? customLabel
+            : AppStrings.current.calClassTitle;
 
         entriesByDay[day]!.add(
           CalendarAgendaEntry(
@@ -296,7 +270,7 @@ class AcademicCalendarAggregator {
               cleanedTaskTitle.isNotEmpty ? cleanedTaskTitle : item.title.trim(),
           courseName: cleanCourseTitle(taskEntry.course.fullname),
           sortMinute: dt.hour * 60 + dt.minute,
-          timeLabel: 'Tenggat ${_hhmm(dt.hour, dt.minute)}',
+          timeLabel: AppStrings.current.calDueAt(_hhmm(dt.hour, dt.minute)),
           isCompleted: item.isCompleted,
           isUrgent: !item.isCompleted && dueAt <= nowMs + 24 * 3600 * 1000,
           targetUrl: item.itemUrl ?? taskEntry.course.viewUrl,
@@ -358,7 +332,7 @@ class AcademicCalendarAggregator {
               cleanedEventTitle.isNotEmpty ? cleanedEventTitle : ev.title.trim(),
           courseName: ev.courseName != null && ev.courseName!.isNotEmpty
               ? cleanCourseTitle(ev.courseName!)
-              : 'Agenda Kuliah',
+              : AppStrings.current.calEventTitle,
           sortMinute: dt.hour * 60 + dt.minute,
           timeLabel: timeStr,
           statusLabel: null,

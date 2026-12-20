@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../engine/webview/auto_reauth_controller.dart';
 import 'soft_components.dart';
@@ -12,17 +13,18 @@ class ReauthOverlay extends StatelessWidget {
 
   final ValueListenable<ReauthProgress> progress;
 
-  String _label(ReauthProgress p) => switch (p) {
-        ReauthProgress.preparing => 'Menyiapkan login ulang...',
-        ReauthProgress.filling => 'Mengisi kredensial aman...',
-        ReauthProgress.submitting => 'Masuk ke portal SPADA...',
-        ReauthProgress.verifying => 'Memverifikasi sesi aktif...',
+  String _label(ReauthProgress p, AppStrings l10n) => switch (p) {
+        ReauthProgress.preparing => l10n.reauthPreparing,
+        ReauthProgress.filling => l10n.reauthFilling,
+        ReauthProgress.submitting => l10n.reauthSubmitting,
+        ReauthProgress.verifying => l10n.reauthVerifying,
         ReauthProgress.idle => '',
       };
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     return ValueListenableBuilder<ReauthProgress>(
       valueListenable: progress,
       builder: (context, value, _) {
@@ -31,7 +33,7 @@ class ReauthOverlay extends StatelessWidget {
           child: AbsorbPointer(
             child: Semantics(
               liveRegion: true,
-              label: _label(value),
+              label: _label(value, l10n),
               child: ColoredBox(
                 color: p.bgCanvas.withValues(alpha: 0.94),
                 child: Center(
@@ -52,14 +54,14 @@ class ReauthOverlay extends StatelessWidget {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'Memulihkan sesi SPADA',
+                            l10n.reauthOverlayTitle,
                             style: AppTextStyles.cardTitle.copyWith(
                               color: p.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            _label(value),
+                            _label(value, l10n),
                             style: AppTextStyles.caption.copyWith(
                               color: p.textSecondary,
                             ),

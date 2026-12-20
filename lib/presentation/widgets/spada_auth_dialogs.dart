@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/tls_trust_helper.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/site_credentials.dart';
@@ -45,17 +46,17 @@ class MinimalDialogCloseButton extends StatelessWidget {
   const MinimalDialogCloseButton({
     super.key,
     required this.onPressed,
-    this.tooltip = 'Tutup',
+    this.tooltip,
   });
 
   final VoidCallback onPressed;
-  final String tooltip;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     return Tooltip(
-      message: tooltip,
+      message: tooltip ?? context.l10n.close,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,
@@ -82,6 +83,7 @@ Future<void> showSpadaLoginRequiredDialog({
   required WidgetRef ref,
   required SiteProfile site,
   String? targetUrl,
+  bool openTargetAfterLogin = false,
 }) async {
   if (!context.mounted) return;
   final palette = AppPalette.of(context);
@@ -118,7 +120,7 @@ Future<void> showSpadaLoginRequiredDialog({
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'SPADA Belum Aktif',
+                  dialogContext.l10n.spadaInactiveTitle,
                   textAlign: TextAlign.center,
                   style: AppTextStyles.sectionHeading.copyWith(
                     color: p.textPrimary,
@@ -126,7 +128,7 @@ Future<void> showSpadaLoginRequiredDialog({
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Silakan login terlebih dahulu',
+                  dialogContext.l10n.pleaseLoginFirst,
                   textAlign: TextAlign.center,
                   style: AppTextStyles.bodyMedium.copyWith(
                     color: p.textSecondary,
@@ -136,7 +138,7 @@ Future<void> showSpadaLoginRequiredDialog({
                 SizedBox(
                   width: double.infinity,
                   child: PrimaryGradientButton(
-                    label: 'Login',
+                    label: dialogContext.l10n.loginAction,
                     icon: AppIcons.navLoginFill,
                     onPressed: () => Navigator.of(dialogContext).pop(true),
                   ),
@@ -155,6 +157,7 @@ Future<void> showSpadaLoginRequiredDialog({
       ref: ref,
       site: site,
       targetUrl: targetUrl,
+      openTargetAfterLogin: openTargetAfterLogin,
     );
   }
 }
@@ -169,6 +172,7 @@ Future<void> startSpadaLoginFlow({
   required WidgetRef ref,
   required SiteProfile site,
   String? targetUrl,
+  bool openTargetAfterLogin = false,
 }) async {
   final repo = ref.read(siteRepositoryProvider);
   SavedCredentialsBook book = const SavedCredentialsBook();
@@ -184,6 +188,7 @@ Future<void> startSpadaLoginFlow({
       ref: ref,
       site: site,
       targetUrl: targetUrl,
+      manualLoginMode: true,
     );
     return;
   }
@@ -203,6 +208,7 @@ Future<void> startSpadaLoginFlow({
       ref: ref,
       site: site,
       targetUrl: targetUrl,
+      manualLoginMode: true,
     );
     return;
   }
@@ -252,8 +258,10 @@ Future<void> startSpadaLoginFlow({
       setStage(
         SpadaSyncProgress(
           stage: SpadaSyncStage.connecting,
-          message: 'Masuk ke akun SPADA...',
-          detail: 'Akun ${updatedBook.defaultUsername ?? choice.username}',
+          message: AppStrings.current.loggingInSpada,
+          detail: AppStrings.current.accountLabel(
+            updatedBook.defaultUsername ?? choice.username ?? '',
+          ),
         ),
       );
       final authRes = await runner.reauthenticate(
@@ -292,8 +300,11 @@ Future<void> startSpadaLoginFlow({
         } catch (_) {}
       }
       autoLoginFailure = authRes.message.isNotEmpty
-          ? 'NIM $chosenUser: ${authRes.message} Periksa sandi di Kredensial atau masuk lewat Portal Web.'
-          : 'Login otomatis NIM $chosenUser gagal. Periksa sandi di Kredensial atau masuk lewat Portal Web.';
+          ? AppStrings.current.autoLoginFailedWithMsg(
+              chosenUser,
+              authRes.message,
+            )
+          : AppStrings.current.autoLoginFailedGeneric(chosenUser);
       return false;
     },
     preSyncErrorMessage: () => autoLoginFailure,
@@ -303,6 +314,7 @@ Future<void> startSpadaLoginFlow({
       ref: ref,
       site: latestSite,
       targetUrl: targetUrl,
+      manualLoginMode: false,
     ),
   );
 
@@ -312,11 +324,25 @@ Future<void> startSpadaLoginFlow({
       ref: ref,
       site: latestSite,
       targetUrl: targetUrl,
+      manualLoginMode: false,
     );
   } else if (outcome != null && outcome.ok && context.mounted) {
     await siteListNotifier.refresh();
     invalidateSpadaAcademicProviders(ref, latestSite.id);
     unawaited(statusNotifier.reloadSitesIfRunning());
+    if (openTargetAfterLogin && targetUrl != null && context.mounted) {
+      final freshSite = (await repo.getById(latestSite.id)) ?? latestSite;
+      if (!context.mounted) return;
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => BrowserScreen(
+            site: freshSite,
+            initialUrl: targetUrl,
+            manualLoginMode: false,
+          ),
+        ),
+      );
+    }
   }
 }
 
@@ -376,13 +402,14 @@ Future<void> _openWebLoginAndSync({
   required WidgetRef ref,
   required SiteProfile site,
   String? targetUrl,
+  bool manualLoginMode = false,
 }) async {
   final authenticated = await Navigator.of(context).push<bool>(
     MaterialPageRoute<bool>(
       builder: (_) => BrowserScreen(
         site: site,
         initialUrl: targetUrl ?? 'https://spada.upnyk.ac.id/login/index.php',
-        manualLoginMode: true,
+        manualLoginMode: manualLoginMode,
       ),
     ),
   );
@@ -464,7 +491,7 @@ class _AntSavedLoginDialogState extends State<_AntSavedLoginDialog> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Masuk Akun SPADA',
+                  context.l10n.signInSpadaDialogTitle,
                   textAlign: TextAlign.center,
                   style: AppTextStyles.sectionHeading.copyWith(
                     color: p.textPrimary,
@@ -472,7 +499,7 @@ class _AntSavedLoginDialogState extends State<_AntSavedLoginDialog> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Pilih akun tersimpan untuk masuk otomatis',
+                  context.l10n.pickSavedAccountSub,
                   textAlign: TextAlign.center,
                   style: AppTextStyles.bodyMedium.copyWith(
                     color: p.textSecondary,
@@ -532,7 +559,7 @@ class _AntSavedLoginDialogState extends State<_AntSavedLoginDialog> {
                 SizedBox(
                   width: double.infinity,
                   child: PrimaryGradientButton(
-                    label: 'Lanjut',
+                    label: context.l10n.proceed,
                     onPressed: () => Navigator.of(context).pop((
                       openWeb: false,
                       username: _selectedUsername,
@@ -545,7 +572,7 @@ class _AntSavedLoginDialogState extends State<_AntSavedLoginDialog> {
                     openWeb: true,
                     username: null,
                   )),
-                  child: const Text('Masuk dengan akun lain'),
+                  child: Text(context.l10n.useAnotherAccount),
                 ),
               ],
             ),
@@ -577,7 +604,9 @@ class _AntSelectTrigger extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: hasName ? 'Akun $name, NIM ${creds.username}' : 'NIM ${creds.username}',
+      label: hasName
+          ? context.l10n.accountWithNimSemantic(name, creds.username)
+          : context.l10n.nimSemantic(creds.username),
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
@@ -610,7 +639,7 @@ class _AntSelectTrigger extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      hasName ? name : 'Unknown',
+                      hasName ? name : context.l10n.unknownLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.cardTitle.copyWith(
@@ -681,7 +710,7 @@ class _AntDropdownOptionRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      hasName ? name : 'Unknown',
+                      hasName ? name : context.l10n.unknownLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.cardTitle.copyWith(

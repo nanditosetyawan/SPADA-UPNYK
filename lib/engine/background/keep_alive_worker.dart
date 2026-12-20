@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/log_sanitizer.dart';
 import '../../core/security/tls_trust_helper.dart';
 import '../../core/utils/user_agent_helper.dart';
@@ -56,11 +57,12 @@ class KeepAliveWorker {
     SiteProfile site, {
     CancelToken? cancelToken,
   }) async {
+    final l10n = AppStrings.current;
     final target = Uri.tryParse(site.keepAliveUrl);
     if (target == null || !target.hasAuthority) {
-      return const KeepAliveOutcome(
+      return KeepAliveOutcome(
         status: KeepAliveStatus.networkError,
-        message: 'URL keep-alive tidak valid.',
+        message: l10n.kaInvalidUrl,
       );
     }
 
@@ -115,7 +117,7 @@ class KeepAliveWorker {
         if (latest?.authStatus != AuthStatus.manualActionRequired) {
           await _sites.updateAuthStatus(site.id, AuthStatus.expired);
         }
-        final msg = 'Sesi terputus saat keep-alive (HTTP $code).';
+        final msg = l10n.kaSessionLost(code);
         await _log(site.id, SessionEventType.keepAliveFail, code, msg);
         return KeepAliveOutcome(
           status: KeepAliveStatus.expired,
@@ -167,7 +169,7 @@ class KeepAliveWorker {
         if (site.authStatus != AuthStatus.active) {
           await _sites.updateAuthStatus(site.id, AuthStatus.active);
         }
-        final msg = 'Keep-alive berhasil (HTTP $code).';
+        final msg = l10n.kaSuccess(code);
         await _log(site.id, SessionEventType.keepAliveOk, code, msg);
         return KeepAliveOutcome(
           status: KeepAliveStatus.ok,
@@ -178,7 +180,7 @@ class KeepAliveWorker {
         );
       }
 
-      final msg = 'Respons server HTTP $code.';
+      final msg = l10n.kaServerResp(code);
       await _log(site.id, SessionEventType.keepAliveFail, code, msg);
       return KeepAliveOutcome(
         status: KeepAliveStatus.networkError,
@@ -189,9 +191,9 @@ class KeepAliveWorker {
       );
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) {
-        return const KeepAliveOutcome(
+        return KeepAliveOutcome(
           status: KeepAliveStatus.networkError,
-          message: 'Permintaan dibatalkan.',
+          message: l10n.kaReqCancelled,
         );
       }
       final msg = LogSanitizer.sanitizeError(e.message ?? e.type.name);
@@ -199,7 +201,7 @@ class KeepAliveWorker {
         site.id,
         SessionEventType.keepAliveFail,
         e.response?.statusCode,
-        'Gagal jaringan: $msg',
+        l10n.kaNetworkFail(msg),
       );
       return KeepAliveOutcome(
         status: KeepAliveStatus.networkError,

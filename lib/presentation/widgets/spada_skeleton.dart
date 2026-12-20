@@ -15,11 +15,11 @@ class SpadaShimmer extends StatefulWidget {
   const SpadaShimmer({
     super.key,
     required this.child,
-    this.semanticLabel = 'Memuat data SPADA',
+    this.semanticLabel,
   });
 
   final Widget child;
-  final String semanticLabel;
+  final String? semanticLabel;
 
   @override
   State<SpadaShimmer> createState() => _SpadaShimmerState();

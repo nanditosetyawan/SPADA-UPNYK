@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/biometric_gate.dart';
 import '../../core/security/log_sanitizer.dart';
 import '../../core/theme/app_tokens.dart';
@@ -131,7 +132,7 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
       try {
         authStatus = await gate.authenticate(
           reason:
-              'Verifikasi perangkat untuk memperbarui kredensial $trimmedNewUser',
+              AppStrings.current.verifyToUpdateCred(trimmedNewUser),
         );
       } catch (_) {
         authStatus = BiometricResult.error;
@@ -160,7 +161,7 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              'Gagal menyimpan kredensial: ${LogSanitizer.sanitizeError(e)}',
+              AppStrings.current.failedSaveCred(LogSanitizer.sanitizeError(e)),
             ),
           ),
         );
@@ -199,7 +200,7 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
       try {
         status = await gate.authenticate(
           reason:
-              'Verifikasi perangkat untuk mengedit kredensial ${target.username}',
+              AppStrings.current.verifyToEditCred(target.username),
         );
       } catch (_) {
         status = BiometricResult.error;
@@ -291,7 +292,9 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              'Gagal memperbarui kredensial: ${LogSanitizer.sanitizeError(e)}',
+              AppStrings.current.failedUpdateCred(
+                LogSanitizer.sanitizeError(e),
+              ),
             ),
           ),
         );
@@ -321,15 +324,15 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Hapus $username?'),
+        title: Text(context.l10n.deleteUserTitle(username)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
+            child: Text(context.l10n.delete),
           ),
         ],
       ),
@@ -356,8 +359,8 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
       body: Column(
         children: [
           SoftSubPageHeader(
-            title: 'Kredensial',
-            subtitle: 'Pilih akun default untuk anti logout',
+            title: context.l10n.credentialsTitle,
+            subtitle: context.l10n.credentialsSubtitle,
             backButtonKey: TutorialTargets.keyOf(
               TutorialTargetId.credentialsBackBtn,
             ),
@@ -414,7 +417,7 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
                         ),
                         TextButton(
                           onPressed: _load,
-                          child: const Text('Coba lagi'),
+                          child: Text(context.l10n.retry),
                         ),
                       ],
                     ),
@@ -436,9 +439,9 @@ class _CredentialsScreenState extends ConsumerState<CredentialsScreen> {
                             ref.read(tutorialProvider).step ==
                                 TutorialStep.postCredLongPress) {
                           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                            const SnackBar(
+                            SnackBar(
                               content: Text(
-                                'Tekan & tahan kartu ini untuk membuka menu edit.',
+                                context.l10n.longPressCredHint,
                               ),
                             ),
                           );
@@ -506,7 +509,7 @@ class _DashedAddCredentialCard extends StatelessWidget {
                 const SizedBox(width: 12),
                 Flexible(
                   child: Text(
-                    'Klik untuk tambah',
+                    context.l10n.tapToAddLabel,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.cardTitle.copyWith(
@@ -668,7 +671,7 @@ class _CredentialAccountTile extends StatelessWidget {
                           Text(
                             hasDisplayName
                                 ? creds.displayName!.trim()
-                                : 'Unknown',
+                                : context.l10n.unknownLabel,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: AppTextStyles.cardTitle.copyWith(
@@ -694,7 +697,9 @@ class _CredentialAccountTile extends StatelessWidget {
                     if (!highlightedPreview) ...[
                       const SizedBox(width: 4),
                       IconButton(
-                        tooltip: 'Hapus kredensial ${creds.username}',
+                        tooltip: context.l10n.deleteCredSemantic(
+                          creds.username,
+                        ),
                         onPressed: onDelete,
                         icon: AppSvgIcon(
                           AppIcons.trash,
@@ -822,7 +827,7 @@ class _AddCredentialDialogState extends State<_AddCredentialDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Tambah Kredensial',
+                      context.l10n.addCredentialTitle,
                       style: AppTextStyles.sectionHeading.copyWith(
                         fontSize: 18,
                         color: p.textPrimary,
@@ -833,12 +838,13 @@ class _AddCredentialDialogState extends State<_AddCredentialDialog> {
                       controller: _userCtrl,
                       autofocus: true,
                       autofillHints: const [AutofillHints.username],
-                      decoration: const InputDecoration(
-                        labelText: 'NIM',
-                        hintText: 'Masukkan NIM SPADA',
+                      decoration: InputDecoration(
+                        labelText: context.l10n.nimLabel,
+                        hintText: context.l10n.enterSpadaNim,
                       ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? context.l10n.requiredField
+                          : null,
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -846,12 +852,12 @@ class _AddCredentialDialogState extends State<_AddCredentialDialog> {
                       obscureText: _obscure,
                       autofillHints: const [AutofillHints.password],
                       decoration: InputDecoration(
-                        labelText: 'Password',
-                        hintText: 'Masukkan password',
+                        labelText: context.l10n.passwordLabel,
+                        hintText: context.l10n.enterPasswordHint,
                         suffixIcon: IconButton(
                           tooltip: _obscure
-                              ? 'Lihat password'
-                              : 'Sembunyikan password',
+                              ? context.l10n.showPassword
+                              : context.l10n.hidePassword,
                           onPressed: () =>
                               setState(() => _obscure = !_obscure),
                           icon: AppSvgIcon(
@@ -861,8 +867,9 @@ class _AddCredentialDialogState extends State<_AddCredentialDialog> {
                           ),
                         ),
                       ),
-                      validator: (v) =>
-                          (v == null || v.isEmpty) ? 'Wajib diisi' : null,
+                      validator: (v) => (v == null || v.isEmpty)
+                          ? context.l10n.requiredField
+                          : null,
                     ),
                     const SizedBox(height: 18),
                     Row(
@@ -870,11 +877,11 @@ class _AddCredentialDialogState extends State<_AddCredentialDialog> {
                       children: [
                         TextButton(
                           onPressed: () => Navigator.pop(context),
-                          child: const Text('Batal'),
+                          child: Text(context.l10n.cancel),
                         ),
                         const SizedBox(width: 8),
                         PrimaryGradientButton(
-                          label: 'Simpan',
+                          label: context.l10n.save,
                           onPressed: () {
                             if (!_formKey.currentState!.validate()) return;
                             Navigator.pop(
@@ -908,11 +915,11 @@ typedef _EditAuthResult = ({
 
 String _authFailureMessage(BiometricResult status) => switch (status) {
       BiometricResult.unavailable =>
-        'Aktifkan kunci layar (PIN, pola, sandi, atau sidik jari) di Pengaturan HP.',
+        AppStrings.current.enableDeviceLockHint,
       BiometricResult.cancelled || BiometricResult.failed =>
-        'Verifikasi dibatalkan atau gagal. Coba lagi.',
+        AppStrings.current.authCancelledOrFailed,
       BiometricResult.error =>
-        'Verifikasi perangkat belum dapat dijalankan saat ini.',
+        AppStrings.current.authUnavailableNow,
       BiometricResult.success => '',
     };
 
@@ -1183,7 +1190,9 @@ class _CredentialFocusBlurOverlayState
                   ),
                 const SizedBox(width: 10),
                 Text(
-                  _verifying ? 'Verifikasi...' : 'Edit',
+                  _verifying
+                      ? context.l10n.verifyingLabel
+                      : context.l10n.editLabel,
                   style: AppTextStyles.cardTitle.copyWith(
                     fontSize: 15,
                     color: p.textPrimary,
@@ -1329,7 +1338,7 @@ class _CredentialFocusBlurOverlayState
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        'Edit Kredensial',
+                        context.l10n.editCredentialTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.sectionHeading.copyWith(
@@ -1344,12 +1353,13 @@ class _CredentialFocusBlurOverlayState
                 TextFormField(
                   controller: _userCtrl,
                   autofillHints: const [AutofillHints.username],
-                  decoration: const InputDecoration(
-                    labelText: 'NIM',
-                    hintText: 'Masukkan NIM SPADA',
+                  decoration: InputDecoration(
+                    labelText: context.l10n.nimLabel,
+                    hintText: context.l10n.enterSpadaNim,
                   ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? context.l10n.requiredField
+                      : null,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -1357,12 +1367,12 @@ class _CredentialFocusBlurOverlayState
                   obscureText: _obscure,
                   autofillHints: const [AutofillHints.password],
                   decoration: InputDecoration(
-                    labelText: 'Password',
-                    hintText: 'Masukkan password',
+                    labelText: context.l10n.passwordLabel,
+                    hintText: context.l10n.enterPasswordHint,
                     suffixIcon: IconButton(
                       tooltip: _obscure
-                          ? 'Lihat password'
-                          : 'Sembunyikan password',
+                          ? context.l10n.showPassword
+                          : context.l10n.hidePassword,
                       onPressed: () => setState(() => _obscure = !_obscure),
                       icon: AppSvgIcon(
                         _obscure ? AppIcons.eye : AppIcons.eyeOff,
@@ -1371,12 +1381,13 @@ class _CredentialFocusBlurOverlayState
                       ),
                     ),
                   ),
-                  validator: (v) =>
-                      (v == null || v.isEmpty) ? 'Wajib diisi' : null,
+                  validator: (v) => (v == null || v.isEmpty)
+                      ? context.l10n.requiredField
+                      : null,
                 ),
                 const SizedBox(height: 18),
                 PrimaryGradientButton(
-                  label: 'Save',
+                  label: context.l10n.save,
                   onPressed: _saveEdit,
                 ),
               ],

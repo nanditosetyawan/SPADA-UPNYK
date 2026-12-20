@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../providers/tutorial_provider.dart';
 import 'app_icon.dart';
@@ -144,8 +145,15 @@ class _InteractiveTutorialOverlayState
     _syncStep(state);
 
     if (!state.isActive) return const SizedBox.shrink();
-    final spec = state.spec;
-    if (spec == null) return const SizedBox.shrink();
+    final baseSpec = state.spec;
+    if (baseSpec == null) return const SizedBox.shrink();
+    final spec = TutorialState.specFor(
+      state.step!,
+      hasSavedCredential: state.hasSavedCredential,
+      hasPendingDeadline: state.hasPendingDeadline,
+      hasCourseCard: state.hasCourseCard,
+      l10n: context.l10n,
+    );
 
     final media = MediaQuery.of(context);
     final size = media.size;
@@ -407,7 +415,7 @@ class _TutorialCalloutCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          'Tahan',
+                          context.l10n.tutorialHoldChip,
                           style: AppTextStyles.caption.copyWith(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
@@ -544,9 +552,10 @@ class _SkipTextAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     return Semantics(
       button: true,
-      label: 'Lewati tutorial',
+      label: l10n.tutorialSkipTooltip,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -557,7 +566,7 @@ class _SkipTextAction extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
               child: Text(
-                'SKIP',
+                l10n.tutorialSkipBtn,
                 style: AppTextStyles.caption.copyWith(
                   fontFamily: AppTextStyles.brandFontFamily,
                   fontSize: 12.5,

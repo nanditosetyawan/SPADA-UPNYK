@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import 'app_icon.dart';
 
@@ -297,7 +298,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
                 hintText: widget.voiceListening
-                    ? 'Mendengarkan suara...'
+                    ? context.l10n.listeningStatus
                     : widget.hintText,
                 hintStyle: TextStyle(
                   fontFamily: AppTextStyles.fontFamily,
@@ -313,10 +314,10 @@ class _GlowSearchBarState extends State<GlowSearchBar>
           ),
           if (hasQuery && widget.onClear != null)
             Tooltip(
-              message: 'Hapus pencarian',
+              message: context.l10n.clearSearchTooltip,
               child: Semantics(
                 button: true,
-                label: 'Hapus pencarian',
+                label: context.l10n.clearSearchTooltip,
                 child: InkWell(
                   key: const ValueKey<String>('search-clear-button'),
                   canRequestFocus: false,
@@ -342,10 +343,10 @@ class _GlowSearchBarState extends State<GlowSearchBar>
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: Tooltip(
-                message: 'Cari dengan suara',
+                message: context.l10n.voiceSearchTooltip,
                 child: Semantics(
                   button: true,
-                  label: 'Cari dengan suara',
+                  label: context.l10n.voiceSearchTooltip,
                   child: InkWell(
                     key: const ValueKey<String>('search-voice-mic-button'),
                     canRequestFocus: false,

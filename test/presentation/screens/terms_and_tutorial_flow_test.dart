@@ -412,6 +412,7 @@ void main() {
     return ProviderScope(
       key: UniqueKey(),
       overrides: [
+        startupSplashEnabledProvider.overrideWithValue(false),
         powerSnapshotLifecycleProvider.overrideWithValue(null),
         secureVaultProvider.overrideWithValue(vault),
         screenSecurityChannelProvider.overrideWithValue(_NoopScreenSecurity()),
@@ -524,6 +525,16 @@ void main() {
         ),
       );
       await _pumpFrames(tester);
+
+      final settingsScroll = find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.text('S&K'),
+        180,
+        scrollable: settingsScroll.first,
+      );
 
       final logSesiFinder = find.text('Log Sesi');
       final skFinder = find.text('S&K');

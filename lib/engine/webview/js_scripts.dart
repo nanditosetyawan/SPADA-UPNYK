@@ -81,6 +81,30 @@ abstract final class JsScripts {
         <String, Object?>{'SELECTOR': selector},
       );
 
+  /// Mendeteksi halaman tamu / belum masuk (Moodle SPADA Home saat sesi habis)
+  /// sebelum form login terbuka, beserta URL tautan `Masuk` yang valid.
+  static const String detectMoodleGuestState = r'''
+(function () {
+  try {
+    var mCfg = window.M && window.M.cfg;
+    var uid = mCfg && mCfg.userId != null ? Number(mCfg.userId) : 0;
+    var sess = mCfg && typeof mCfg.sesskey === 'string' ? mCfg.sesskey.trim() : '';
+    var hasLogout = !!document.querySelector('.usermenu .userbutton, a[href*="logout.php"], #nav-notification-popover-container');
+    if (hasLogout || (sess.length > 0 && uid > 0)) {
+      return { guest: false };
+    }
+    var loginLink = document.querySelector('.logininfo a[href*="login/index.php"], .usermenu .login a[href*="login/index.php"], nav a[href*="/login/index.php"], header a[href*="/login/index.php"]');
+    var hasNotLoggedIn = !!(document.body && document.body.classList && document.body.classList.contains('notloggedin'));
+    if (loginLink || hasNotLoggedIn) {
+      return { guest: true, loginUrl: loginLink ? loginLink.href : null };
+    }
+    return { guest: false };
+  } catch (e) {
+    return { guest: false };
+  }
+})();
+''';
+
   /// Pengisian form SPA-safe memakai native value setter lalu event `input`
   /// dan `change`. Seluruh nilai dikodekan dengan [jsonEncode]. Hanya field
   /// yang ditunjuk yang disentuh; input hidden (CSRF) dibiarkan utuh.

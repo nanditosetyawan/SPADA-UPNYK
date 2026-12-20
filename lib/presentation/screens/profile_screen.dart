@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/log_sanitizer.dart';
 import '../../core/security/screen_security_channel.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/skeleton_cascade_switcher.dart';
 import '../../data/models/site_profile.dart';
 import '../../engine/background/watchdog_service.dart';
 import '../../engine/moodle/account_session_cleaner.dart';
@@ -231,10 +233,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           setStage(
             SpadaSyncProgress(
               stage: SpadaSyncStage.connecting,
-              message: 'Memverifikasi sesi SPADA...',
+              message: AppStrings.current.verifyingSpadaSession,
               detail: showAll
-                  ? 'Menyegarkan sesi untuk semua semester'
-                  : 'Menyegarkan sesi untuk semester aktif',
+                  ? AppStrings.current.refreshingAllSemesters
+                  : AppStrings.current.refreshingActiveSemester,
             ),
           );
           final refreshRes = await ref
@@ -311,21 +313,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _logoutSession(SpadaAccountSnapshot account) async {
     final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Keluar dari sesi SPADA?'),
-        content: const Text(
-          'Cookie sesi aktif dan token latar akan dibersihkan dari perangkat. Data mata kuliah tersimpan tetap dipertahankan sampai Anda masuk kembali.',
-        ),
+        title: Text(l10n.logoutDialogTitle),
+        content: Text(l10n.logoutDialogDesc),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Keluar Sesi'),
+            child: Text(l10n.logoutSessionBtn),
           ),
         ],
       ),
@@ -359,7 +360,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       invalidateSpadaAcademicProviders(ref, account.site.id);
       if (!mounted) return;
       messenger.showSnackBar(
-        const SnackBar(content: Text('Sesi SPADA telah dikeluarkan.')),
+        SnackBar(content: Text(l10n.sessionLoggedOutSnack)),
       );
     } finally {
       if (mounted) setState(() => _loggingOut = false);
@@ -400,15 +401,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ref.watch(appSecurityConfigProvider).asData?.value ??
         const AppSecurityConfig();
 
-    return accountAsync.when(
-      loading: () => const ProfilePageSkeleton(),
-      error: (e, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text('Gagal memuat profil: ${LogSanitizer.sanitizeError(e)}'),
+    return SkeletonCascadeSwitcher(
+      isLoading: accountAsync.isLoading && !accountAsync.hasValue,
+      skeleton: const ProfilePageSkeleton(),
+      child: accountAsync.when(
+        skipLoadingOnReload: true,
+        loading: () => const SizedBox.shrink(),
+        error: (e, _) => StaggerCascadeItem(
+          index: 0,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                context.l10n.failedLoadProfile(LogSanitizer.sanitizeError(e)),
+              ),
+            ),
+          ),
         ),
-      ),
-      data: (account) {
+        data: (account) {
         _maybeCacheAvatar(account);
         final site = account.site;
         final reducedMotion =
@@ -417,11 +427,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ? const Duration(milliseconds: 1)
             : const Duration(milliseconds: 240);
 
+        final l10n = context.l10n;
         final headerSubtitle = account.isLoggedIn
             ? (account.lastKeepAliveAt != null && account.lastKeepAliveAt! > 0
-                ? 'Terakhir diperiksa: ${formatEpochReadable(account.lastKeepAliveAt!)}'
-                : 'Sesi SPADA terhubung')
-            : 'Masuk untuk sinkronisasi otomatis';
+                ? l10n.lastCheckedLabel(
+                    formatEpochReadable(account.lastKeepAliveAt!),
+                  )
+                : l10n.spadaSessionConnected)
+            : l10n.signInForAutoSync;
 
         return SoftBounceRefreshScrollView(
           handoffToHeaderSpinner: false,
@@ -435,7 +448,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
           children: [
               Text(
-                account.isLoggedIn ? 'Profil Akun' : 'Masuk Akun',
+                account.isLoggedIn
+                    ? l10n.profileHeaderAccount
+                    : l10n.profileHeaderLogin,
                 style: AppTextStyles.homeBrandTitle.copyWith(
                   color: context.palette.textPrimary,
                 ),
@@ -465,77 +480,83 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       account.isLoggedIn &&
                       (account.displayName == null ||
                           account.displayName!.trim().isEmpty);
-                  if (waitingIdentity) {
-                    return const SpadaShimmer(
+                  return SkeletonCascadeSwitcher(
+                    isLoading: waitingIdentity,
+                    skeleton: const SpadaShimmer(
                       key: ValueKey<String>('profile-identity-skeleton'),
                       child: ProfileIdentityCardSkeleton(),
-                    );
-                  }
-                  return SoftCard(
-                    key: TutorialTargets.keyOf(TutorialTargetId.profileDataCard),
-                    elevated: true,
-                    radius: AppRadii.cardExtraLarge,
-                    padding: const EdgeInsets.fromLTRB(20, 26, 20, 24),
-                    onTap: account.isLoggedIn
-                        ? () => _openProfileDetailScreen(account)
-                        : null,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        _buildCenteredAvatar(account),
-                        const SizedBox(height: 14),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Text(
-                            account.isLoggedIn
-                                ? account.profileDisplayName
-                                : 'Silahkan Login',
-                            textAlign: TextAlign.center,
-                            maxLines: 3,
-                            softWrap: true,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.sectionHeading.copyWith(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
-                              height: 1.14,
-                              letterSpacing: -0.3,
-                              color: context.palette.textPrimary,
-                            ),
-                          ),
+                    ),
+                    child: StaggerCascadeItem(
+                      index: 0,
+                      child: SoftCard(
+                        key: TutorialTargets.keyOf(
+                          TutorialTargetId.profileDataCard,
                         ),
-                        if (account.isLoggedIn &&
-                            account.username != null &&
-                            account.username!.trim().isNotEmpty) ...[
-                          const SizedBox(height: 5),
-                          Text(
-                            account.username!.trim(),
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: 0.3,
-                              color: context.palette.textSecondary,
-                            ),
-                          ),
-                        ],
-                        if (!account.isLoggedIn) ...[
-                          const SizedBox(height: 18),
-                          SizedBox(
-                            width: double.infinity,
-                            child: PrimaryGradientButton(
-                              label: 'Masuk SPADA UPNYK',
-                              icon: AppIcons.navLoginFill,
-                              onPressed: () => startSpadaLoginFlow(
-                                context: context,
-                                ref: ref,
-                                site: site,
+                        elevated: true,
+                        radius: AppRadii.cardExtraLarge,
+                        padding: const EdgeInsets.fromLTRB(20, 26, 20, 24),
+                        onTap: account.isLoggedIn
+                            ? () => _openProfileDetailScreen(account)
+                            : null,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            _buildCenteredAvatar(account),
+                            const SizedBox(height: 14),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              child: Text(
+                                account.isLoggedIn
+                                    ? account.profileDisplayName
+                                    : l10n.pleaseSignInTitle,
+                                textAlign: TextAlign.center,
+                                maxLines: 3,
+                                softWrap: true,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.sectionHeading.copyWith(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.14,
+                                  letterSpacing: -0.3,
+                                  color: context.palette.textPrimary,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ],
+                            if (account.isLoggedIn &&
+                                account.username != null &&
+                                account.username!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                account.username!.trim(),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.bodyMedium.copyWith(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 0.3,
+                                  color: context.palette.textSecondary,
+                                ),
+                              ),
+                            ],
+                            if (!account.isLoggedIn) ...[
+                              const SizedBox(height: 18),
+                              SizedBox(
+                                width: double.infinity,
+                                child: PrimaryGradientButton(
+                                  label: l10n.signInSpadaBtn,
+                                  icon: AppIcons.navLoginFill,
+                                  onPressed: () => startSpadaLoginFlow(
+                                    context: context,
+                                    ref: ref,
+                                    site: site,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
                   );
                 },
@@ -544,7 +565,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             const SizedBox(height: 18),
 
             // Kartu Kredensial -> membuka halaman khusus multi-kredensial (tanpa navbar)
-            SoftCard(
+            StaggerCascadeItem(
+              index: 1,
+              child: SoftCard(
               key: TutorialTargets.keyOf(
                 TutorialTargetId.profileCredentialsRow,
               ),
@@ -565,14 +588,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Kredensial',
+                          l10n.credentialsTitle,
                           style: AppTextStyles.cardTitle.copyWith(
                             color: context.palette.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Simpan otomatis kredensial anda',
+                          l10n.credentialsSubtitle,
                           style: AppTextStyles.caption.copyWith(
                             color: context.palette.textSecondary,
                           ),
@@ -588,11 +611,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ],
               ),
             ),
+            ),
 
             const SizedBox(height: 16),
 
             // Kartu Setting (di atas Keamanan) -> membuka halaman Setting terpisah (tanpa navbar)
-            SoftCard(
+            StaggerCascadeItem(
+              index: 2,
+              child: SoftCard(
               key: TutorialTargets.keyOf(TutorialTargetId.profileSettingsRow),
               radius: AppRadii.cardRound,
               padding: const EdgeInsets.all(18),
@@ -611,14 +637,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Setting',
+                          l10n.settingsTitle,
                           style: AppTextStyles.cardTitle.copyWith(
                             color: context.palette.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Mesin & notifikasi',
+                          l10n.settingsSubtitleShort,
                           style: AppTextStyles.caption.copyWith(
                             color: context.palette.textSecondary,
                           ),
@@ -634,11 +660,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ],
               ),
             ),
+            ),
 
             const SizedBox(height: 16),
 
             // Kartu Keamanan model drawer slide-down ringkas tanpa teks berlebih
-            SoftCard(
+            StaggerCascadeItem(
+              index: 3,
+              child: SoftCard(
               radius: AppRadii.cardRound,
               padding: const EdgeInsets.all(18),
               child: Column(
@@ -662,14 +691,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Keamanan',
+                                l10n.securityTitle,
                                 style: AppTextStyles.cardTitle.copyWith(
                                   color: context.palette.textPrimary,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'Lindungi data anda',
+                                l10n.securitySubtitle,
                                 style: AppTextStyles.caption.copyWith(
                                   color: context.palette.textSecondary,
                                 ),
@@ -719,7 +748,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       tileColor: Colors.transparent,
                                       selectedTileColor: Colors.transparent,
                                       title: Text(
-                                        'Kunci biometrik / PIN',
+                                        l10n.biometricLockTitle,
                                         style: AppTextStyles.cardTitle.copyWith(
                                           color: context.palette.textPrimary,
                                         ),
@@ -737,7 +766,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       tileColor: Colors.transparent,
                                       selectedTileColor: Colors.transparent,
                                       title: Text(
-                                        'Blokir tangkapan layar',
+                                        l10n.blockScreenshotTitle,
                                         style: AppTextStyles.cardTitle.copyWith(
                                           color: context.palette.textPrimary,
                                         ),
@@ -761,50 +790,55 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ],
               ),
             ),
+            ),
 
             if (account.isLoggedIn) ...[
               const SizedBox(height: 22),
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: context.palette.isDark
-                        ? const Color(0xFF1B2230)
-                        : context.palette.dangerBg,
-                    foregroundColor: context.palette.isDark
-                        ? const Color(0xFFFF7593)
-                        : context.palette.dangerFg,
-                    side: context.palette.isDark
-                        ? const BorderSide(
-                            color: Color(0x52FB7185),
-                            width: 1,
-                          )
-                        : BorderSide.none,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadii.cardRound),
+              StaggerCascadeItem(
+                index: 4,
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: context.palette.isDark
+                          ? const Color(0xFF1B2230)
+                          : context.palette.dangerBg,
+                      foregroundColor: context.palette.isDark
+                          ? const Color(0xFFFF7593)
+                          : context.palette.dangerFg,
+                      side: context.palette.isDark
+                          ? const BorderSide(
+                              color: Color(0x52FB7185),
+                              width: 1,
+                            )
+                          : BorderSide.none,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadii.cardRound),
+                      ),
+                      textStyle: AppTextStyles.cardTitle.copyWith(fontSize: 15),
                     ),
-                    textStyle: AppTextStyles.cardTitle.copyWith(fontSize: 15),
-                  ),
-                  onPressed:
-                      _loggingOut ? null : () => _logoutSession(account),
-                  icon: AppSvgIcon(
-                    AppIcons.logout,
-                    size: 19,
-                    color: context.palette.isDark
-                        ? const Color(0xFFFF7593)
-                        : context.palette.dangerFg,
-                  ),
-                  label: Text(
-                    _loggingOut ? 'Mengeluarkan sesi...' : 'Keluar Sesi',
+                    onPressed:
+                        _loggingOut ? null : () => _logoutSession(account),
+                    icon: AppSvgIcon(
+                      AppIcons.logout,
+                      size: 19,
+                      color: context.palette.isDark
+                          ? const Color(0xFFFF7593)
+                          : context.palette.dangerFg,
+                    ),
+                    label: Text(
+                      _loggingOut ? l10n.loggingOutBtn : l10n.logoutSessionBtn,
+                    ),
                   ),
                 ),
               ),
             ],
-            ],
+          ],
         );
-      },
+        },
+      ),
     );
   }
 }

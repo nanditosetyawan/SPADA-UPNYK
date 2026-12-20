@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 
+import '../l10n/app_strings.dart';
+
 /// Hasil upaya autentikasi.
 /// - [cancelled]: pengguna menutup/membatalkan dialog sistem tanpa gagal sandi.
 /// - [failed]: sidik jari/kunci tidak cocok atau terkunci sementara (lockout).
@@ -29,14 +31,17 @@ class BiometricGate {
   /// `sensitiveTransaction: false` membuat Face Unlock langsung terbuka tanpa
   /// langkah tombol "Konfirmasi" tambahan setelah wajah dikenali.
   Future<BiometricResult> authenticate({
-    String reason = 'Verifikasi identitas untuk membuka SPADA UPNYK',
+    String reason = '',
   }) async {
     try {
       if (!await _auth.isDeviceSupported()) {
         return BiometricResult.unavailable;
       }
+      final resolvedReason = reason.trim().isEmpty
+          ? AppStrings.current.biometricPromptReason
+          : reason;
       final ok = await _auth.authenticate(
-        localizedReason: reason,
+        localizedReason: resolvedReason,
         biometricOnly: false,
         sensitiveTransaction: false,
         persistAcrossBackgrounding: true,

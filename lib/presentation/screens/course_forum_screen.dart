@@ -3,7 +3,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/skeleton_cascade_switcher.dart';
 import '../../data/models/course_forum.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
@@ -126,6 +128,7 @@ class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final forumsAsync = ref.watch(courseForumsProvider(_indexKey));
     final courseSubtitle = _cleanCourseLabel(widget.course.fullname);
     final headerBusy = forumsAsync.isLoading || _refreshing;
@@ -135,93 +138,106 @@ class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
       body: Column(
         children: [
           SoftSubPageHeader(
-            title: 'Forum & Pengumuman',
+            title: l10n.forumTitle,
             subtitle: courseSubtitle,
             trailing: SoftCircleIconButton(
               icon: AppIcons.sync,
-              tooltip: 'Muat ulang forum dari SPADA',
+              tooltip: l10n.refreshForumTooltip,
               busy: headerBusy,
               spinWhenBusy: true,
               onPressed: headerBusy ? null : () => _refresh(),
             ),
           ),
           Expanded(
-            child: forumsAsync.when(
-              skipLoadingOnReload: true,
-              loading: () => const _ForumLoadingSkeleton(),
-              error: (err, _) => _ForumStateView(
-                icon: AppIcons.chatWarning,
-                iconBg: p.warningBg,
-                iconRing: p.deadlineBorderWarm,
-                iconFg: p.warningFg,
-                title: 'Forum belum dapat dimuat',
-                message: '$err',
-                primaryLabel: 'Coba lagi',
-                onPrimary: () => _refresh(),
-                secondaryLabel: 'Buka di SPADA Web',
-                onSecondary: () => _openBrowser(_forumIndexWebUrl),
-              ),
-              data: (res) {
-                if (res.authExpired) {
-                  return _ForumStateView(
-                    icon: AppIcons.lock,
-                    iconBg: p.warningBg,
-                    iconRing: p.deadlineBorderWarm,
-                    iconFg: p.warningFg,
-                    title: 'Sesi SPADA kedaluwarsa',
-                    message: res.errorMessage ??
-                        'Masuk kembali ke SPADA untuk membaca pengumuman & forum dosen.',
-                    primaryLabel: 'Buka SPADA',
-                    onPrimary: () =>
-                        _openBrowser(_forumIndexWebUrl, refreshAfter: true),
-                  );
-                }
-                if (!res.ok || res.report == null) {
-                  return _ForumStateView(
+            child: SkeletonCascadeSwitcher(
+              isLoading: forumsAsync.isLoading && !forumsAsync.hasValue,
+              skeleton: const _ForumLoadingSkeleton(),
+              child: forumsAsync.when(
+                skipLoadingOnReload: true,
+                loading: () => const _ForumLoadingSkeleton(),
+                error: (err, _) => StaggerCascadeItem(
+                  index: 0,
+                  child: _ForumStateView(
                     icon: AppIcons.chatWarning,
                     iconBg: p.warningBg,
                     iconRing: p.deadlineBorderWarm,
                     iconFg: p.warningFg,
-                    title: 'Forum belum dapat dimuat',
-                    message: res.errorMessage ??
-                        'Terjadi gangguan saat membaca halaman forum SPADA.',
-                    primaryLabel: 'Coba lagi',
+                    title: l10n.failedLoadForumTitle,
+                    message: '$err',
+                    primaryLabel: l10n.retry,
                     onPrimary: () => _refresh(),
-                    secondaryLabel: 'Buka di SPADA Web',
+                    secondaryLabel: l10n.openInSpadaWeb,
                     onSecondary: () => _openBrowser(_forumIndexWebUrl),
-                  );
-                }
+                  ),
+                ),
+                data: (res) {
+                  if (res.authExpired) {
+                    return StaggerCascadeItem(
+                      index: 0,
+                      child: _ForumStateView(
+                        icon: AppIcons.lock,
+                        iconBg: p.warningBg,
+                        iconRing: p.deadlineBorderWarm,
+                        iconFg: p.warningFg,
+                        title: l10n.spadaSessionExpiredTitle,
+                        message: res.errorMessage ?? l10n.reloginToViewForum,
+                        primaryLabel: l10n.openSpada,
+                        onPrimary: () =>
+                            _openBrowser(_forumIndexWebUrl, refreshAfter: true),
+                      ),
+                    );
+                  }
+                  if (!res.ok || res.report == null) {
+                    return StaggerCascadeItem(
+                      index: 0,
+                      child: _ForumStateView(
+                        icon: AppIcons.chatWarning,
+                        iconBg: p.warningBg,
+                        iconRing: p.deadlineBorderWarm,
+                        iconFg: p.warningFg,
+                        title: l10n.failedLoadForumTitle,
+                        message: res.errorMessage ?? l10n.forumFetchError,
+                        primaryLabel: l10n.retry,
+                        onPrimary: () => _refresh(),
+                        secondaryLabel: l10n.openInSpadaWeb,
+                        onSecondary: () => _openBrowser(_forumIndexWebUrl),
+                      ),
+                    );
+                  }
 
-                final forums = res.report!.forums;
-                if (forums.isEmpty) {
-                  return _ForumStateView(
-                    icon: AppIcons.chatOff,
-                    iconFg: p.textSecondary,
-                    title: 'Belum ada forum',
-                    message:
-                        'Dosen belum membuat pengumuman atau ruang diskusi di mata kuliah ini.',
-                    primaryLabel: 'Buka di SPADA Web',
-                    onPrimary: () => _openBrowser(_forumIndexWebUrl),
-                    primaryAsOutlined: true,
-                  );
-                }
+                  final forums = res.report!.forums;
+                  if (forums.isEmpty) {
+                    return StaggerCascadeItem(
+                      index: 0,
+                      child: _ForumStateView(
+                        icon: AppIcons.chatOff,
+                        iconFg: p.textSecondary,
+                        title: l10n.noForumsTitle,
+                        message: l10n.noForumsDesc,
+                        primaryLabel: l10n.openInSpadaWeb,
+                        onPrimary: () => _openBrowser(_forumIndexWebUrl),
+                        primaryAsOutlined: true,
+                      ),
+                    );
+                  }
 
-                final activeIdx =
-                    _selectedForumIndex.clamp(0, forums.length - 1);
-                final activeForum = forums[activeIdx];
-                return _ForumDiscussionListBody(
-                  site: widget.site,
-                  courseSubtitle: courseSubtitle,
-                  forums: forums,
-                  selectedForumIndex: activeIdx,
-                  activeForum: activeForum,
-                  onSelectForum: (idx) =>
-                      setState(() => _selectedForumIndex = idx),
-                  onRefresh: () => _refresh(activeForum: activeForum),
-                  onOpenBrowser: (url, {bool refreshAfter = false}) =>
-                      _openBrowser(url, refreshAfter: refreshAfter),
-                );
-              },
+                  final activeIdx =
+                      _selectedForumIndex.clamp(0, forums.length - 1);
+                  final activeForum = forums[activeIdx];
+                  return _ForumDiscussionListBody(
+                    site: widget.site,
+                    courseSubtitle: courseSubtitle,
+                    forums: forums,
+                    selectedForumIndex: activeIdx,
+                    activeForum: activeForum,
+                    onSelectForum: (idx) =>
+                        setState(() => _selectedForumIndex = idx),
+                    onRefresh: () => _refresh(activeForum: activeForum),
+                    onOpenBrowser: (url, {bool refreshAfter = false}) =>
+                        _openBrowser(url, refreshAfter: refreshAfter),
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -254,6 +270,7 @@ class _ForumDiscussionListBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
+    final l10n = context.l10n;
     final discAsync = ref.watch(
       forumDiscussionsProvider((
         site: site,
@@ -263,109 +280,131 @@ class _ForumDiscussionListBody extends ConsumerWidget {
       )),
     );
 
-    return discAsync.when(
-      skipLoadingOnReload: true,
-      loading: () => const _ForumLoadingSkeleton(),
-      error: (err, _) => _ForumStateView(
-        icon: AppIcons.chatWarning,
-        iconBg: p.warningBg,
-        iconRing: p.deadlineBorderWarm,
-        iconFg: p.warningFg,
-        title: 'Gagal memuat topik forum',
-        message: '$err',
-        primaryLabel: 'Coba lagi',
-        onPrimary: onRefresh,
-        secondaryLabel: 'Buka di SPADA Web',
-        onSecondary: () => onOpenBrowser(activeForum.url),
-      ),
-      data: (res) {
-        if (res.authExpired) {
-          return _ForumStateView(
-            icon: AppIcons.lock,
-            iconBg: p.warningBg,
-            iconRing: p.deadlineBorderWarm,
-            iconFg: p.warningFg,
-            title: 'Sesi SPADA kedaluwarsa',
-            message: res.errorMessage ??
-                'Masuk kembali ke SPADA untuk melanjutkan.',
-            primaryLabel: 'Buka SPADA',
-            onPrimary: () =>
-                onOpenBrowser(activeForum.url, refreshAfter: true),
-          );
-        }
-        if (!res.ok || res.report == null) {
-          return _ForumStateView(
+    return SkeletonCascadeSwitcher(
+      isLoading: discAsync.isLoading && !discAsync.hasValue,
+      skeleton: const _ForumLoadingSkeleton(),
+      child: discAsync.when(
+        skipLoadingOnReload: true,
+        loading: () => const _ForumLoadingSkeleton(),
+        error: (err, _) => StaggerCascadeItem(
+          index: 0,
+          child: _ForumStateView(
             icon: AppIcons.chatWarning,
             iconBg: p.warningBg,
             iconRing: p.deadlineBorderWarm,
             iconFg: p.warningFg,
-            title: 'Topik forum tidak tersedia',
-            message: res.errorMessage ?? 'Terjadi gangguan jaringan.',
-            primaryLabel: 'Coba lagi',
+            title: l10n.failedLoadTopicsTitle,
+            message: '$err',
+            primaryLabel: l10n.retry,
             onPrimary: onRefresh,
-            secondaryLabel: 'Buka di SPADA Web',
+            secondaryLabel: l10n.openInSpadaWeb,
             onSecondary: () => onOpenBrowser(activeForum.url),
-          );
-        }
-
-        final report = res.report!;
-        final discussions = report.discussions;
-
-        return SoftBounceRefreshScrollView(
-          handoffToHeaderSpinner: true,
-          onRefresh: onRefresh,
-          padding: EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.xs,
-            AppSpacing.lg,
-            AppSpacing.subPageBottomPadding(context),
           ),
-          children: [
-            if (forums.length > 1) ...[
-              SizedBox(
-                height: 44,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: forums.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
-                  itemBuilder: (context, idx) {
-                    final f = forums[idx];
-                    final selected = idx == selectedForumIndex;
-                    return _ForumSwitchChip(
-                      label: f.name,
-                      selected: selected,
-                      onTap: () => onSelectForum(idx),
-                    );
-                  },
-                ),
+        ),
+        data: (res) {
+          if (res.authExpired) {
+            return StaggerCascadeItem(
+              index: 0,
+              child: _ForumStateView(
+                icon: AppIcons.lock,
+                iconBg: p.warningBg,
+                iconRing: p.deadlineBorderWarm,
+                iconFg: p.warningFg,
+                title: l10n.spadaSessionExpiredTitle,
+                message: res.errorMessage ?? l10n.reloginToContinue,
+                primaryLabel: l10n.openSpada,
+                onPrimary: () =>
+                    onOpenBrowser(activeForum.url, refreshAfter: true),
               ),
-              const SizedBox(height: 12),
-            ],
-            if (discussions.isEmpty)
-              _ForumEmptyTopicsCard(
-                forumName: report.forumName,
-                onOpenWeb: () => onOpenBrowser(activeForum.url),
-              )
-            else
-              for (final d in discussions)
-                _DiscussionListCard(
-                  site: site,
-                  discussion: d,
-                  onTap: () {
-                    Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ForumThreadScreen(
-                          site: site,
-                          courseName: courseSubtitle,
-                          discussion: d,
-                        ),
-                      ),
-                    );
-                  },
+            );
+          }
+          if (!res.ok || res.report == null) {
+            return StaggerCascadeItem(
+              index: 0,
+              child: _ForumStateView(
+                icon: AppIcons.chatWarning,
+                iconBg: p.warningBg,
+                iconRing: p.deadlineBorderWarm,
+                iconFg: p.warningFg,
+                title: l10n.forumTopicsUnavailable,
+                message: res.errorMessage ?? l10n.networkErrorDesc,
+                primaryLabel: l10n.retry,
+                onPrimary: onRefresh,
+                secondaryLabel: l10n.openInSpadaWeb,
+                onSecondary: () => onOpenBrowser(activeForum.url),
+              ),
+            );
+          }
+
+          final report = res.report!;
+          final discussions = report.discussions;
+          final baseIdx = forums.length > 1 ? 1 : 0;
+
+          return SoftBounceRefreshScrollView(
+            handoffToHeaderSpinner: true,
+            onRefresh: onRefresh,
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.xs,
+              AppSpacing.lg,
+              AppSpacing.subPageBottomPadding(context),
+            ),
+            children: [
+              if (forums.length > 1) ...[
+                StaggerCascadeItem(
+                  index: 0,
+                  child: SizedBox(
+                    height: 44,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: forums.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, idx) {
+                        final f = forums[idx];
+                        final selected = idx == selectedForumIndex;
+                        return _ForumSwitchChip(
+                          label: f.name,
+                          selected: selected,
+                          onTap: () => onSelectForum(idx),
+                        );
+                      },
+                    ),
+                  ),
                 ),
-          ],
-        );
-      },
+                const SizedBox(height: 12),
+              ],
+              if (discussions.isEmpty)
+                StaggerCascadeItem(
+                  index: baseIdx,
+                  child: _ForumEmptyTopicsCard(
+                    forumName: report.forumName,
+                    onOpenWeb: () => onOpenBrowser(activeForum.url),
+                  ),
+                )
+              else
+                for (var di = 0; di < discussions.length; di++)
+                  StaggerCascadeItem(
+                    index: baseIdx + di,
+                    child: _DiscussionListCard(
+                      site: site,
+                      discussion: discussions[di],
+                      onTap: () {
+                        Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ForumThreadScreen(
+                              site: site,
+                              courseName: courseSubtitle,
+                              discussion: discussions[di],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -488,7 +527,7 @@ class _DiscussionListCard extends StatelessWidget {
                             children: [
                               if (discussion.isPinned)
                                 _TopicBadge(
-                                  label: 'Disematkan',
+                                  label: context.l10n.pinnedLabel,
                                   bg: p.isDark
                                       ? const Color(0xFF19325C)
                                       : p.infoBg,
@@ -498,7 +537,7 @@ class _DiscussionListCard extends StatelessWidget {
                                 ),
                               if (discussion.isLocked)
                                 _TopicBadge(
-                                  label: 'Dikunci',
+                                  label: context.l10n.lockedLabel,
                                   bg: p.warningBg,
                                   fg: p.warningFg,
                                 ),
@@ -538,7 +577,7 @@ class _DiscussionListCard extends StatelessWidget {
                               ),
                             ),
                           Text(
-                            '· ${discussion.replyCount} balasan',
+                            context.l10n.replyCountText(discussion.replyCount),
                             style: AppTextStyles.caption.copyWith(
                               fontSize: 11.5,
                               color: p.textSecondary,
@@ -763,6 +802,7 @@ class _ForumThreadScreenState extends ConsumerState<ForumThreadScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final threadAsync = ref.watch(forumThreadProvider(_threadKey));
     final busy = threadAsync.isLoading || _refreshing;
 
@@ -771,96 +811,106 @@ class _ForumThreadScreenState extends ConsumerState<ForumThreadScreen> {
       body: Column(
         children: [
           SoftSubPageHeader(
-            title: 'Utas Diskusi',
+            title: l10n.threadTitle,
             subtitle: widget.courseName,
             trailing: SoftCircleIconButton(
               icon: AppIcons.sync,
-              tooltip: 'Muat ulang utas diskusi',
+              tooltip: l10n.refreshThreadTooltip,
               busy: busy,
               spinWhenBusy: true,
               onPressed: busy ? null : _refresh,
             ),
           ),
           Expanded(
-            child: threadAsync.when(
-              skipLoadingOnReload: true,
-              loading: () => const _ForumLoadingSkeleton(),
-              error: (err, _) => _ForumStateView(
-                icon: AppIcons.chatWarning,
-                iconBg: p.warningBg,
-                iconRing: p.deadlineBorderWarm,
-                iconFg: p.warningFg,
-                title: 'Gagal memuat diskusi',
-                message: '$err',
-                primaryLabel: 'Coba lagi',
-                onPrimary: _refresh,
-                secondaryLabel: 'Buka di SPADA Web',
-                onSecondary: () => _openBrowser(widget.discussion.url),
-              ),
-              data: (res) {
-                if (res.authExpired) {
-                  return _ForumStateView(
-                    icon: AppIcons.lock,
-                    iconBg: p.warningBg,
-                    iconRing: p.deadlineBorderWarm,
-                    iconFg: p.warningFg,
-                    title: 'Sesi SPADA kedaluwarsa',
-                    message: res.errorMessage ?? 'Masuk kembali ke SPADA.',
-                    primaryLabel: 'Buka SPADA',
-                    onPrimary: () => _openBrowser(widget.discussion.url),
-                  );
-                }
-                if (!res.ok || res.report == null) {
-                  return _ForumStateView(
+            child: SkeletonCascadeSwitcher(
+              isLoading: threadAsync.isLoading && !threadAsync.hasValue,
+              skeleton: const _ForumLoadingSkeleton(),
+              child: threadAsync.when(
+                skipLoadingOnReload: true,
+                loading: () => const _ForumLoadingSkeleton(),
+                error: (err, _) => StaggerCascadeItem(
+                  index: 0,
+                  child: _ForumStateView(
                     icon: AppIcons.chatWarning,
                     iconBg: p.warningBg,
                     iconRing: p.deadlineBorderWarm,
                     iconFg: p.warningFg,
-                    title: 'Utas tidak dapat dibaca',
-                    message: res.errorMessage ?? 'Terjadi gangguan jaringan.',
-                    primaryLabel: 'Coba lagi',
+                    title: l10n.failedLoadThreadTitle,
+                    message: '$err',
+                    primaryLabel: l10n.retry,
                     onPrimary: _refresh,
-                    secondaryLabel: 'Buka di SPADA Web',
+                    secondaryLabel: l10n.openInSpadaWeb,
                     onSecondary: () => _openBrowser(widget.discussion.url),
-                  );
-                }
-
-                final report = res.report!;
-                return SoftBounceRefreshScrollView(
-                  handoffToHeaderSpinner: true,
-                  onRefresh: _refresh,
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.xs,
-                    AppSpacing.lg,
-                    AppSpacing.subPageBottomPadding(context),
                   ),
-                  children: [
-                    for (final post in report.posts)
-                      _ForumPostCard(
-                        site: widget.site,
-                        post: post,
-                        onOpenAttachment: _openBrowser,
-                        onTapImage: _openImageLightbox,
+                ),
+                data: (res) {
+                  if (res.authExpired) {
+                    return StaggerCascadeItem(
+                      index: 0,
+                      child: _ForumStateView(
+                        icon: AppIcons.lock,
+                        iconBg: p.warningBg,
+                        iconRing: p.deadlineBorderWarm,
+                        iconFg: p.warningFg,
+                        title: l10n.spadaSessionExpiredTitle,
+                        message: res.errorMessage ?? l10n.reloginShort,
+                        primaryLabel: l10n.openSpada,
+                        onPrimary: () => _openBrowser(widget.discussion.url),
                       ),
-                    const SizedBox(height: 6),
-                    OutlinedButton.icon(
-                      onPressed: () => _openBrowser(widget.discussion.url),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: p.textPrimary,
-                        backgroundColor: p.surfaceCard,
-                        side: BorderSide(color: p.portalBannerBorder, width: 1),
+                    );
+                  }
+                  if (!res.ok || res.report == null) {
+                    return StaggerCascadeItem(
+                      index: 0,
+                      child: _ForumStateView(
+                        icon: AppIcons.chatWarning,
+                        iconBg: p.warningBg,
+                        iconRing: p.deadlineBorderWarm,
+                        iconFg: p.warningFg,
+                        title: l10n.threadUnreadableTitle,
+                        message: res.errorMessage ?? l10n.networkErrorDesc,
+                        primaryLabel: l10n.retry,
+                        onPrimary: _refresh,
+                        secondaryLabel: l10n.openInSpadaWeb,
+                        onSecondary: () => _openBrowser(widget.discussion.url),
                       ),
-                      icon: AppSvgIcon(
-                        AppIcons.external,
-                        size: 16,
-                        color: p.textPrimary,
-                      ),
-                      label: const Text('Buka & Balas di SPADA Web'),
+                    );
+                  }
+
+                  final report = res.report!;
+                  return SoftBounceRefreshScrollView(
+                    handoffToHeaderSpinner: true,
+                    onRefresh: _refresh,
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.xs,
+                      AppSpacing.lg,
+                      AppSpacing.subPageBottomPadding(context),
                     ),
-                  ],
-                );
-              },
+                    children: [
+                      for (var pi = 0; pi < report.posts.length; pi++)
+                        StaggerCascadeItem(
+                          index: pi,
+                          child: _ForumPostCard(
+                            site: widget.site,
+                            post: report.posts[pi],
+                            onOpenAttachment: _openBrowser,
+                            onTapImage: _openImageLightbox,
+                          ),
+                        ),
+                      const SizedBox(height: 6),
+                      StaggerCascadeItem(
+                        index: report.posts.length,
+                        child: _QuietForumActionButton(
+                          label: l10n.openAndReplySpada,
+                          icon: AppIcons.external,
+                          onPressed: () => _openBrowser(widget.discussion.url),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -1128,7 +1178,7 @@ class _ForumEmptyTopicsCard extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'Belum ada topik di $forumName',
+                context.l10n.noTopicsInForum(forumName),
                 textAlign: TextAlign.center,
                 style: AppTextStyles.cardTitle.copyWith(
                   fontSize: 15.5,
@@ -1137,7 +1187,7 @@ class _ForumEmptyTopicsCard extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Belum ada kiriman dari dosen atau peserta di sini.',
+                context.l10n.noForumPostsDesc,
                 textAlign: TextAlign.center,
                 style: AppTextStyles.body.copyWith(
                   color: p.textSecondary,
@@ -1145,7 +1195,7 @@ class _ForumEmptyTopicsCard extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               _QuietForumActionButton(
-                label: 'Buka di SPADA Web',
+                label: context.l10n.openInSpadaWeb,
                 icon: AppIcons.external,
                 onPressed: onOpenWeb,
               ),

@@ -510,7 +510,21 @@ void main() {
     expect(find.text('Layanan aktif & cek tiap 10 menit'), findsOneWidget);
     expect(find.text('Aturan Suara Notifikasi'), findsNothing);
     expect(find.text('Uji Bunyi Notifikasi'), findsNothing);
+    final settingsScroll = find.descendant(
+      of: find.byType(SettingsScreen),
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Notifikasi'),
+      180,
+      scrollable: settingsScroll.first,
+    );
     expect(find.text('Notifikasi'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Log Sesi'),
+      180,
+      scrollable: settingsScroll.first,
+    );
     expect(find.text('Izin Sistem'), findsOneWidget);
     expect(find.text('Log Sesi'), findsOneWidget);
     expect(find.textContaining('Wi-Fi'), findsNothing);

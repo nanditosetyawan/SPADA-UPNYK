@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import 'app_icon.dart';
 import 'glow_search_bar.dart';
@@ -654,6 +655,8 @@ class SoftSubPageHeader extends StatelessWidget {
     this.trailing,
     this.onBack,
     this.backButtonKey,
+    this.crossFadeText = false,
+    this.textFadeDuration = const Duration(milliseconds: 220),
   });
 
   final String title;
@@ -661,11 +664,46 @@ class SoftSubPageHeader extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onBack;
   final Key? backButtonKey;
+  final bool crossFadeText;
+  final Duration textFadeDuration;
+
+  Widget _maybeCrossFade(
+    String value, {
+    required TextStyle style,
+    required bool reducedMotion,
+  }) {
+    final textWidget = Text(
+      value,
+      key: crossFadeText ? ValueKey<String>(value) : null,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    if (!crossFadeText) return textWidget;
+    return AnimatedSwitcher(
+      duration: reducedMotion ? Duration.zero : textFadeDuration,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: AlignmentDirectional.centerStart,
+        fit: StackFit.passthrough,
+        children: <Widget>[
+          ...previousChildren,
+          if (currentChild != null) currentChild,
+        ],
+      ),
+      transitionBuilder: (child, animation) =>
+          reducedMotion ? child : FadeTransition(opacity: animation, child: child),
+      child: textWidget,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final topInset = MediaQuery.paddingOf(context).top;
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Padding(
       padding: EdgeInsets.fromLTRB(AppSpacing.lg, topInset + 24, AppSpacing.lg, 14),
       child: Row(
@@ -674,7 +712,7 @@ class SoftSubPageHeader extends StatelessWidget {
           SoftCircleIconButton(
             key: backButtonKey,
             icon: AppIcons.back,
-            tooltip: 'Kembali',
+            tooltip: context.l10n.back,
             onPressed: onBack ?? () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(width: 14),
@@ -682,24 +720,22 @@ class SoftSubPageHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                _maybeCrossFade(
                   title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.displayTitle.copyWith(
                     fontSize: 22,
                     color: p.textPrimary,
                   ),
+                  reducedMotion: reducedMotion,
                 ),
                 if (subtitle != null && subtitle!.isNotEmpty) ...[
                   const SizedBox(height: 2),
-                  Text(
+                  _maybeCrossFade(
                     subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.bodyMedium.copyWith(
                       color: p.textSecondary,
                     ),
+                    reducedMotion: reducedMotion,
                   ),
                 ],
               ],

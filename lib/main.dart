@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'core/l10n/app_strings.dart';
 import 'core/notifications/custom_sound_channel.dart';
 import 'core/security/log_sanitizer.dart';
 import 'core/security/secure_vault_service.dart';
@@ -29,6 +30,10 @@ Future<void> runScheduledPowerSync() async {
       'getJobConfig',
     );
     forceNetwork = cfg?['forceNetwork'] == true;
+  } catch (_) {}
+  try {
+    final sec = await SecureVaultService().readSecurityConfig();
+    AppStrings.setCurrent(sec.language);
   } catch (_) {}
 
   final result = await BackgroundSyncRunner.runWithMeta(
@@ -85,6 +90,7 @@ Future<void> main() async {
       await vault.writeSecurityConfig(cfg);
     }
     initialConfig = cfg;
+    AppStrings.setCurrent(cfg.language);
     unawaited(const ThemeChannel().setDarkMode(cfg.isDarkMode));
     if (cfg.engineMode == WatchdogEngineMode.foreground) {
       await WatchdogService.configure();

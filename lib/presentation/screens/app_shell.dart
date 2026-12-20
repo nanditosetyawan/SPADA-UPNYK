@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../providers/academic_provider.dart';
 import '../providers/app_providers.dart';
 import '../providers/spada_session_provider.dart';
@@ -8,6 +9,7 @@ import '../providers/tutorial_provider.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/floating_dynamic_island_navbar.dart';
 import '../widgets/spada_sync_dialog.dart';
+import '../widgets/splash/logo_draw_splash_screen.dart';
 import 'attendance_hub_screen.dart';
 import 'auth_lock_screen.dart';
 import 'home_screen.dart';
@@ -51,6 +53,8 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     final config = configAsync.value;
     final loggedIn = accountAsync.value?.isLoggedIn ?? false;
     final appLocked = ref.read(appLockProvider);
+    final splashActive = SplashSessionScope.read(context)?.active ?? false;
+    if (splashActive) return;
     ref.read(tutorialProvider.notifier).evaluateAutoStart(
           config: config,
           isLoggedIn: loggedIn,
@@ -81,6 +85,10 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     ref.listen<bool>(appLockProvider, (_, __) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncTutorialState());
     });
+    final splashActive = SplashSessionScope.isActive(context);
+    if (!splashActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncTutorialState());
+    }
     ref.listen(tutorialProvider, (prev, next) {
       if (prev?.isRootRouteActive != next.isRootRouteActive &&
           next.isRootRouteActive) {
@@ -88,31 +96,33 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       }
     });
 
+    final l10n = context.l10n;
     final currentTab = ref.watch(spadaTabProvider);
     final account = ref.watch(spadaAccountProvider).asData?.value;
     final loggedIn = account?.isLoggedIn ?? false;
-    final profileTabLabel = account?.navLabel ?? 'Login';
+    final profileTabLabel =
+        loggedIn ? l10n.navProfile : l10n.navLogin;
 
     final navItems = <DynamicIslandNavItem>[
       DynamicIslandNavItem(
-        label: 'Home',
+        label: l10n.navHome,
         outlineIcon: AppIcons.navHomeOutline,
         fillIcon: AppIcons.navHomeFill,
-        semanticLabel: 'Menu Home',
+        semanticLabel: l10n.semNavHome,
         slotKey: TutorialTargets.keyOf(TutorialTargetId.navHome),
       ),
       DynamicIslandNavItem(
-        label: 'Presensi',
+        label: l10n.navAttendance,
         outlineIcon: AppIcons.navAttendanceOutline,
         fillIcon: AppIcons.navAttendanceFill,
-        semanticLabel: 'Menu Presensi Kuliah',
+        semanticLabel: l10n.semNavAttendance,
         slotKey: TutorialTargets.keyOf(TutorialTargetId.navAttendance),
       ),
       DynamicIslandNavItem(
-        label: 'Layanan',
+        label: l10n.navServices,
         outlineIcon: AppIcons.navServicesOutline,
         fillIcon: AppIcons.navServicesFill,
-        semanticLabel: 'Menu Layanan dan Kontrol',
+        semanticLabel: l10n.semNavServices,
         slotKey: TutorialTargets.keyOf(TutorialTargetId.navServices),
       ),
       DynamicIslandNavItem(
@@ -120,8 +130,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
         outlineIcon:
             loggedIn ? AppIcons.navProfileOutline : AppIcons.navLoginOutline,
         fillIcon: loggedIn ? AppIcons.navProfileFill : AppIcons.navLoginFill,
-        semanticLabel:
-            loggedIn ? 'Menu Profile' : 'Masuk akun SPADA',
+        semanticLabel: loggedIn ? l10n.semNavProfile : l10n.semNavLogin,
         slotKey: TutorialTargets.keyOf(TutorialTargetId.navProfile),
       ),
     ];

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/models/power_telemetry.dart';
 import '../../data/models/site_course.dart';
@@ -195,7 +196,8 @@ class _ActiveSpadaSyncHandle {
       notifService.showSyncProgressNotification(
         siteId: siteId,
         title: p.message,
-        body: p.detail ?? triggerReason ?? 'Memproses data SPADA',
+        body:
+            p.detail ?? triggerReason ?? AppStrings.current.processingSpadaData,
         progressPercent: pct,
       ),
     );
@@ -432,7 +434,7 @@ Future<void> syncIfMissingAfterBrowserReturn({
       ref: ref,
       site: site,
       forceFullScan: true,
-      triggerReason: 'Menyiapkan data SPADA Anda',
+      triggerReason: AppStrings.current.preparingYourSpadaData,
     );
     return;
   }
@@ -535,10 +537,10 @@ Future<SpadaSyncOutcome?> runSpadaSyncWithDialog({
       false;
   final initialProgress = SpadaSyncProgress(
     stage: SpadaSyncStage.connecting,
-    message: 'Memverifikasi sesi SPADA...',
+    message: AppStrings.current.verifyingSpadaSession,
     detail: initialIncludePast
-        ? 'Menghubungi portal untuk semua semester'
-        : 'Menghubungi portal untuk semester aktif',
+        ? AppStrings.current.contactingAllSemesters
+        : AppStrings.current.contactingActiveSemester,
   );
   final progressNotifier = ValueNotifier<SpadaSyncProgress>(initialProgress);
   final outcomeNotifier = ValueNotifier<SpadaSyncOutcome?>(null);
@@ -658,7 +660,11 @@ Future<SpadaSyncOutcome?> runSpadaSyncWithDialog({
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              '${res.courseCount} mata kuliah · ${res.newMaterialCount} materi baru · ${res.newTaskCount} tugas baru.',
+              AppStrings.current.syncSummaryMessage(
+                res.courseCount,
+                res.newMaterialCount,
+                res.newTaskCount,
+              ),
             ),
           ),
         );
@@ -795,6 +801,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
             return ValueListenableBuilder<SpadaSyncProgress>(
               valueListenable: widget.progressListenable,
               builder: (context, progress, _) {
+                final l10n = context.l10n;
                 final isLoading = outcome == null;
                 final isSuccess = outcome != null && outcome.ok;
                 final isAuthExpired = outcome != null && outcome.authExpired;
@@ -803,10 +810,10 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                 final semanticHeadline = isLoading
                     ? progress.message
                     : isSuccess
-                        ? '${outcome.courseCount} mata kuliah'
+                        ? l10n.courseCountSubtitle(outcome.courseCount)
                         : isAuthExpired
-                            ? 'SPADA Belum Aktif'
-                            : 'Sinkronisasi Gagal';
+                            ? l10n.spadaInactiveTitle
+                            : l10n.syncFailedTitle;
 
                 return Semantics(
                   liveRegion: true,
@@ -844,7 +851,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                             Text(
                               progress.detail ??
                                   widget.triggerReason ??
-                                  'Memproses data SPADA',
+                                  l10n.processingSpadaData,
                               textAlign: TextAlign.center,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
@@ -880,7 +887,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                             const SizedBox(height: 14),
                             TextButton(
                               onPressed: widget.onRunInBackground,
-                              child: const Text('Lanjutkan di Latar'),
+                              child: Text(l10n.continueInBackground),
                             ),
                           ] else if (isSuccess) ...[
                             Container(
@@ -899,7 +906,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'Sukses',
+                              l10n.syncSuccessTitle,
                               textAlign: TextAlign.center,
                               style: AppTextStyles.sectionHeading.copyWith(
                                 color: p.textPrimary,
@@ -926,17 +933,17 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                                     return Column(
                                       children: [
                                         _OutcomeStatBlock(
-                                          label: 'Mata Kuliah',
+                                          label: l10n.statCoursesLabel,
                                           value: '${outcome.courseCount}',
                                         ),
                                         const SizedBox(height: 8),
                                         _OutcomeStatBlock(
-                                          label: 'Materi Baru',
+                                          label: l10n.statNewMaterialsLabel,
                                           value: '${outcome.newMaterialCount}',
                                         ),
                                         const SizedBox(height: 8),
                                         _OutcomeStatBlock(
-                                          label: 'Tugas Baru',
+                                          label: l10n.statNewTasksLabel,
                                           value: '${outcome.newTaskCount}',
                                         ),
                                       ],
@@ -946,21 +953,21 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                                     children: [
                                       Expanded(
                                         child: _OutcomeStatBlock(
-                                          label: 'Mata Kuliah',
+                                          label: l10n.statCoursesLabel,
                                           value: '${outcome.courseCount}',
                                         ),
                                       ),
                                       _OutcomeDivider(),
                                       Expanded(
                                         child: _OutcomeStatBlock(
-                                          label: 'Materi Baru',
+                                          label: l10n.statNewMaterialsLabel,
                                           value: '${outcome.newMaterialCount}',
                                         ),
                                       ),
                                       _OutcomeDivider(),
                                       Expanded(
                                         child: _OutcomeStatBlock(
-                                          label: 'Tugas Baru',
+                                          label: l10n.statNewTasksLabel,
                                           value: '${outcome.newTaskCount}',
                                         ),
                                       ),
@@ -973,7 +980,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                             SizedBox(
                               width: double.infinity,
                               child: PrimaryGradientButton(
-                                label: 'Lanjut',
+                                label: l10n.proceed,
                                 onPressed: () {
                                   if (widget.onExitToApp != null) {
                                     unawaited(widget.onExitToApp!());
@@ -991,7 +998,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                             ),
                             const SizedBox(height: 14),
                             Text(
-                              'SPADA Belum Aktif',
+                              l10n.spadaInactiveTitle,
                               textAlign: TextAlign.center,
                               style: AppTextStyles.sectionHeading.copyWith(
                                 color: p.textPrimary,
@@ -999,7 +1006,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Silakan login terlebih dahulu',
+                              l10n.pleaseLoginFirst,
                               textAlign: TextAlign.center,
                               style: AppTextStyles.bodyMedium.copyWith(
                                 color: p.textSecondary,
@@ -1010,7 +1017,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                               SizedBox(
                                 width: double.infinity,
                                 child: PrimaryGradientButton(
-                                  label: 'Login',
+                                  label: l10n.loginAction,
                                   icon: AppIcons.navLoginFill,
                                   onPressed: widget.onLoginAction,
                                 ),
@@ -1024,7 +1031,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                             ),
                             const SizedBox(height: 14),
                             Text(
-                              'Sinkronisasi Gagal',
+                              l10n.syncFailedTitle,
                               textAlign: TextAlign.center,
                               style: AppTextStyles.sectionHeading.copyWith(
                                 color: p.textPrimary,
@@ -1032,8 +1039,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              outcome.errorMessage ??
-                                  'Gagal terhubung ke server SPADA.',
+                              outcome.errorMessage ?? l10n.failedConnectSpada,
                               textAlign: TextAlign.center,
                               maxLines: 4,
                               overflow: TextOverflow.ellipsis,
@@ -1046,7 +1052,7 @@ class _SpadaSyncModalState extends State<_SpadaSyncModal>
                               SizedBox(
                                 width: double.infinity,
                                 child: PrimaryGradientButton(
-                                  label: 'Masuk lewat Portal Web',
+                                  label: l10n.signInViaWebPortal,
                                   icon: AppIcons.navLoginFill,
                                   onPressed: widget.onLoginAction,
                                 ),

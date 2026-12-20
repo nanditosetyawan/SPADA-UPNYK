@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/skeleton_cascade_switcher.dart';
 import '../../data/models/course_item.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
@@ -75,7 +77,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
       return (
         ok: false,
         authExpired: false,
-        errorMessage: 'Sedang memproses perubahan status...',
+        errorMessage: context.l10n.processingChange,
       );
     }
     setState(() => _togglingTaskIds.add(item.id));
@@ -116,6 +118,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
       ),
     );
     if (!mounted || confirmed != true) return;
+    final l10n = context.l10n;
     _snackAutoHideTimer?.cancel();
     _snackAutoHideTimer = showAutoDismissSnackBar(
       ScaffoldMessenger.maybeOf(context),
@@ -123,8 +126,8 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
       snackBar: SnackBar(
         content: Text(
           nextCompleted
-              ? '"${entry.item.title}" ditandai selesai di SPADA.'
-              : 'Tanda selesai "${entry.item.title}" dibatalkan.',
+              ? l10n.snackTaskMarkedDone(entry.item.title)
+              : l10n.snackTaskUnmarked(entry.item.title),
         ),
       ),
     );
@@ -213,8 +216,8 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
         includePastSemesters: fetchPast,
         silentOnAuthError: silentOnAuthError,
         triggerReason: fetchPast
-            ? 'Mengambil semua mata kuliah dan arsip semester...'
-            : 'Mengambil mata kuliah semester aktif...',
+            ? context.l10n.fetchingAllCourses
+            : context.l10n.fetchingCurrentCourses,
         onLoginPressed: () => startSpadaLoginFlow(
           context: context,
           ref: ref,
@@ -240,6 +243,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
         ref: ref,
         site: site,
         targetUrl: url,
+        openTargetAfterLogin: true,
       );
       return;
     }
@@ -290,7 +294,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
     final result = await showGeneralDialog<({DeadlineSortMode? mode})>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: 'Tutup pilihan sortir',
+      barrierLabel: context.l10n.closeSortMenu,
       barrierColor: Colors.black.withValues(alpha: barrierAlpha),
       transitionDuration: reducedMotion
           ? Duration.zero
@@ -415,6 +419,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
       siteTasksProvider((siteId: activeSite.id, currentOnly: true)),
     );
     final p = context.palette;
+    final l10n = context.l10n;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
     return Scaffold(
@@ -422,7 +427,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
       body: Column(
         children: [
           SoftSubPageHeader(
-            title: 'Deadline Prioritas',
+            title: l10n.priorityDeadlines,
             trailing: _viewMode == _DeadlineViewMode.list
                 ? _SortHeaderButton(
                     key: _sortButtonKey,
@@ -490,96 +495,113 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                         SpadaSyncSessionManager.isRunning.value ||
                         SpadaSyncSessionManager.isQuietSyncing.value;
                     final showInitialSkeleton =
-                        raw == null && tasksAsync.isLoading;
-                    final showTrailingSkeleton =
-                        syncingNow || showInitialSkeleton;
+                        !syncingNow && raw == null && tasksAsync.isLoading;
+                    final showTrailingSkeleton = syncingNow;
 
-                    if (sorted.isEmpty && !showTrailingSkeleton) {
-                      return SoftBounceRefreshScrollView(
-                        handoffToHeaderSpinner: true,
-                        onRefresh: _syncNow,
-                        padding: EdgeInsets.fromLTRB(
-                          AppSpacing.lg,
-                          AppSpacing.xs,
-                          AppSpacing.lg,
-                          AppSpacing.subPageBottomPadding(context),
-                        ),
-                        children: [
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: p.surfaceCard,
-                              borderRadius:
-                                  BorderRadius.circular(AppRadii.cardRound),
-                              border: Border.all(
-                                color: p.portalBannerBorder,
-                                width: 1,
+                    return SkeletonCascadeSwitcher(
+                      isLoading: showInitialSkeleton,
+                      skeleton: const DeadlineListSkeleton(),
+                      child: (sorted.isEmpty && !showTrailingSkeleton)
+                          ? SoftBounceRefreshScrollView(
+                              handoffToHeaderSpinner: true,
+                              onRefresh: _syncNow,
+                              padding: EdgeInsets.fromLTRB(
+                                AppSpacing.lg,
+                                AppSpacing.xs,
+                                AppSpacing.lg,
+                                AppSpacing.subPageBottomPadding(context),
                               ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(20),
-                              child: Text(
-                                'Belum ada daftar tugas terdeteksi. Tarik ke bawah untuk menyinkronkan SPADA.',
-                                style: AppTextStyles.body.copyWith(
-                                  color: p.textPrimary,
+                              children: [
+                                StaggerCascadeItem(
+                                  index: 0,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: p.surfaceCard,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadii.cardRound,
+                                      ),
+                                      border: Border.all(
+                                        color: p.portalBannerBorder,
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(20),
+                                      child: Text(
+                                        context.l10n.noTasksPullRefresh,
+                                        style: AppTextStyles.body.copyWith(
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
+                              ],
+                            )
+                          : SoftBounceRefreshScrollView(
+                              handoffToHeaderSpinner: true,
+                              onRefresh: _syncNow,
+                              padding: EdgeInsets.fromLTRB(
+                                AppSpacing.lg,
+                                AppSpacing.xs,
+                                AppSpacing.lg,
+                                AppSpacing.subPageBottomPadding(context),
                               ),
-                            ),
-                          ),
-                        ],
-                      );
-                    }
-
-                    return SoftBounceRefreshScrollView(
-                      handoffToHeaderSpinner: true,
-                      onRefresh: _syncNow,
-                      padding: EdgeInsets.fromLTRB(
-                        AppSpacing.lg,
-                        AppSpacing.xs,
-                        AppSpacing.lg,
-                        AppSpacing.subPageBottomPadding(context),
-                      ),
-                      children: [
-                        for (final entry in sorted)
-                          LiveRevealItem(
-                            key: ValueKey<String>(
-                              'deadline_tab_reveal_${entry.item.id}',
-                            ),
-                            animate: syncingNow,
-                            child: PriorityDeadlineCard(
-                              key: ValueKey<String>(
-                                'deadline_tab_card_${entry.item.id}',
-                              ),
-                              entry: entry,
-                              nowMs: nowMs,
-                              onTap: () => _openUrl(
-                                entry.item.itemUrl ?? entry.course.viewUrl,
-                                courseId: entry.course.id,
-                              ),
-                              onLongPress: canShowManualDoneToggle(entry.item)
-                                  ? (cardRect) => isLoggedIn
-                                      ? unawaited(
-                                          _openDeadlineFocusOverlay(
-                                            entry,
-                                            nowMs: nowMs,
-                                            cardRect: cardRect,
-                                          ),
+                              children: [
+                                for (var i = 0; i < sorted.length; i++)
+                                  StaggerCascadeItem(
+                                    key: ValueKey<String>(
+                                      'deadline_tab_cascade_${sorted[i].item.id}',
+                                    ),
+                                    index: i,
+                                    child: LiveRevealItem(
+                                      key: ValueKey<String>(
+                                        'deadline_tab_reveal_${sorted[i].item.id}',
+                                      ),
+                                      animate: syncingNow,
+                                      child: PriorityDeadlineCard(
+                                        key: ValueKey<String>(
+                                          'deadline_tab_card_${sorted[i].item.id}',
+                                        ),
+                                        entry: sorted[i],
+                                        nowMs: nowMs,
+                                        onTap: () => _openUrl(
+                                          sorted[i].item.itemUrl ??
+                                              sorted[i].course.viewUrl,
+                                          courseId: sorted[i].course.id,
+                                        ),
+                                        onLongPress:
+                                            canShowManualDoneToggle(
+                                          sorted[i].item,
                                         )
-                                      : unawaited(
-                                          showSpadaLoginRequiredDialog(
-                                            context: context,
-                                            ref: ref,
-                                            site: activeSite,
-                                          ),
-                                        )
-                                  : null,
+                                                ? (cardRect) => isLoggedIn
+                                                    ? unawaited(
+                                                        _openDeadlineFocusOverlay(
+                                                          sorted[i],
+                                                          nowMs: nowMs,
+                                                          cardRect: cardRect,
+                                                        ),
+                                                      )
+                                                    : unawaited(
+                                                        showSpadaLoginRequiredDialog(
+                                                          context: context,
+                                                          ref: ref,
+                                                          site: activeSite,
+                                                        ),
+                                                      )
+                                                : null,
+                                      ),
+                                    ),
+                                  ),
+                                if (showTrailingSkeleton)
+                                  const SpadaShimmer(
+                                    key: ValueKey<String>(
+                                      'deadline-list-skeleton',
+                                    ),
+                                    child: DeadlineCardSkeleton(),
+                                  ),
+                              ],
                             ),
-                          ),
-                        if (showTrailingSkeleton)
-                          const SpadaShimmer(
-                            key: ValueKey<String>('deadline-list-skeleton'),
-                            child: DeadlineCardSkeleton(),
-                          ),
-                      ],
                     );
                   },
                 );
@@ -611,13 +633,13 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Gagal memuat: $error',
+                  context.l10n.failedLoadWithErr(error),
                   textAlign: TextAlign.center,
                   style: AppTextStyles.body.copyWith(color: p.textPrimary),
                 ),
                 const SizedBox(height: 12),
                 PrimaryGradientButton(
-                  label: 'Coba lagi',
+                  label: context.l10n.retry,
                   onPressed: () async {
                     await ref.read(appDatabaseProvider).reopen();
                     _invalidateProviders();
@@ -656,7 +678,7 @@ class _SortHeaderButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Tooltip(
-      message: 'Urutkan deadline',
+      message: context.l10n.sortDeadlines,
       child: Material(
         color: active ? p.infoBg : p.surfaceCard,
         shape: CircleBorder(
@@ -706,33 +728,16 @@ class _DeadlineSortPopover extends StatelessWidget {
   final DeadlineSortMode? selected;
   final ValueChanged<DeadlineSortMode?> onSelect;
 
-  static const List<({DeadlineSortMode mode, String label, String icon})>
-      _options = <({DeadlineSortMode mode, String label, String icon})>[
-    (
-      mode: DeadlineSortMode.titleAsc,
-      label: 'A ke Z',
-      icon: AppIcons.sortAz,
-    ),
-    (
-      mode: DeadlineSortMode.titleDesc,
-      label: 'Z ke A',
-      icon: AppIcons.sortZa,
-    ),
-    (
-      mode: DeadlineSortMode.newestFirst,
-      label: 'Terbaru',
-      icon: AppIcons.sortDesc,
-    ),
-    (
-      mode: DeadlineSortMode.oldestFirst,
-      label: 'Terlama',
-      icon: AppIcons.sortAsc,
-    ),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
+    final options = <({DeadlineSortMode mode, String label, String icon})>[
+      (mode: DeadlineSortMode.titleAsc, label: l10n.sortAtoZ, icon: AppIcons.sortAz),
+      (mode: DeadlineSortMode.titleDesc, label: l10n.sortZtoA, icon: AppIcons.sortZa),
+      (mode: DeadlineSortMode.newestFirst, label: l10n.sortNewest, icon: AppIcons.sortDesc),
+      (mode: DeadlineSortMode.oldestFirst, label: l10n.sortOldest, icon: AppIcons.sortAsc),
+    ];
     final radius = BorderRadius.circular(18);
     return Material(
       color: Colors.transparent,
@@ -761,7 +766,7 @@ class _DeadlineSortPopover extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final opt in _options)
+                  for (final opt in options)
                     _SortOptionTile(
                       label: opt.label,
                       icon: opt.icon,
@@ -873,7 +878,7 @@ class _DeadlineViewSegmentedBar extends StatelessWidget {
             Expanded(
               child: _SegmentItem(
                 key: const ValueKey<String>('deadline_view_list_btn'),
-                label: 'Daftar',
+                label: context.l10n.viewList,
                 selected: mode == _DeadlineViewMode.list,
                 reducedMotion: reducedMotion,
                 onTap: () => onChanged(_DeadlineViewMode.list),
@@ -883,7 +888,7 @@ class _DeadlineViewSegmentedBar extends StatelessWidget {
             Expanded(
               child: _SegmentItem(
                 key: const ValueKey<String>('deadline_view_calendar_btn'),
-                label: 'Kalender',
+                label: context.l10n.viewCalendar,
                 selected: mode == _DeadlineViewMode.calendar,
                 reducedMotion: reducedMotion,
                 onTap: () => onChanged(_DeadlineViewMode.calendar),
@@ -965,20 +970,22 @@ String formatCountdown(
   required bool isSubmitted,
   bool isManualDone = false,
   String? submissionStatus,
+  AppStrings? l10n,
 }) {
+  final s = l10n ?? AppStrings.current;
   if (isSubmitted) {
-    return submissionStatus == 'Ditutup' ? 'Ditutup' : 'Sudah dikumpulkan';
+    return submissionStatus == 'Ditutup' ? s.statusClosed : s.statusSubmitted;
   }
-  if (isManualDone) return 'Ditandai selesai';
+  if (isManualDone) return s.statusMarkedDone;
   final diff = dueMs - nowMs;
-  if (diff <= 0) return 'Sudah lewat batas waktu';
+  if (diff <= 0) return s.statusOverdue;
   final hours = diff ~/ 3600000;
   final mins = (diff % 3600000) ~/ 60000;
   if (hours >= 24) {
     final days = hours ~/ 24;
     final remH = hours % 24;
-    return 'Sisa ${days}h ${remH}j';
+    return s.countdownRemainingDays(days, remH);
   }
-  if (hours > 0) return 'Sisa ${hours}j ${mins}m';
-  return 'Sisa ${mins}m';
+  if (hours > 0) return s.countdownRemainingHours(hours, mins);
+  return s.countdownRemainingMins(mins);
 }

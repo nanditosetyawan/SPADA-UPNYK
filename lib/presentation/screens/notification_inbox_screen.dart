@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/skeleton_cascade_switcher.dart';
 import '../../data/models/notification_inbox_item.dart';
 import '../../data/models/site_profile.dart';
 import '../providers/academic_provider.dart';
@@ -64,13 +66,14 @@ class _NotificationInboxScreenState
             includeMessageHistory: true,
           );
       if (!mounted) return;
+      final l10n = context.l10n;
       ref.invalidate(notificationInboxProvider(widget.site.id));
       ref.invalidate(unreadInboxCountProvider(widget.site.id));
       if (!res.ok) {
         setState(() {
           _statusMessage = res.authExpired
-              ? 'Sesi SPADA kedaluwarsa. Masuk ulang untuk menyegarkan notifikasi resmi.'
-              : (res.errorMessage ?? 'Gagal menyegarkan notifikasi SPADA.');
+              ? l10n.inboxExpiredSnack
+              : (res.errorMessage ?? l10n.inboxRefreshFailedSnack);
         });
       }
     } finally {
@@ -185,6 +188,7 @@ class _NotificationInboxScreenState
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final inboxAsync = ref.watch(notificationInboxProvider(widget.site.id));
     final busy = inboxAsync.isLoading || _syncing;
 
@@ -193,11 +197,11 @@ class _NotificationInboxScreenState
       body: Column(
         children: [
           SoftSubPageHeader(
-            title: 'Kotak Notifikasi',
+            title: l10n.notifInboxLabel,
             subtitle: widget.site.name,
             trailing: SoftCircleIconButton(
               icon: AppIcons.sync,
-              tooltip: 'Muat ulang notifikasi dari SPADA',
+              tooltip: l10n.refreshInboxTooltip,
               busy: busy,
               spinWhenBusy: true,
               onPressed: busy ? null : _refreshOfficial,
@@ -216,136 +220,166 @@ class _NotificationInboxScreenState
             ),
           ),
           Expanded(
-            child: inboxAsync.when(
-              skipLoadingOnReload: true,
-              loading: () => const _InboxLoadingSkeleton(),
-              error: (err, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text('Gagal memuat notifikasi: $err'),
+            child: SkeletonCascadeSwitcher(
+              isLoading: inboxAsync.isLoading && !inboxAsync.hasValue,
+              skeleton: const _InboxLoadingSkeleton(),
+              child: inboxAsync.when(
+                skipLoadingOnReload: true,
+                loading: () => const _InboxLoadingSkeleton(),
+                error: (err, _) => StaggerCascadeItem(
+                  index: 0,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(l10n.failedLoadInbox('$err')),
+                    ),
+                  ),
                 ),
-              ),
-              data: (allItems) {
-                final unreadTotal = allItems.where((e) => !e.isRead).length;
-                final visible = _applyFilter(allItems);
+                data: (allItems) {
+                  final unreadTotal = allItems.where((e) => !e.isRead).length;
+                  final visible = _applyFilter(allItems);
+                  var cascadeIdx = 0;
 
-                return LayoutBuilder(
-                  builder: (context, viewport) {
-                    final screenSize = MediaQuery.sizeOf(context);
-                    final safePad = MediaQuery.paddingOf(context);
-                    final bottomPad = AppSpacing.subPageBottomPadding(context);
-                    final topUsed = (screenSize.height - viewport.maxHeight)
-                        .clamp(0.0, screenSize.height);
-                    final statusReserve = _statusMessage != null ? 68.0 : 0.0;
-                    final effectiveTop = topUsed + AppSpacing.xs + statusReserve;
-                    final fillH = (viewport.maxHeight -
-                            AppSpacing.xs -
-                            statusReserve -
-                            bottomPad)
-                        .clamp(0.0, screenSize.height);
-                    final desiredCenterY = safePad.top +
-                        (screenSize.height - safePad.top - safePad.bottom) *
-                            0.50;
-                    final maxEmptyComp = math.max<double>(0.0, fillH - 160.0);
-                    final emptyBottomCompensation = (fillH +
-                            2.0 * effectiveTop -
-                            2.0 * desiredCenterY)
-                        .clamp(0.0, maxEmptyComp);
+                  return LayoutBuilder(
+                    builder: (context, viewport) {
+                      final screenSize = MediaQuery.sizeOf(context);
+                      final safePad = MediaQuery.paddingOf(context);
+                      final bottomPad = AppSpacing.subPageBottomPadding(context);
+                      final topUsed = (screenSize.height - viewport.maxHeight)
+                          .clamp(0.0, screenSize.height);
+                      final statusReserve = _statusMessage != null ? 68.0 : 0.0;
+                      final effectiveTop = topUsed + AppSpacing.xs + statusReserve;
+                      final fillH = (viewport.maxHeight -
+                              AppSpacing.xs -
+                              statusReserve -
+                              bottomPad)
+                          .clamp(0.0, screenSize.height);
+                      final desiredCenterY = safePad.top +
+                          (screenSize.height - safePad.top - safePad.bottom) *
+                              0.50;
+                      final maxEmptyComp = math.max<double>(0.0, fillH - 160.0);
+                      final emptyBottomCompensation = (fillH +
+                              2.0 * effectiveTop -
+                              2.0 * desiredCenterY)
+                          .clamp(0.0, maxEmptyComp);
 
-                    return SoftBounceRefreshScrollView(
-                      handoffToHeaderSpinner: true,
-                      onRefresh: _refreshOfficial,
-                      padding: EdgeInsets.fromLTRB(
-                        AppSpacing.lg,
-                        AppSpacing.xs,
-                        AppSpacing.lg,
-                        bottomPad,
-                      ),
-                      children: [
-                        if (_statusMessage != null) ...[
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: p.warningBg,
-                              borderRadius: BorderRadius.circular(AppRadii.card),
-                              border: Border.all(
-                                color: p.deadlineBorderWarm,
-                                width: 1,
+                      return SoftBounceRefreshScrollView(
+                        handoffToHeaderSpinner: true,
+                        onRefresh: _refreshOfficial,
+                        padding: EdgeInsets.fromLTRB(
+                          AppSpacing.lg,
+                          AppSpacing.xs,
+                          AppSpacing.lg,
+                          bottomPad,
+                        ),
+                        children: [
+                          if (_statusMessage != null) ...[
+                            StaggerCascadeItem(
+                              key: const ValueKey<String>(
+                                'inbox_status_cascade',
                               ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Text(
-                                _statusMessage!,
-                                style: AppTextStyles.caption.copyWith(
-                                  color: p.warningFg,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                        if (visible.isNotEmpty && unreadTotal > 0) ...[
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(
-                                '$unreadTotal belum dibaca',
-                                style: AppTextStyles.sectionMetaTag.copyWith(
-                                  color: p.infoFg,
-                                ),
-                              ),
-                              TextButton(
-                                key: const ValueKey<String>(
-                                  'inbox_mark_all_read_btn',
-                                ),
-                                onPressed: _markAllRead,
-                                style: TextButton.styleFrom(
-                                  minimumSize: const Size(44, 36),
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
+                              index: cascadeIdx++,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: p.warningBg,
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadii.card),
+                                  border: Border.all(
+                                    color: p.deadlineBorderWarm,
+                                    width: 1,
                                   ),
                                 ),
-                                child: const Text('Tandai semua dibaca'),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Text(
+                                    _statusMessage!,
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: p.warningFg,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                        if (visible.isNotEmpty)
-                          for (final item in visible)
-                            _InboxItemCard(
-                              key: ValueKey<String>('inbox_card_${item.id}'),
-                              item: item,
-                              expanded: _expandedIds.contains(item.id),
-                              onToggleExpand: () {
-                                setState(() {
-                                  if (!_expandedIds.add(item.id)) {
-                                    _expandedIds.remove(item.id);
-                                  }
-                                });
-                              },
-                              onOpenDestination: () => _openItem(item),
-                              onMarkRead: () => _markItemRead(item),
                             ),
-                      ],
-                      fillRemaining: visible.isEmpty
-                          ? Padding(
-                              padding: EdgeInsets.only(
-                                bottom: emptyBottomCompensation,
+                            const SizedBox(height: 10),
+                          ],
+                          if (visible.isNotEmpty && unreadTotal > 0) ...[
+                            StaggerCascadeItem(
+                              key: const ValueKey<String>(
+                                'inbox_unread_header_cascade',
                               ),
-                              child: _EmptyInboxCard(filter: _filter),
-                            )
-                          : null,
-                    );
-                  },
-                );
-              },
+                              index: cascadeIdx++,
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    l10n.unreadCountText(unreadTotal),
+                                    style: AppTextStyles.sectionMetaTag.copyWith(
+                                      color: p.infoFg,
+                                    ),
+                                  ),
+                                  TextButton(
+                                    key: const ValueKey<String>(
+                                      'inbox_mark_all_read_btn',
+                                    ),
+                                    onPressed: _markAllRead,
+                                    style: TextButton.styleFrom(
+                                      minimumSize: const Size(44, 36),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                    ),
+                                    child: Text(l10n.markAllRead),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          if (visible.isNotEmpty)
+                            for (final item in visible)
+                              StaggerCascadeItem(
+                                key: ValueKey<String>(
+                                  'inbox_card_cascade_${item.id}',
+                                ),
+                                index: cascadeIdx++,
+                                child: _InboxItemCard(
+                                  key: ValueKey<String>('inbox_card_${item.id}'),
+                                  item: item,
+                                  expanded: _expandedIds.contains(item.id),
+                                  onToggleExpand: () {
+                                    setState(() {
+                                      if (!_expandedIds.add(item.id)) {
+                                        _expandedIds.remove(item.id);
+                                      }
+                                    });
+                                  },
+                                  onOpenDestination: () => _openItem(item),
+                                  onMarkRead: () => _markItemRead(item),
+                                ),
+                              ),
+                        ],
+                        fillRemaining: visible.isEmpty
+                            ? Padding(
+                                padding: EdgeInsets.only(
+                                  bottom: emptyBottomCompensation,
+                                ),
+                                child: StaggerCascadeItem(
+                                  index: cascadeIdx,
+                                  child: _EmptyInboxCard(filter: _filter),
+                                ),
+                              )
+                            : null,
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -366,6 +400,7 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return DecoratedBox(
@@ -381,7 +416,7 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
                 _buildSegment(
                   p: p,
                   key: const ValueKey<String>('inbox_filter_all'),
-                  label: 'Semua',
+                  label: l10n.all,
                   value: _InboxFilter.all,
                   reducedMotion: reducedMotion,
                 ),
@@ -389,7 +424,7 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
                 _buildSegment(
                   p: p,
                   key: const ValueKey<String>('inbox_filter_official'),
-                  label: 'Resmi SPADA',
+                  label: l10n.tabOfficialSpada,
                   value: _InboxFilter.official,
                   reducedMotion: reducedMotion,
                 ),
@@ -397,7 +432,7 @@ class _InboxFilterSegmentedBar extends StatelessWidget {
                 _buildSegment(
                   p: p,
                   key: const ValueKey<String>('inbox_filter_local'),
-                  label: 'Pengingat',
+                  label: l10n.tabReminders,
                   value: _InboxFilter.local,
                   reducedMotion: reducedMotion,
                 ),
@@ -588,7 +623,7 @@ class _InboxItemCardState extends State<_InboxItemCard>
       fontWeight: item.isRead ? FontWeight.w600 : FontWeight.w700,
       color: p.textPrimary,
     );
-    final timestampText = _formatShortTimestamp(item.createdAt);
+    final timestampText = _formatShortTimestamp(item.createdAt, context.l10n);
     final timestampStyle = AppTextStyles.sectionMetaTag.copyWith(
       fontSize: 10.5,
       color: p.textMuted,
@@ -874,16 +909,16 @@ class _InboxItemCardState extends State<_InboxItemCard>
           ),
       };
 
-  static String _formatShortTimestamp(int ms) {
+  static String _formatShortTimestamp(int ms, AppStrings l10n) {
     if (ms <= 0) return '';
     final dt = DateTime.fromMillisecondsSinceEpoch(ms);
     final diff = DateTime.now().difference(dt);
-    if (diff.inMinutes >= 0 && diff.inMinutes < 1) return 'Baru saja';
+    if (diff.inMinutes >= 0 && diff.inMinutes < 1) return l10n.timeJustNow;
     if (diff.inMinutes >= 1 && diff.inMinutes < 60) {
-      return '${diff.inMinutes} mnt lalu';
+      return l10n.timeMinutesAgo(diff.inMinutes);
     }
     if (diff.inHours >= 1 && diff.inHours < 24) {
-      return '${diff.inHours} jam lalu';
+      return l10n.timeHoursAgo(diff.inHours);
     }
     final hh = dt.hour.toString().padLeft(2, '0');
     final mm = dt.minute.toString().padLeft(2, '0');
@@ -899,13 +934,11 @@ class _EmptyInboxCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final msg = switch (filter) {
-      _InboxFilter.all =>
-        'Belum ada riwayat notifikasi masuk. Tarik ke bawah untuk memeriksa lonceng SPADA.',
-      _InboxFilter.official =>
-        'Belum ada notifikasi resmi SPADA (tanda terima tugas, forum, atau nilai).',
-      _InboxFilter.local =>
-        'Belum ada riwayat pengingat deadline, materi baru, atau presensi dari aplikasi.',
+      _InboxFilter.all => l10n.emptyInboxAll,
+      _InboxFilter.official => l10n.emptyInboxOfficial,
+      _InboxFilter.local => l10n.emptyInboxReminders,
     };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),

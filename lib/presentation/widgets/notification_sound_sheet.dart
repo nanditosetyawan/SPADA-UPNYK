@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/notification_channels.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/notifications/custom_sound_channel.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../../core/theme/app_tokens.dart';
@@ -162,13 +163,14 @@ class _NotificationSoundSettingsSheetState
   Future<void> _pickGlobalSound() async {
     await _stopAnyPreview();
     if (!mounted) return;
+    final l10n = context.l10n;
     final res = await showCategorySoundPickerSheet(
       context,
       ref,
       currentSound: _config.globalNotifSound ?? NotificationChannels.soundDefault,
-      title: 'Setel Suara',
+      title: l10n.setSoundLabel,
       allowReset: _config.globalNotifSound != null,
-      resetLabel: 'Gunakan bawaan masing-masing kategori',
+      resetLabel: l10n.useCategoryDefaults,
     );
     if (res == null || !mounted) return;
     await _refreshLabels();
@@ -190,11 +192,12 @@ class _NotificationSoundSettingsSheetState
     }
     final override = _overrideOf(kind);
     final effective = _resolvedOf(kind);
+    final l10n = context.l10n;
     final title = switch (kind) {
-      _NotifCategoryKind.material => 'Suara Materi Baru Masuk',
-      _NotifCategoryKind.deadlineSoon => 'Suara H-5 Jam Sebelum Deadline',
-      _NotifCategoryKind.deadlineClosed => 'Suara Deadline Ditutup',
-      _NotifCategoryKind.attendance => 'Suara Jam Presensi Matkul',
+      _NotifCategoryKind.material => l10n.pickMaterialSoundTitle,
+      _NotifCategoryKind.deadlineSoon => l10n.pickDeadlineSoonSoundTitle,
+      _NotifCategoryKind.deadlineClosed => l10n.pickDeadlineClosedSoundTitle,
+      _NotifCategoryKind.attendance => l10n.pickAttendanceSoundTitle,
     };
     final res = await showCategorySoundPickerSheet(
       context,
@@ -202,7 +205,7 @@ class _NotificationSoundSettingsSheetState
       currentSound: effective,
       title: title,
       allowReset: override != null,
-      resetLabel: 'Ikuti Setel Suara',
+      resetLabel: l10n.followGlobalSound,
     );
     if (res == null) {
       if (mounted &&
@@ -251,7 +254,7 @@ class _NotificationSoundSettingsSheetState
         _NotifCategoryKind.attendance => _config.resolveAttendanceSound(),
       };
 
-  String _subtitleOf(_NotifCategoryKind kind) {
+  String _subtitleOf(_NotifCategoryKind kind, AppStrings l10n) {
     final override = _overrideOf(kind);
     if (override != null) {
       return NotificationChannels.displaySoundLabel(
@@ -265,7 +268,7 @@ class _NotificationSoundSettingsSheetState
         global,
         customLabels: _customLabels,
       );
-      return 'Ikuti Setel Suara ($label)';
+      return l10n.followGlobalSoundNamed(label);
     }
     return NotificationChannels.displaySoundLabel(
       _resolvedOf(kind),
@@ -296,7 +299,7 @@ class _NotificationSoundSettingsSheetState
     if (!ok) {
       setState(() => _playingKey = null);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Audio tidak dapat diputar.')),
+        SnackBar(content: Text(context.l10n.cannotPlayAudio)),
       );
     }
   }
@@ -317,10 +320,11 @@ class _NotificationSoundSettingsSheetState
         cachedDndGranted: s.urgentDndPolicyGrantedCached,
       );
     });
+    final l10n = context.l10n;
     Navigator.pop(context);
     messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Notifikasi uji akan muncul dalam 5 detik.'),
+      SnackBar(
+        content: Text(l10n.delayedTestQueuedSnack),
       ),
     );
     unawaited(
@@ -329,8 +333,8 @@ class _NotificationSoundSettingsSheetState
           id: nid,
           kind: 'deadline',
           soundResourceName: testSound,
-          title: 'Pengingat Tunda 5 Detik · SPADA',
-          body: 'Notifikasi tetap masuk meski layar atau aplikasi terkunci.',
+          title: l10n.delayedTestTitle,
+          body: l10n.delayedTestBody,
           siteId: siteId,
           targetUrl: targetUrl,
         );
@@ -341,9 +345,10 @@ class _NotificationSoundSettingsSheetState
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l10n = context.l10n;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final globalTitle = _config.globalNotifSound == null
-        ? 'Setel Suara'
+        ? l10n.setSoundLabel
         : NotificationChannels.displaySoundLabel(
             _config.globalNotifSound,
             customLabels: _customLabels,
@@ -369,7 +374,7 @@ class _NotificationSoundSettingsSheetState
           ),
           const SizedBox(height: 18),
           Text(
-            'Notifikasi',
+            l10n.notificationsRowTitle,
             style: AppTextStyles.sectionHeading.copyWith(color: p.textPrimary),
           ),
           const SizedBox(height: 14),
@@ -407,8 +412,8 @@ class _NotificationSoundSettingsSheetState
                       onPressed: _pickGlobalSound,
                       child: Text(
                         _config.globalNotifSound == null
-                            ? 'Pilih File'
-                            : 'Ubah',
+                            ? l10n.chooseFileBtn
+                            : l10n.changeBtn,
                       ),
                     ),
                   ],
@@ -422,8 +427,8 @@ class _NotificationSoundSettingsSheetState
             child: _CategorySoundRow(
               icon: AppIcons.document,
               badgeColor: p.accentBlue,
-              title: 'Materi Baru Masuk',
-              subtitle: _subtitleOf(_NotifCategoryKind.material),
+              title: l10n.soundMaterialTitle,
+              subtitle: _subtitleOf(_NotifCategoryKind.material, l10n),
               hasOwnSound: _overrideOf(_NotifCategoryKind.material) != null,
               playing: _playingKey == _NotifCategoryKind.material.name,
               onTap: () => _pickCategorySound(_NotifCategoryKind.material),
@@ -434,8 +439,8 @@ class _NotificationSoundSettingsSheetState
           _CategorySoundRow(
             icon: AppIcons.clock,
             badgeColor: p.accentPink,
-            title: 'H-5 Jam Sebelum Deadline',
-            subtitle: _subtitleOf(_NotifCategoryKind.deadlineSoon),
+            title: l10n.soundDeadlineSoonTitle,
+            subtitle: _subtitleOf(_NotifCategoryKind.deadlineSoon, l10n),
             hasOwnSound: _overrideOf(_NotifCategoryKind.deadlineSoon) != null,
             playing: _playingKey == _NotifCategoryKind.deadlineSoon.name,
             onTap: () => _pickCategorySound(_NotifCategoryKind.deadlineSoon),
@@ -445,8 +450,8 @@ class _NotificationSoundSettingsSheetState
           _CategorySoundRow(
             icon: AppIcons.warning,
             badgeColor: p.accentOrange,
-            title: 'Deadline Ditutup',
-            subtitle: _subtitleOf(_NotifCategoryKind.deadlineClosed),
+            title: l10n.soundDeadlineClosedTitle,
+            subtitle: _subtitleOf(_NotifCategoryKind.deadlineClosed, l10n),
             hasOwnSound: _overrideOf(_NotifCategoryKind.deadlineClosed) != null,
             playing: _playingKey == _NotifCategoryKind.deadlineClosed.name,
             onTap: () => _pickCategorySound(_NotifCategoryKind.deadlineClosed),
@@ -456,8 +461,8 @@ class _NotificationSoundSettingsSheetState
           _CategorySoundRow(
             icon: AppIcons.attendance,
             badgeColor: p.accentSky,
-            title: 'Jam Presensi Matkul',
-            subtitle: _subtitleOf(_NotifCategoryKind.attendance),
+            title: l10n.soundAttendanceTitle,
+            subtitle: _subtitleOf(_NotifCategoryKind.attendance, l10n),
             hasOwnSound: _overrideOf(_NotifCategoryKind.attendance) != null,
             playing: _playingKey == _NotifCategoryKind.attendance.name,
             onTap: () => _pickCategorySound(_NotifCategoryKind.attendance),
@@ -474,17 +479,17 @@ class _NotificationSoundSettingsSheetState
               iconSize: 17,
             ),
             title: Text(
-              'Volume 100%',
+              l10n.maxVolumeLabel,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
             ),
             subtitle: Text(
               !_config.urgentForceMaxVolume
-                  ? 'Nonaktif · mengikuti volume HP'
+                  ? l10n.maxVolumeDisabledSub
                   : (_canOverrideUrgentVolume
-                      ? 'Aktif · volume 100% & tembus Jangan Ganggu'
-                      : 'Mode 100% saat mendesak'),
+                      ? l10n.maxVolumeDndGrantedSub
+                      : l10n.maxVolumeUrgentSub),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.caption.copyWith(
@@ -512,11 +517,11 @@ class _NotificationSoundSettingsSheetState
               iconSize: 17,
             ),
             title: Text(
-              'Uji Notifikasi Tunda (5 detik lagi)',
+              l10n.testDelayedNotifTitle,
               style: AppTextStyles.cardTitle.copyWith(color: p.textPrimary),
             ),
             subtitle: Text(
-              'Tekan untuk uji coba',
+              l10n.testDelayedNotifSub,
               style: AppTextStyles.caption.copyWith(color: p.textSecondary),
             ),
             onTap: _triggerDelayedTest,
@@ -579,7 +584,9 @@ class _CategorySoundRow extends StatelessWidget {
       ),
       trailing: hasOwnSound
           ? IconButton(
-              tooltip: playing ? 'Jeda suara' : 'Putar suara',
+              tooltip: playing
+                  ? context.l10n.pauseAudioTooltip
+                  : context.l10n.playAudioTooltip,
               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               padding: EdgeInsets.zero,
               onPressed: onTogglePlay,

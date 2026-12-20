@@ -393,9 +393,9 @@ void main() {
       await tester.tap(find.text('Buka'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Volume 100% saat Mendesak'), findsOneWidget);
+      expect(find.text('Volume 100%'), findsOneWidget);
       expect(
-        find.text('Mode normal 100% · ketuk untuk izin DND'),
+        find.text('Mode 100% saat mendesak'),
         findsOneWidget,
       );
 
@@ -413,7 +413,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(vault.config.urgentForceMaxVolume, isFalse);
       expect(
-        find.text('Nonaktif · mengikuti volume HP saat ini'),
+        find.text('Nonaktif · mengikuti volume HP'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
