@@ -55,15 +55,17 @@ class WatchdogService {
   static const String cmdResetCircuitBreaker = 'resetCircuitBreaker';
   static const String cmdSyncAcademic = 'syncAcademic';
 
-  static Future<void> configure() async {
+  static Future<void> configure({bool autoStartOnBoot = true}) async {
     try {
       await LocalNotificationService.instance.ensureBaseChannels();
+    } catch (_) {}
+    try {
       final service = FlutterBackgroundService();
       await service.configure(
         androidConfiguration: AndroidConfiguration(
           onStart: onStart,
           autoStart: false,
-          autoStartOnBoot: true,
+          autoStartOnBoot: autoStartOnBoot,
           isForegroundMode: true,
           notificationChannelId: NotificationChannels.serviceChannelId,
           initialNotificationTitle: AppStrings.current.bgServiceActiveTitle,
@@ -88,6 +90,8 @@ class WatchdogService {
   static Future<bool> start() async {
     try {
       await LocalNotificationService.instance.ensureBaseChannels();
+    } catch (_) {}
+    try {
       return await FlutterBackgroundService().startService();
     } catch (_) {
       return false;
@@ -127,7 +131,8 @@ class WatchdogService {
   static Future<bool> isRunning() async {
     try {
       return await FlutterBackgroundService().isRunning();
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('WatchdogService.start err: $e\n$st');
       return false;
     }
   }
@@ -243,13 +248,26 @@ class WatchdogService {
 
     final db = AppDatabase();
     final vault = SecureVaultService();
-    // Penjaga Ganda Anti-Bocor Mesin: bila konfigurasi saat ini adalah Hemat/Sedang
-    // (ecoSleep), segera matikan Foreground Service agar tidak pernah berjalan ganda
-    // (mis. pasca reboot OS atau perpindahan mode Cepat/Agresif -> Hemat).
+    var earlyStopRequested = false;
+    var disposed = false;
+
+    service.on(cmdStopService).listen((_) async {
+      earlyStopRequested = true;
+      if (disposed) {
+        await service.stopSelf();
+      }
+    });
+
+    // Penjaga Ganda Anti-Bocor Mesin: bila konfigurasi saat ini bukan
+    // foreground (Hemat/Sedang) atau sakelar Auto-Cek Latar sudah OFF, segera
+    // matikan Foreground Service agar tidak pernah berjalan diam-diam.
     try {
       vault.clearMemoryCache();
       final bootSec = await vault.readSecurityConfig();
-      if (bootSec.engineMode != WatchdogEngineMode.foreground) {
+      if (bootSec.engineMode != WatchdogEngineMode.foreground ||
+          !bootSec.isAutoSyncEnabled ||
+          earlyStopRequested) {
+        disposed = true;
         await service.stopSelf();
         return;
       }
@@ -349,7 +367,6 @@ class WatchdogService {
     var batteryMode = WatchdogBatteryMode.saver;
     var isOnMobileData = false;
     int? lastHeartbeatAt;
-    var disposed = false;
 
     bool detectMobile(List<ConnectivityResult> list) =>
         list.contains(ConnectivityResult.mobile) &&
@@ -394,7 +411,8 @@ class WatchdogService {
       } catch (_) {}
     }
 
-    void emitStatus(String message, {int? siteCount}) {
+    void emitStatus(String message, {int? siteCount, bool allowStopped = false}) {
+      if (disposed && !allowStopped) return;
       service.invoke(eventStatusUpdate, <String, dynamic>{
         'running': !disposed,
         'activeSiteCount': siteCount ?? runners.length,
@@ -589,12 +607,18 @@ class WatchdogService {
       try {
         final sec = await vault.readSecurityConfig();
         AppStrings.setCurrent(sec.language);
-        if (sec.engineMode != WatchdogEngineMode.foreground) {
+        if (sec.engineMode != WatchdogEngineMode.foreground ||
+            !sec.isAutoSyncEnabled ||
+            earlyStopRequested) {
           disposed = true;
           await netMonitor.stop();
           await poller.dispose();
           sharedDio.close(force: true);
-          emitStatus(AppStrings.current.bgSwitchedEco, siteCount: 0);
+          emitStatus(
+            AppStrings.current.bgSwitchedEco,
+            siteCount: 0,
+            allowStopped: true,
+          );
           await service.stopSelf();
           return;
         }
@@ -712,11 +736,23 @@ class WatchdogService {
       await poller.dispose();
       sharedDio.close(force: true);
       // Jangan memanggil db.close() agar Main UI Isolate tidak terkena database_closed.
-      emitStatus(AppStrings.current.bgServiceStopped, siteCount: 0);
+      emitStatus(
+        AppStrings.current.bgServiceStopped,
+        siteCount: 0,
+        allowStopped: true,
+      );
       await service.stopSelf();
     });
 
+    if (earlyStopRequested) {
+      disposed = true;
+      sharedDio.close(force: true);
+      await service.stopSelf();
+      return;
+    }
+
     await startLoops();
+    if (disposed) return;
     await netMonitor.start(handleNetworkSwitch);
   }
 }
@@ -773,7 +809,8 @@ class _SiteLoopRunner {
     vault.clearMemoryCache();
     try {
       final sec = await vault.readSecurityConfig();
-      if (sec.engineMode != WatchdogEngineMode.foreground) {
+      if (sec.engineMode != WatchdogEngineMode.foreground ||
+          !sec.isAutoSyncEnabled) {
         await onSwitchedToEcoSleep();
         return false;
       }
@@ -796,7 +833,8 @@ class _SiteLoopRunner {
           hasWsToken ||
           latestSite.authStatus == AuthStatus.active ||
           hasCreds;
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('WatchdogService.start err: $e\n$st');
       return false;
     }
   }

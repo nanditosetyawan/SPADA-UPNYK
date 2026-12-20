@@ -26,7 +26,8 @@ class EcoSchedulerStatus {
   final String? lastResult;
   final bool jobRunning;
 
-  bool get isActive => scheduled || enabledPref || jobRunning;
+  bool get isActive =>
+      !explicitlyStopped && (scheduled || enabledPref || jobRunning);
 
   factory EcoSchedulerStatus.fromMap(Map<Object?, Object?> map) {
     return EcoSchedulerStatus(

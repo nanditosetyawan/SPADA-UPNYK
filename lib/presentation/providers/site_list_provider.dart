@@ -32,7 +32,7 @@ class SiteListNotifier extends AsyncNotifier<List<SiteProfile>> {
           final status = await scheduler.getStatus();
           // Jangan pernah menyalakan Auto-Cek Latar sebelum user menyalakannya
           // sendiri di Setting atau menekan Skip pada tutorial.
-          if (cfg.autoSyncConfigured && !status.explicitlyStopped) {
+          if (cfg.isAutoSyncEnabled && !status.explicitlyStopped) {
             await scheduler.schedulePeriodic(
               intervalMinutes: WatchdogService.resolveEcoJobIntervalMinutes(
                 cfg.batteryMode,

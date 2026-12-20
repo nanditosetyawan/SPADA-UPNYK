@@ -93,7 +93,9 @@ Future<void> main() async {
     AppStrings.setCurrent(cfg.language);
     unawaited(const ThemeChannel().setDarkMode(cfg.isDarkMode));
     if (cfg.engineMode == WatchdogEngineMode.foreground) {
-      await WatchdogService.configure();
+      await WatchdogService.configure(
+        autoStartOnBoot: cfg.isAutoSyncEnabled,
+      );
     }
   } catch (_) {}
 

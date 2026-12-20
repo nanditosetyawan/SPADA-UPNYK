@@ -132,9 +132,11 @@ class BackgroundSyncRunner {
       vault.clearMemoryCache();
       final config = await vault.readSecurityConfig();
       AppStrings.setCurrent(config.language);
-      if (config.engineMode != WatchdogEngineMode.ecoSleep) {
+      if (config.engineMode != WatchdogEngineMode.ecoSleep ||
+          !config.isAutoSyncEnabled) {
         // Penjaga Ganda Anti-Bocor Mesin: saat pengguna memilih Cepat (10m)
-        // atau Agresif (5m), JobScheduler tidak boleh ikut menembak SPADA.
+        // / Agresif (5m) atau mematikan Auto-Cek Latar, JobScheduler tidak boleh
+        // menembak SPADA.
         return (
           summary: AppStrings.current.bgJobSkippedActiveMode,
           nextWakeAtMs: 0,

@@ -143,6 +143,7 @@ class AppSecurityConfig {
     this.preLoginTutorialDone = false,
     this.postLoginTutorialDone = false,
     this.autoSyncConfigured = false,
+    this.autoSyncEnabled,
   });
 
   final bool biometricEnabled;
@@ -203,6 +204,13 @@ class AppSecurityConfig {
   /// Menandai apakah Auto-Cek Latar sudah dikonfigurasi oleh user/tutorial
   /// sehingga aplikasi baru selalu memulai sakelar dalam keadaan OFF.
   final bool autoSyncConfigured;
+
+  /// Status ON/OFF eksplisit Auto-Cek Latar. Jika `null` (data versi lama),
+  /// mengikuti [autoSyncConfigured] agar pengguna lama tidak terputus dan
+  /// pengguna baru tetap memulai dalam kondisi OFF.
+  final bool? autoSyncEnabled;
+
+  bool get isAutoSyncEnabled => autoSyncEnabled ?? autoSyncConfigured;
 
   static String? _validSoundOrNull(Object? raw) {
     final s = raw?.toString().trim();
@@ -280,6 +288,7 @@ class AppSecurityConfig {
       postLoginTutorialDone: map['postLoginTutorialDone'] as bool? ?? false,
       autoSyncConfigured: map['autoSyncConfigured'] as bool? ??
           (map['postLoginTutorialDone'] as bool? ?? false),
+      autoSyncEnabled: map['autoSyncEnabled'] as bool?,
     );
   }
 
@@ -312,6 +321,7 @@ class AppSecurityConfig {
         'preLoginTutorialDone': preLoginTutorialDone,
         'postLoginTutorialDone': postLoginTutorialDone,
         'autoSyncConfigured': autoSyncConfigured,
+        if (autoSyncEnabled != null) 'autoSyncEnabled': autoSyncEnabled,
       };
 
   AppSecurityConfig copyWith({
@@ -339,6 +349,7 @@ class AppSecurityConfig {
     bool? preLoginTutorialDone,
     bool? postLoginTutorialDone,
     bool? autoSyncConfigured,
+    Object? autoSyncEnabled = _unset,
   }) {
     return AppSecurityConfig(
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
@@ -385,6 +396,9 @@ class AppSecurityConfig {
       postLoginTutorialDone:
           postLoginTutorialDone ?? this.postLoginTutorialDone,
       autoSyncConfigured: autoSyncConfigured ?? this.autoSyncConfigured,
+      autoSyncEnabled: identical(autoSyncEnabled, _unset)
+          ? this.autoSyncEnabled
+          : autoSyncEnabled as bool?,
     );
   }
 
@@ -517,7 +531,7 @@ class SecureVaultService {
 
   // --- Konfigurasi keamanan aplikasi ---
 
-  Future<void> _securityConfigQueue = Future<void>.value();
+  Future<void>? _securityConfigQueue;
 
   Future<AppSecurityConfig> readSecurityConfig() async {
     final map = await _readJson(_securityConfigKey);
@@ -533,16 +547,32 @@ class SecureVaultService {
     AppSecurityConfig Function(AppSecurityConfig current) transform,
   ) {
     final completer = Completer<AppSecurityConfig>();
-    _securityConfigQueue = _securityConfigQueue.catchError((_) {}).then((_) async {
+    Future<void> runStep() async {
       try {
         final cur = await readSecurityConfig();
         final next = transform(cur);
         await writeSecurityConfig(next);
-        completer.complete(next);
+        if (!completer.isCompleted) {
+          completer.complete(next);
+        }
       } catch (e, st) {
-        completer.completeError(e, st);
+        if (!completer.isCompleted) {
+          completer.completeError(e, st);
+        }
+      }
+    }
+
+    final prev = _securityConfigQueue;
+    final current = prev == null
+        ? Future<void>.sync(runStep)
+        : prev.catchError((_) {}).then((_) => runStep());
+    late final Future<void> tracked;
+    tracked = current.whenComplete(() {
+      if (identical(_securityConfigQueue, tracked)) {
+        _securityConfigQueue = null;
       }
     });
+    _securityConfigQueue = tracked;
     return completer.future;
   }
 

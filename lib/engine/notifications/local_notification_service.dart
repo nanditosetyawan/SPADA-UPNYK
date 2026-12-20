@@ -118,9 +118,14 @@ class LocalNotificationService implements NotificationDispatcher {
   /// tanpa menambah `largeIcon` ganda di sisi kanan notifikasi.
   Future<void> refreshAppIcon({String? iconId}) async {}
 
-  AndroidFlutterLocalNotificationsPlugin? get _android =>
-      _plugin.resolvePlatformSpecificImplementation<
+  AndroidFlutterLocalNotificationsPlugin? get _android {
+    try {
+      return _plugin.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Inisialisasi plugin dan daftarkan kanal sistem bawaan.
   Future<void> initialize({
