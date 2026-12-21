@@ -80,6 +80,9 @@ class AcademicRepository {
   final AppDatabase _database;
   final Uuid _uuid;
 
+  bool get hasOpenDatabase => _database.isOpen;
+  String? get openDatabaseDirectory => _database.databaseDirectory;
+
   String newId() => _uuid.v4();
 
   // --- Mata Kuliah & Pergantian Semester ---

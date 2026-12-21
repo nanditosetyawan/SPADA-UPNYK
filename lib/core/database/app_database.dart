@@ -19,6 +19,18 @@ class AppDatabase {
   Database? _db;
   Future<Database>? _opening;
 
+  bool get isOpen => _db?.isOpen ?? false;
+
+  String? get databaseDirectory {
+    final db = _db;
+    if (db == null || !db.isOpen) return null;
+    try {
+      return p.dirname(db.path);
+    } catch (_) {
+      return null;
+    }
+  }
+
   static const String tableSiteProfiles = 'site_profiles';
   static const String tableNotificationRules = 'notification_rules';
   static const String tableSeenNotifications = 'seen_notifications';

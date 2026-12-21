@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_deadline_label">SPADA: Deadline Prioritas</string>
+    <string name="widget_deadline_desc">Pantau dan gulir daftar tugas serta kuis aktif SPADA paling mendesak langsung dari layar utama.</string>
+    <string name="widget_schedule_label">SPADA: Jadwal &amp; Presensi</string>
+    <string name="widget_schedule_desc">Lihat dan gulir jadwal kuliah hari ini lengkap dengan pintasan presensi terbuka.</string>
+    <string name="widget_summary_label">SPADA: Presensi</string>
+    <string name="widget_summary_desc">Ringkasan grafis persentase kehadiran kuliah dan indikator level presensi SPADA.</string>
+</resources>

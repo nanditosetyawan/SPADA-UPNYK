@@ -10,6 +10,7 @@ import 'core/l10n/app_strings.dart';
 import 'core/security/secure_vault_service.dart';
 import 'core/theme/app_tokens.dart';
 import 'core/utils/app_icon_channel.dart';
+import 'core/utils/widget_bridge_channel.dart';
 import 'engine/notifications/local_notification_service.dart';
 import 'presentation/providers/app_providers.dart';
 import 'presentation/providers/service_status_provider.dart';
@@ -18,6 +19,8 @@ import 'presentation/providers/tutorial_provider.dart';
 import 'presentation/screens/app_shell.dart';
 import 'presentation/screens/auth_lock_screen.dart';
 import 'presentation/screens/browser_screen.dart';
+import 'presentation/screens/course_detail_screen.dart';
+import 'presentation/screens/courses_screen.dart';
 import 'presentation/screens/terms_screen.dart';
 import 'presentation/widgets/interactive_tutorial_overlay.dart';
 import 'presentation/widgets/spada_sync_dialog.dart';
@@ -38,7 +41,11 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
   final ValueNotifier<double> _splashExitProgress = ValueNotifier<double>(1.0);
   DateTime? _pausedAt;
   ({String siteId, String? targetUrl, String? action})? _pendingDeepLink;
+  WidgetLaunchAction? _pendingWidgetAction;
+  bool _openingWidgetAction = false;
+  WidgetBridgeChannel? _widgetBridge;
   bool _startupPermissionsChecked = false;
+  bool _relockCheckPending = false;
   late bool _isUiForeground;
   late bool _splashActive;
   bool _splashExiting = false;
@@ -48,6 +55,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
   @override
   void initState() {
     super.initState();
+    _widgetBridge = ref.read(widgetBridgeProvider);
     _splashActive = ref.read(startupSplashEnabledProvider);
     _tutorialObserver = TutorialNavigatorObserver(
       (isRoot) => ref.read(tutorialProvider.notifier).setRootRouteActive(isRoot),
@@ -70,6 +78,13 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       // Lingkungan uji / non-Android tetap berjalan.
     }
     await _initNotifications();
+    _widgetBridge?.setActionHandler(_onWidgetAction);
+    try {
+      final initialWidgetAction = await _widgetBridge?.getInitialAction();
+      if (initialWidgetAction != null && mounted) {
+        _onWidgetAction(initialWidgetAction);
+      }
+    } catch (_) {}
     if (loadedConfig?.termsAccepted == true) {
       _scheduleStartupPermissionCheck();
     }
@@ -115,12 +130,33 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
     if (link == null || !mounted) return;
     final termsReady =
         ref.read(appSecurityConfigProvider).value?.termsAccepted ?? false;
-    if (!termsReady || ref.read(appLockProvider) || _splashActive) {
+    if (!termsReady ||
+        ref.read(appLockProvider) ||
+        _splashActive ||
+        _relockCheckPending) {
       // Tunda sampai Splash, S&K, dan kunci biometrik selesai.
       _pendingDeepLink = link;
       return;
     }
     unawaited(_openDeepLink(link));
+  }
+
+  void _flushPendingDeepLinkIfReady() {
+    if (!mounted ||
+        !_isUiForeground ||
+        _pausedAt != null ||
+        _splashActive ||
+        _relockCheckPending) {
+      return;
+    }
+    final termsReady =
+        ref.read(appSecurityConfigProvider).value?.termsAccepted ?? false;
+    final pending = _pendingDeepLink;
+    if (!termsReady || ref.read(appLockProvider) || pending == null) {
+      return;
+    }
+    _pendingDeepLink = null;
+    unawaited(_openDeepLink(pending));
   }
 
   Future<void> _openDeepLink(
@@ -142,8 +178,91 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
     );
   }
 
+  void _onWidgetAction(WidgetLaunchAction action) {
+    if (!mounted) return;
+    _pendingWidgetAction = action;
+    _flushPendingWidgetActionIfReady();
+  }
+
+  void _flushPendingWidgetActionIfReady() {
+    if (!mounted ||
+        _openingWidgetAction ||
+        !_isUiForeground ||
+        _pausedAt != null ||
+        _splashActive ||
+        _relockCheckPending) {
+      return;
+    }
+    final termsReady =
+        ref.read(appSecurityConfigProvider).value?.termsAccepted ?? false;
+    if (!termsReady || ref.read(appLockProvider)) {
+      return;
+    }
+    final pending = _pendingWidgetAction;
+    if (pending == null) return;
+    _pendingWidgetAction = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_openWidgetAction(pending));
+    });
+  }
+
+  Future<void> _openWidgetAction(WidgetLaunchAction action) async {
+    if (_openingWidgetAction || !mounted) return;
+    _openingWidgetAction = true;
+    try {
+      _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+      final site = await ref.read(spadaSiteProvider.future);
+      if (!mounted) return;
+      final account = await ref.read(spadaAccountProvider.future).catchError(
+            (_) => SpadaAccountSnapshot(site: site, isLoggedIn: false),
+          );
+      if (!mounted) return;
+
+      switch (action.action) {
+        case 'open_attendance':
+          ref.read(spadaTabProvider.notifier).select(1);
+          break;
+        case 'open_deadlines':
+          ref.read(spadaTabProvider.notifier).select(0);
+          if (!account.isLoggedIn) break;
+          _navigatorKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => CoursesScreen(site: site, initialTab: 1),
+            ),
+          );
+          break;
+        case 'open_course':
+          ref.read(spadaTabProvider.notifier).select(0);
+          final cid = action.courseId;
+          if (!account.isLoggedIn || cid == null || cid.isEmpty) break;
+          final course = await ref
+              .read(academicRepositoryProvider)
+              .getCourseById(cid)
+              .catchError((_) => null);
+          if (!mounted || course == null) break;
+          _navigatorKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => CourseDetailScreen(
+                site: site,
+                courseId: course.id,
+              ),
+            ),
+          );
+          break;
+        case 'open_home':
+        default:
+          ref.read(spadaTabProvider.notifier).select(0);
+          break;
+      }
+    } catch (_) {
+    } finally {
+      _openingWidgetAction = false;
+    }
+  }
+
   @override
   void dispose() {
+    _widgetBridge?.setActionHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     _splashExitProgress.dispose();
     super.dispose();
@@ -151,6 +270,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
     final activeNow = state == AppLifecycleState.resumed;
     if (_isUiForeground != activeNow && mounted) {
       setState(() => _isUiForeground = activeNow);
@@ -180,11 +300,14 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       }
       if (!locked) {
         if (pausedAt != null) {
+          _relockCheckPending = true;
           unawaited(_relockIfNeeded(pausedAt));
         } else {
           unawaited(
             _persistLastUnlockedAt(ref.read(secureVaultProvider).nowMs()),
           );
+          _flushPendingDeepLinkIfReady();
+          _flushPendingWidgetActionIfReady();
         }
       }
     }
@@ -199,29 +322,42 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
   }
 
   Future<void> _relockIfNeeded(DateTime pausedAt) async {
-    final vault = ref.read(secureVaultProvider);
-    final config = await vault.readSecurityConfig();
-    if (!config.biometricEnabled) return;
-    if (!mounted || ref.read(appLockProvider)) return;
-    final nowMs = vault.nowMs();
-    final awayMs = nowMs - pausedAt.millisecondsSinceEpoch;
-    final timeoutMs = config.autoLockTimeoutSec * 1000;
-    if (awayMs < 0 || awayMs >= timeoutMs) {
-      try {
-        await vault.clearLastUnlockedAtMs();
-      } catch (_) {}
-      vault.clearMemoryCache();
-      if (!mounted) return;
-      if (ref.read(startupSplashEnabledProvider) && !_splashActive) {
-        setState(() {
-          _splashActive = true;
-          _splashExiting = false;
-          _splashEpoch++;
-        });
+    try {
+      final vault = ref.read(secureVaultProvider);
+      final config = await vault.readSecurityConfig();
+      if (!mounted || !_isUiForeground || _pausedAt != null) return;
+      if (!config.biometricEnabled) {
+        _relockCheckPending = false;
+        _flushPendingDeepLinkIfReady();
+        _flushPendingWidgetActionIfReady();
+        return;
       }
-      ref.read(appLockProvider.notifier).lock();
-    } else {
-      unawaited(_persistLastUnlockedAt(nowMs));
+      if (ref.read(appLockProvider)) return;
+      final nowMs = vault.nowMs();
+      final awayMs = nowMs - pausedAt.millisecondsSinceEpoch;
+      final timeoutMs = config.autoLockTimeoutSec * 1000;
+      if (awayMs < 0 || awayMs >= timeoutMs) {
+        try {
+          await vault.clearLastUnlockedAtMs();
+        } catch (_) {}
+        vault.clearMemoryCache();
+        if (!mounted || !_isUiForeground || _pausedAt != null) return;
+        if (ref.read(startupSplashEnabledProvider) && !_splashActive) {
+          setState(() {
+            _splashActive = true;
+            _splashExiting = false;
+            _splashEpoch++;
+          });
+        }
+        ref.read(appLockProvider.notifier).lock();
+      } else {
+        unawaited(_persistLastUnlockedAt(nowMs));
+        _relockCheckPending = false;
+        _flushPendingDeepLinkIfReady();
+        _flushPendingWidgetActionIfReady();
+      }
+    } finally {
+      _relockCheckPending = false;
     }
   }
 
@@ -292,6 +428,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       }
       if (termsReady && !locked) {
         _scheduleStartupPermissionCheck();
+        _flushPendingWidgetActionIfReady();
       }
     });
 
@@ -306,6 +443,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
       final wasAccepted = prev?.value?.termsAccepted ?? false;
       if (nowAccepted && !wasAccepted) {
         _scheduleStartupPermissionCheck();
+        _flushPendingWidgetActionIfReady();
         final pending = _pendingDeepLink;
         if (!ref.read(appLockProvider) && pending != null) {
           _pendingDeepLink = null;
@@ -487,6 +625,7 @@ class _WebVaultAppState extends ConsumerState<WebVaultApp>
                                 }
                                 if (termsReady && !lockedNow) {
                                   _scheduleStartupPermissionCheck();
+                                  _flushPendingWidgetActionIfReady();
                                 }
                               },
                             );

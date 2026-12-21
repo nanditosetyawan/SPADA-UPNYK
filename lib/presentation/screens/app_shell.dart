@@ -30,7 +30,13 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SpadaSyncSessionManager.isRunning.addListener(_syncListener);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncTutorialState());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncTutorialState();
+      final site = ref.read(spadaSiteProvider).asData?.value;
+      if (site != null) {
+        invalidateSpadaWidgets(ProviderScope.containerOf(context), site.id);
+      }
+    });
   }
 
   @override

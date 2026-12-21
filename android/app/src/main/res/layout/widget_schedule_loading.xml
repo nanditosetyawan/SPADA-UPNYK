@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/schedule_loading_root"
+    android:layout_width="match_parent"
+    android:layout_height="58dp"
+    android:background="@android:color/transparent"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="74dp">
+
+    <TextView
+        android:id="@+id/schedule_loading_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/plus_jakarta_sans_medium"
+        android:text="..."
+        android:textColor="#64748B"
+        android:textSize="12sp" />
+</LinearLayout>

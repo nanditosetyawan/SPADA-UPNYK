@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="512dp"
+    android:height="512dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+
+    <!-- Wide silky atmospheric fog spreading cleanly toward top-left -->
+    <path
+        android:fillAlpha="0.04"
+        android:fillColor="#34D399"
+        android:pathData="M445,8 A404,404 0 1,1 444.99,8 Z" />
+    <path
+        android:fillAlpha="0.05"
+        android:fillColor="#18B47E"
+        android:pathData="M445,112 A300,300 0 1,1 444.99,112 Z" />
+    <path
+        android:fillAlpha="0.055"
+        android:fillColor="#34D399"
+        android:pathData="M317,130 A215,215 0 1,1 316.99,130 Z" />
+
+    <!-- Clean orbital track (175 deg -> 269 deg, zero edge stubs) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M236.61,498.59 A286.72,286.72 0 0,1 517.24,186.92"
+        android:strokeAlpha="0.45"
+        android:strokeColor="#EEF2F6"
+        android:strokeLineCap="round"
+        android:strokeWidth="22.5" />
+
+    <!-- Sweeping emerald 95% progress arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M236.61,498.59 A286.72,286.72 0 0,1 493.76,188.3"
+        android:strokeColor="#18B47E"
+        android:strokeLineCap="round"
+        android:strokeWidth="22.5" />
+
+    <!-- Middle dashed ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M 311.1,572.1 L 306.9,562.4 M 300.7,545.6 L 297.6,535.5 M 293.6,518.1 L 291.8,507.6 M 289.8,489.9 L 289.3,479.3 M 289.6,461.4 L 290.4,450.9 M 292.8,433.1 L 294.9,422.8 M 299.5,405.5 L 302.8,395.5 M 309.4,378.8 L 313.9,369.3 M 322.6,353.6 L 328.2,344.7 M 338.7,330.2 L 345.4,322.0 M 357.5,308.9 L 365.2,301.6 M 378.8,290.0 L 387.3,283.7 M 402.3,273.9 L 411.4,268.7 M 427.5,260.8 L 437.2,256.7 M 454.1,250.8 L 464.3,248.0 M 481.8,244.2 L 492.2,242.6 M 510.0,241.0 L 520.6,240.6 M 538.5,241.2 L 549.0,242.2 M 566.7,244.9 L 577.0,247.2 M 594.2,252.0 L 604.2,255.5"
+        android:strokeColor="#BDC8D4"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+
+    <!-- Hollow hairline inner ring hugging dashed ring (continuous fog inside & out) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M522.24,265.73 A207.87,207.87 0 1,1 522.23,265.73 Z"
+        android:strokeAlpha="0.24"
+        android:strokeColor="#18B47E"
+        android:strokeWidth="1.25" />
+
+    <!-- Subtle emerald glow behind zap (clear contrast) -->
+    <path
+        android:fillAlpha="0.09"
+        android:fillColor="#34D399"
+        android:pathData="M415.7,349.4 A50,50 0 1,1 415.69,349.4 Z" />
+
+    <!-- TOPMOST Z-INDEX: Rich sculpted 3D Coolicons blunt zap (larger, 0 outline) -->
+    <group
+        android:scaleX="3.37"
+        android:scaleY="3.37"
+        android:translateX="375.3"
+        android:translateY="358.9">
+        <path
+            android:fillColor="#059669"
+            android:pathData="M11.722,3.943C12.172,3.377 12.93,3.158 13.612,3.397C14.293,3.635 14.75,4.278 14.75,5V8C14.75,8.265 14.855,8.52 15.043,8.707C15.23,8.895 15.485,9 15.75,9H17C17.754,9 18.442,9.432 18.77,10.111C19.097,10.79 19.007,11.597 18.538,12.188L12.278,20.057C11.828,20.622 11.07,20.842 10.388,20.603C9.707,20.365 9.25,19.722 9.25,19V16C9.25,15.735 9.145,15.48 8.957,15.293C8.77,15.105 8.515,15 8.25,15H7C6.246,15 5.558,14.568 5.23,13.889C4.903,13.21 4.993,12.403 5.462,11.812Z" />
+        <path
+            android:fillAlpha="0.45"
+            android:fillColor="#34D399"
+            android:pathData="M11.722,3.943C12.172,3.377 12.93,3.158 13.612,3.397C14.293,3.635 14.75,4.278 14.75,5V8C14.75,8.265 14.855,8.52 15.043,8.707C15.23,8.895 15.485,9 15.75,9H17C17.754,9 18.442,9.432 18.77,10.111C19.097,10.79 19.007,11.597 18.538,12.188L12.278,20.057C11.828,20.622 11.07,20.842 10.388,20.603C9.707,20.365 9.25,19.722 9.25,19V16C9.25,15.735 9.145,15.48 8.957,15.293C8.77,15.105 8.515,15 8.25,15H7C6.246,15 5.558,14.568 5.23,13.889C4.903,13.21 4.993,12.403 5.462,11.812Z" />
+    </group>
+</vector>

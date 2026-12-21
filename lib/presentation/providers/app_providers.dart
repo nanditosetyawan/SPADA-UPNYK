@@ -16,6 +16,7 @@ import '../../core/telemetry/power_metrics_channel.dart';
 import '../../core/theme/theme_channel.dart';
 import '../../core/utils/app_icon_channel.dart';
 import '../../core/utils/speech_search_channel.dart';
+import '../../core/utils/widget_bridge_channel.dart';
 import '../../data/models/power_telemetry.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../../data/repositories/notification_inbox_repository.dart';
@@ -312,6 +313,14 @@ class AppLanguageNotifier extends Notifier<AppLanguage> {
         (current) => current.copyWith(languageCode: next.code),
       );
       unawaited(WatchdogService.reloadSites());
+      unawaited(
+        WidgetBridgeChannel.instance.syncFromRepositories(
+          sites: ref.read(siteRepositoryProvider),
+          academic: ref.read(academicRepositoryProvider),
+          inbox: ref.read(notificationInboxRepositoryProvider),
+          readSecurityConfig: vault.readSecurityConfig,
+        ),
+      );
     } catch (e) {
       debugPrint('Gagal menyimpan preferensi bahasa: $e');
     }
@@ -339,5 +348,9 @@ class _PowerLifecycleObserver with WidgetsBindingObserver {
 /// Penanda apakah overlay Splash Screen **02 Logo Draw** aktif di `WebVaultApp`.
 /// Pengujian widget non-splash dapat meng-override ke `false`.
 final startupSplashEnabledProvider = Provider<bool>((_) => true);
+
+final widgetBridgeProvider = Provider<WidgetBridgeChannel>(
+  (_) => WidgetBridgeChannel.instance,
+);
 
 

@@ -9,6 +9,7 @@ import '../../core/security/log_sanitizer.dart';
 import '../../core/security/secure_vault_service.dart';
 import '../../core/security/tls_trust_helper.dart';
 import '../../core/telemetry/power_metrics_channel.dart';
+import '../../core/utils/widget_bridge_channel.dart';
 import '../../data/models/power_telemetry.dart';
 import '../../data/models/site_profile.dart';
 import '../../data/repositories/academic_repository.dart';
@@ -132,11 +133,12 @@ class BackgroundSyncRunner {
       vault.clearMemoryCache();
       final config = await vault.readSecurityConfig();
       AppStrings.setCurrent(config.language);
-      if (config.engineMode != WatchdogEngineMode.ecoSleep ||
-          !config.isAutoSyncEnabled) {
+      if (!forceNetwork &&
+          (config.engineMode != WatchdogEngineMode.ecoSleep ||
+              !config.isAutoSyncEnabled)) {
         // Penjaga Ganda Anti-Bocor Mesin: saat pengguna memilih Cepat (10m)
-        // / Agresif (5m) atau mematikan Auto-Cek Latar, JobScheduler tidak boleh
-        // menembak SPADA.
+        // / Agresif (5m) atau mematikan Auto-Cek Latar, JobScheduler berkala
+        // tidak boleh menembak SPADA; muat ulang manual widget tetap diizinkan.
         return (
           summary: AppStrings.current.bgJobSkippedActiveMode,
           nextWakeAtMs: 0,
@@ -465,8 +467,9 @@ class BackgroundSyncRunner {
           final syncSw = Stopwatch()..start();
           var res = await spadaSync.syncSite(
             latest,
-            forceFullScan: false,
+            forceFullScan: forceNetwork,
             fullScanMinAge: fullScanAge,
+            includePastSemesters: config.showAllSemesters,
           );
           syncSw.stop();
           var syncMs = syncSw.elapsedMilliseconds;
@@ -481,8 +484,9 @@ class BackgroundSyncRunner {
             final retrySw = Stopwatch()..start();
             res = await spadaSync.syncSite(
               latest,
-              forceFullScan: false,
+              forceFullScan: forceNetwork,
               fullScanMinAge: fullScanAge,
+              includePastSemesters: config.showAllSemesters,
             );
             retrySw.stop();
             syncMs += retrySw.elapsedMilliseconds;
@@ -524,6 +528,15 @@ class BackgroundSyncRunner {
       }
 
       await telemetryRepo.captureAndSaveSnapshot(metricsChannel, force: true);
+      try {
+        await WidgetBridgeChannel.instance.syncFromRepositories(
+          sites: sitesRepo,
+          academic: academicRepo,
+          inbox: notifInboxRepo,
+          readSecurityConfig: vault.readSecurityConfig,
+          nowMs: DateTime.now().millisecondsSinceEpoch,
+        );
+      } catch (_) {}
       return (
         summary: AppStrings.current.bgSyncSummaryStats(
           activeSites.length,

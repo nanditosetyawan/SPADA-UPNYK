@@ -978,6 +978,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen>
       unawaited(ref.read(siteListProvider.notifier).refresh());
       ref.invalidate(spadaSiteProvider);
       ref.invalidate(spadaAccountProvider);
+      invalidateSpadaWidgets(ref.container, _site.id);
     }
     if (mounted) {
       Navigator.of(context).pop(_authenticatedInVisit);

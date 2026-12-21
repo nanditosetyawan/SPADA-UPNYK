@@ -520,5 +520,45 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'mendukung ketik dan tempel teks sangat panjang (>300 karakter) tanpa batas dan mengembang rapi tanpa overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final ctrl = TextEditingController();
+        addTearDown(ctrl.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(20),
+                child: GlowSearchBar(
+                  controller: ctrl,
+                  hintText: 'Cari...',
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final longText =
+            'Sistem Informasi Manajemen Hubungan Pelanggan dan Rekayasa Perangkat Lunak ' * 5;
+        expect(longText.length, greaterThan(300));
+        await tester.enterText(find.byType(TextField), longText);
+        await tester.pump();
+
+        expect(ctrl.text, longText);
+        final tf = tester.widget<TextField>(find.byType(TextField));
+        expect(tf.maxLength, isNull);
+        expect(tester.getSize(find.byKey(const ValueKey<String>('glow-search-bar-box'))).height, greaterThan(52.0));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

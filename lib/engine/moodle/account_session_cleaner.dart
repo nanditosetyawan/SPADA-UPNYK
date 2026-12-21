@@ -4,6 +4,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../core/security/secure_vault_service.dart';
 import '../../core/telemetry/scheduler_channel.dart';
+import '../../core/utils/widget_bridge_channel.dart';
 import '../../data/models/site_profile.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../../data/repositories/notification_inbox_repository.dart';
@@ -149,6 +150,22 @@ class AccountSessionCleaner {
     try {
       vault?.invalidateSiteCache(site.id);
     } catch (_) {}
+
+    // 9. Bersihkan snapshot Android Homescreen Widget secara sinkron agar
+    // tidak ada data mahasiswa lama tersisa bila aplikasi segera ditutup paksa.
+    if (academic != null) {
+      try {
+        if (academic.hasOpenDatabase == true) {
+          await WidgetBridgeChannel.instance
+              .clearSnapshot(
+                readSecurityConfig: vault?.readSecurityConfig,
+                databaseDirectory: academic.openDatabaseDirectory,
+                nowMs: ts,
+              )
+              .timeout(const Duration(seconds: 2));
+        }
+      } catch (_) {}
+    }
   }
 }
 

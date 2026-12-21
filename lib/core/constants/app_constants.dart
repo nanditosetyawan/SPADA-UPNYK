@@ -21,6 +21,7 @@ abstract final class AppConstants {
   static const String secureChannelName = 'webvault/secure';
   static const String soundChannelName = 'webvault/sounds';
   static const String themeChannelName = 'webvault/theme';
+  static const String widgetChannelName = 'webvault/widget';
 
   // Nama handler JavaScript bridge.
   static const String jsHandlerWebNotification = 'onWebNotification';

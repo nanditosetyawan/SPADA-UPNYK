@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -274,6 +275,11 @@ class _GlowSearchBarState extends State<GlowSearchBar>
               controller: widget.controller,
               onChanged: widget.onChanged,
               onTapOutside: (_) {},
+              minLines: 1,
+              maxLines: 4,
+              maxLength: null,
+              maxLengthEnforcement: MaxLengthEnforcement.none,
+              keyboardType: TextInputType.text,
               onSubmitted: (value) {
                 if (_effectiveFocusNode.hasFocus) {
                   _effectiveFocusNode.unfocus();
@@ -413,9 +419,9 @@ class _GlowSearchBarState extends State<GlowSearchBar>
           _effectiveFocusNode.unfocus();
         }
       },
-      child: SizedBox(
+      child: ConstrainedBox(
         key: const ValueKey<String>('glow-search-bar-box'),
-        height: 52,
+        constraints: const BoxConstraints(minHeight: 52),
         child: Stack(
           key: const ValueKey<String>('glow-search-bar-stack'),
           clipBehavior: Clip.none,
@@ -433,7 +439,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                     }
                     return DecoratedBox(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        borderRadius: BorderRadius.circular(26),
                         boxShadow: AppShadows.canvasButton
                             .map(
                               (s) => BoxShadow(
@@ -474,13 +480,13 @@ class _GlowSearchBarState extends State<GlowSearchBar>
             ),
 
             // Layer 4: Kapsul Putih Bersih (Idle) -> Frosted White + Inner Rim Glow (Active)
-            // dengan foregroundRow stabil di luar AnimatedBuilder.
-            Positioned.fill(
+            // sebagai anak utama pembentuk tinggi (minHeight 52dp, membesar aman saat teks panjang).
+            KeyedSubtree(
               key: const ValueKey<String>('glow-search-pill-layer'),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadii.pill),
+                borderRadius: BorderRadius.circular(26),
                 child: Stack(
-                  fit: StackFit.expand,
+                  fit: StackFit.passthrough,
                   children: [
                     Positioned.fill(
                       child: IgnorePointer(
@@ -511,7 +517,10 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                         ),
                       ),
                     ),
-                    foregroundRow,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 52),
+                      child: foregroundRow,
+                    ),
                   ],
                 ),
               ),
@@ -592,7 +601,7 @@ class _OuterGlowPainter extends CustomPainter {
     final mistRect = baseRect.inflate(mistInflate);
     final mistRRect = RRect.fromRectAndRadius(
       mistRect,
-      Radius.circular(mistRect.height / 2),
+      Radius.circular(math.min(26.0 + mistInflate, mistRect.height / 2)),
     );
     final mistSigma = (9.5 + 8.5 * pulse) * (0.55 + 0.45 * t);
     final mistAlpha = ((0.10 + 0.18 * pulse) * t * darkGain).clamp(0.0, 0.75);
@@ -613,7 +622,7 @@ class _OuterGlowPainter extends CustomPainter {
     final nearRect = baseRect.inflate(nearInflate);
     final nearRRect = RRect.fromRectAndRadius(
       nearRect,
-      Radius.circular(nearRect.height / 2),
+      Radius.circular(math.min(26.0 + nearInflate, nearRect.height / 2)),
     );
     final nearSigma = (4.2 + 2.6 * pulse) * (0.60 + 0.40 * t);
     final nearAlpha = ((0.44 + 0.24 * pulse) * t * darkGain).clamp(0.0, 0.90);
@@ -650,7 +659,10 @@ class _InnerGlassGlowPainter extends CustomPainter {
     if (size.isEmpty) return;
 
     final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(size.height / 2));
+    final rrect = RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(math.min(26.0, size.height / 2)),
+    );
 
     canvas
       ..save()
@@ -725,7 +737,7 @@ class _CoreBorderPainter extends CustomPainter {
     final rect = Offset.zero & size;
     final rrect = RRect.fromRectAndRadius(
       rect.deflate(0.5),
-      Radius.circular((size.height - 1.0) / 2),
+      Radius.circular(math.min(25.5, (size.height - 1.0) / 2)),
     );
 
     if (lightBackground) {
@@ -758,7 +770,7 @@ class _CoreBorderPainter extends CustomPainter {
 
     final activeRRect = RRect.fromRectAndRadius(
       rect.deflate(0.75),
-      Radius.circular((size.height - 1.5) / 2),
+      Radius.circular(math.min(25.25, (size.height - 1.5) / 2)),
     );
     canvas.drawRRect(
       activeRRect,

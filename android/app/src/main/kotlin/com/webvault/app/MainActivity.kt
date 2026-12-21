@@ -29,6 +29,8 @@ import android.util.Log
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import com.webvault.app.widgets.SpadaWidgetRenderer
+import com.webvault.app.widgets.SpadaWidgetStore
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -41,9 +43,15 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingSoundResult: MethodChannel.Result? = null
     private var pendingSpeechResult: MethodChannel.Result? = null
     private var soundChannel: MethodChannel? = null
+    private var widgetChannel: MethodChannel? = null
+    private var pendingWidgetAction: Map<String, Any?>? = null
     private var speechEventSink: EventChannel.EventSink? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var lastRmsEmitMs: Long = 0L
+    private var speechSessionStartedMs: Long = 0L
+    private var speechHasActivity: Boolean = false
+    private var speechInitialTimeoutRetried: Boolean = false
+    private var activeSpeechIntent: Intent? = null
     private var activeRingtone: Ringtone? = null
     private var activeMediaPlayer: MediaPlayer? = null
     private var lastAppliedNightMode: Boolean? = null
@@ -73,6 +81,37 @@ class MainActivity : FlutterFragmentActivity() {
         }
         lastAppliedNightMode = isDark
         applyNativeWindowTheme(isDark)
+        captureWidgetIntent(intent, dispatchNow = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureWidgetIntent(intent, dispatchNow = true)
+    }
+
+    private fun captureWidgetIntent(intent: Intent?, dispatchNow: Boolean) {
+        if (intent == null) return
+        val action = intent.getStringExtra(SpadaWidgetStore.EXTRA_ACTION) ?: return
+        val courseId = intent.getStringExtra(SpadaWidgetStore.EXTRA_COURSE_ID)
+        intent.removeExtra(SpadaWidgetStore.EXTRA_ACTION)
+        intent.removeExtra(SpadaWidgetStore.EXTRA_COURSE_ID)
+        val payload = hashMapOf<String, Any?>(
+            "action" to action,
+            "courseId" to courseId,
+        )
+        val ch = widgetChannel
+        if (dispatchNow && ch != null) {
+            runOnUiThread {
+                try {
+                    ch.invokeMethod("onWidgetAction", payload)
+                } catch (_: Throwable) {
+                    pendingWidgetAction = payload
+                }
+            }
+        } else {
+            pendingWidgetAction = payload
+        }
     }
 
     private fun applyNativeWindowTheme(isDark: Boolean) {
@@ -157,12 +196,41 @@ class MainActivity : FlutterFragmentActivity() {
                                 }
                                 runOnUiThread { applyNativeWindowTheme(isDark) }
                             }
+                            try {
+                                SpadaWidgetRenderer.refreshAll(applicationContext)
+                            } catch (_: Throwable) {
+                            }
                             result.success(null)
                         }
                     }
                     else -> result.notImplemented()
                 }
             }
+
+        val wChannel = MethodChannel(messenger, WIDGET_CHANNEL)
+        widgetChannel = wChannel
+        wChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "updateSnapshot" -> {
+                    val rawJson = call.argument<String>("json")
+                    if (rawJson != null) {
+                        SpadaWidgetStore.saveSnapshotJson(applicationContext, rawJson)
+                    }
+                    SpadaWidgetRenderer.refreshAll(applicationContext)
+                    result.success(true)
+                }
+                "refreshWidgets" -> {
+                    SpadaWidgetRenderer.refreshAll(applicationContext)
+                    result.success(true)
+                }
+                "getInitialAction" -> {
+                    val next = pendingWidgetAction
+                    pendingWidgetAction = null
+                    result.success(next)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         val channel = MethodChannel(messenger, SOUND_CHANNEL)
         soundChannel = channel
@@ -347,6 +415,10 @@ class MainActivity : FlutterFragmentActivity() {
                         } else {
                             val ok = AppIconManager.setActiveIcon(applicationContext, iconId)
                             if (ok) {
+                                try {
+                                    SpadaWidgetRenderer.refreshAll(applicationContext)
+                                } catch (_: Throwable) {
+                                }
                                 result.success(iconId)
                             } else {
                                 result.error(
@@ -418,6 +490,18 @@ class MainActivity : FlutterFragmentActivity() {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
                             putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
                             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                            putExtra(
+                                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                                5500L,
+                            )
+                            putExtra(
+                                RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                                4000L,
+                            )
+                            putExtra(
+                                RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                                12000L,
+                            )
                         }
                         if (intent.resolveActivity(packageManager) == null) {
                             result.error(
@@ -856,6 +940,34 @@ class MainActivity : FlutterFragmentActivity() {
         }
         speechRecognizer = recognizer
         lastRmsEmitMs = 0L
+        speechSessionStartedMs = SystemClock.elapsedRealtime()
+        speechHasActivity = false
+        speechInitialTimeoutRetried = false
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                5500L,
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                4000L,
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                12000L,
+            )
+        }
+        activeSpeechIntent = intent
 
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
@@ -863,6 +975,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
 
             override fun onBeginningOfSpeech() {
+                speechHasActivity = true
                 emitSpeechEvent(mapOf("type" to "speechStart"))
             }
 
@@ -880,6 +993,22 @@ class MainActivity : FlutterFragmentActivity() {
             }
 
             override fun onError(error: Int) {
+                val elapsed = SystemClock.elapsedRealtime() - speechSessionStartedMs
+                val retryIntent = activeSpeechIntent
+                if (!speechHasActivity &&
+                    !speechInitialTimeoutRetried &&
+                    error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT &&
+                    elapsed < 7000L &&
+                    retryIntent != null
+                ) {
+                    speechInitialTimeoutRetried = true
+                    try {
+                        recognizer.cancel()
+                        recognizer.startListening(retryIntent)
+                        return
+                    } catch (_: Throwable) {
+                    }
+                }
                 val (code, message) = mapSpeechError(error)
                 destroySpeechRecognizer()
                 emitSpeechEvent(
@@ -903,24 +1032,13 @@ class MainActivity : FlutterFragmentActivity() {
                     partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val text = matches?.firstOrNull()?.trim().orEmpty()
                 if (text.isNotEmpty()) {
+                    speechHasActivity = true
                     emitSpeechEvent(mapOf("type" to "partial", "text" to text))
                 }
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-        }
 
         return try {
             recognizer.startListening(intent)
@@ -941,6 +1059,9 @@ class MainActivity : FlutterFragmentActivity() {
     private fun destroySpeechRecognizer() {
         val current = speechRecognizer ?: return
         speechRecognizer = null
+        activeSpeechIntent = null
+        speechHasActivity = false
+        speechInitialTimeoutRetried = false
         try {
             current.cancel()
         } catch (_: Throwable) {
@@ -974,6 +1095,10 @@ class MainActivity : FlutterFragmentActivity() {
         destroySpeechRecognizer()
         stopActivePreview()
         WebVaultScheduler.ensureScheduledIfActive(applicationContext)
+        try {
+            SpadaWidgetRenderer.refreshAll(applicationContext)
+        } catch (_: Throwable) {
+        }
         super.onStop()
     }
 
@@ -987,9 +1112,10 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         const val CHANNEL = "webvault/secure"
         const val THEME_CHANNEL = "webvault/theme"
+        const val WIDGET_CHANNEL = "webvault/widget"
         const val SOUND_CHANNEL = "webvault/sounds"
-        private const val THEME_PREFS_NAME = "webvault_theme_prefs"
-        private const val THEME_DARK_KEY = "is_dark_mode"
+        const val THEME_PREFS_NAME = "webvault_theme_prefs"
+        const val THEME_DARK_KEY = "is_dark_mode"
         const val POWER_CHANNEL = "webvault/power"
         const val SCHEDULER_CHANNEL = "webvault/scheduler"
         const val HAPTICS_CHANNEL = "webvault/haptics"

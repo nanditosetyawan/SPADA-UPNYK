@@ -13,6 +13,7 @@ import '../../core/security/tls_trust_helper.dart';
 import '../../core/telemetry/scheduler_channel.dart';
 import '../../core/utils/hash_utils.dart';
 import '../../core/utils/user_agent_helper.dart';
+import '../../core/utils/widget_bridge_channel.dart';
 import '../../data/models/course_forum.dart';
 import '../../data/models/course_grade_item.dart';
 import '../../data/models/course_item.dart';
@@ -385,7 +386,11 @@ class SpadaSyncService {
     );
     _inFlightSiteFutures[site.id] = future;
     try {
-      return await future;
+      final outcome = await future;
+      if (!outcome.authExpired && outcome.errorMessage == null) {
+        unawaited(_publishWidgetSnapshot(site));
+      }
+      return outcome;
     } finally {
       _inFlightSiteFutures.remove(site.id);
       _cancelTokensBySite.remove(site.id);
@@ -1045,6 +1050,7 @@ class SpadaSyncService {
         await _evaluator.evaluateSite(site);
         await _evaluator.syncBackupDeadlineAlarms(site);
       } catch (_) {}
+      unawaited(_publishWidgetSnapshot(site));
       return (ok: true, authExpired: false, errorMessage: null);
     } catch (e) {
       return (
@@ -1127,6 +1133,7 @@ class SpadaSyncService {
         await _evaluator.evaluateSite(site);
         await _evaluator.syncBackupDeadlineAlarms(site);
       } catch (_) {}
+      unawaited(_publishWidgetSnapshot(site));
       return (ok: true, authExpired: false, errorMessage: null);
     } catch (e) {
       return (
@@ -4180,6 +4187,7 @@ class SpadaSyncService {
   /// status sudah dibaca ke lonceng resmi SPADA secara best-effort.
   Future<void> markAllNotificationsRead(SiteProfile site) async {
     await _inbox?.markAllRead(site.id);
+    unawaited(_publishWidgetSnapshot(site));
     final baseUri = Uri.tryParse(site.baseUrl);
     if (baseUri == null || !baseUri.hasAuthority) return;
     final baseOrigin = '${baseUri.scheme}://${baseUri.authority}';
@@ -4205,6 +4213,20 @@ class SpadaSyncService {
         nowMs: nowMs,
       );
     } catch (_) {}
+  }
+
+  Future<void> _publishWidgetSnapshot(SiteProfile site) async {
+    final inbox = _inbox;
+    if (inbox == null) return;
+    await WidgetBridgeChannel.instance.syncFromRepositories(
+      sites: _sites,
+      academic: _academic,
+      inbox: inbox,
+      readSecurityConfig:
+          _readSoundConfig ?? () => SecureVaultService().readSecurityConfig(),
+      siteIdOverride: site.id,
+      nowMs: _clock(),
+    );
   }
 
   static void _addWsStats(_SyncHttpStats stats, MoodleWsResult res) {

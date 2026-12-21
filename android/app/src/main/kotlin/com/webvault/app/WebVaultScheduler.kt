@@ -91,8 +91,8 @@ object WebVaultScheduler {
             putBoolean("force", force)
         }
         val builder = JobInfo.Builder(JOB_ID_IMMEDIATE, service)
-            .setMinimumLatency(500L)
-            .setOverrideDeadline(3_000L)
+            .setMinimumLatency(if (force) 10L else 500L)
+            .setOverrideDeadline(if (force) 1_500L else 3_000L)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setExtras(extras)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -218,6 +218,17 @@ object WebVaultScheduler {
         if (!wifiOnly) return true
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    /** Memeriksa akses internet tervalidasi tanpa batasan Wi-Fi (untuk refresh manual widget). */
+    fun hasAnyValidatedInternet(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     fun getStatus(context: Context): Map<String, Any?> {

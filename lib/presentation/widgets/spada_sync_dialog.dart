@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/utils/widget_bridge_channel.dart';
 import '../../data/models/power_telemetry.dart';
 import '../../data/models/site_course.dart';
 import '../../data/models/site_profile.dart';
@@ -46,6 +47,28 @@ void invalidateSpadaAcademicProviders(
   ref.invalidate(unreadInboxCountProvider(siteId));
   ref.invalidate(spadaSiteProvider);
   ref.invalidate(spadaAccountProvider);
+  invalidateSpadaWidgets(ref.container, siteId);
+}
+
+/// Memperbarui snapshot Android Homescreen Widget secara aman tanpa melempar
+/// galat di environment uji widget yang tidak menjalankan SQLite.
+void invalidateSpadaWidgets(ProviderContainer container, String siteId) {
+  try {
+    final academic = container.read(academicRepositoryProvider);
+    if (academic.hasOpenDatabase != true) return;
+    final sites = container.read(siteRepositoryProvider);
+    final inbox = container.read(notificationInboxRepositoryProvider);
+    final vault = container.read(secureVaultProvider);
+    unawaited(
+      WidgetBridgeChannel.instance.syncFromRepositories(
+        sites: sites,
+        academic: academic,
+        inbox: inbox,
+        readSecurityConfig: vault.readSecurityConfig,
+        siteIdOverride: siteId,
+      ),
+    );
+  } catch (_) {}
 }
 
 /// Menginvalidasi provider akademik langsung via [ProviderContainer] sehingga
@@ -81,6 +104,7 @@ void invalidateSpadaAcademicProvidersWithContainer(
       container.invalidate(spadaSiteProvider);
       container.invalidate(spadaAccountProvider);
     }
+    invalidateSpadaWidgets(container, siteId);
   } catch (_) {
     // Abaikan bila ProviderContainer sudah ter-dispose saat pengujian selesai.
   }

@@ -289,8 +289,8 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
     return BackdropFilter(
       filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
       child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 332),
             child: Material(
@@ -404,29 +404,39 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
                             const SizedBox(height: 14),
 
                             ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 48),
+                              constraints: const BoxConstraints(
+                                minHeight: 48,
+                                maxHeight: 148,
+                              ),
                               child: Center(
-                                child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 160),
-                                  child: Text(
-                                    displayText,
-                                    key: ValueKey<String>(
-                                      '${_finalText.isNotEmpty ? 'f' : 'p'}_$displayText',
-                                    ),
-                                    textAlign: TextAlign.center,
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyles.sectionHeading.copyWith(
-                                      fontSize: hasLiveText ? 19 : 15.5,
-                                      fontWeight: _finalText.isNotEmpty
-                                          ? FontWeight.w700
-                                          : (hasLiveText
-                                              ? FontWeight.w600
-                                              : FontWeight.w500),
-                                      color: _finalText.isNotEmpty
-                                          ? p.textPrimary
-                                          : p.textSecondary,
-                                      height: 1.35,
+                                heightFactor: 1.0,
+                                child: SingleChildScrollView(
+                                  key: const ValueKey<String>(
+                                    'voice-transcript-scroll',
+                                  ),
+                                  reverse: true,
+                                  physics: const BouncingScrollPhysics(),
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 160),
+                                    child: Text(
+                                      displayText,
+                                      key: ValueKey<String>(
+                                        '${_finalText.isNotEmpty ? 'f' : 'p'}_$displayText',
+                                      ),
+                                      textAlign: TextAlign.center,
+                                      style: AppTextStyles.sectionHeading
+                                          .copyWith(
+                                        fontSize: hasLiveText ? 18 : 15.5,
+                                        fontWeight: _finalText.isNotEmpty
+                                            ? FontWeight.w700
+                                            : (hasLiveText
+                                                ? FontWeight.w600
+                                                : FontWeight.w500),
+                                        color: _finalText.isNotEmpty
+                                            ? p.textPrimary
+                                            : p.textSecondary,
+                                        height: 1.35,
+                                      ),
                                     ),
                                   ),
                                 ),

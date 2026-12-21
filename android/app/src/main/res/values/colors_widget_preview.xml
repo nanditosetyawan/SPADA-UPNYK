@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="wd_preview_text_primary">#0F172A</color>
+    <color name="wd_preview_text_secondary">#475569</color>
+    <color name="wd_preview_text_muted">#64748B</color>
+    <color name="wd_preview_accent_cobalt">#1464FF</color>
+    <color name="wd_preview_emerald_fg">#047857</color>
+    <color name="wd_preview_emerald_bright">#047857</color>
+    <color name="wd_preview_amber_fg">#C2410C</color>
+    <color name="wd_preview_info_fg">#1464FF</color>
+    <color name="wd_preview_badge_done_fg">#1D4ED8</color>
+    <color name="wd_preview_purple_accent">#9D50FF</color>
+    <color name="wd_preview_cta_fg">#FFFFFF</color>
+    <color name="wd_preview_rail_neutral">#E2E8F0</color>
+    <color name="wd_preview_rail_open">#7BE1B8</color>
+</resources>

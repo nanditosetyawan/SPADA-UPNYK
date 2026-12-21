@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_card_bg_light"
+    android:orientation="vertical"
+    android:paddingStart="14dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="6dp"
+    android:paddingBottom="12dp">
+
+    <LinearLayout
+        android:id="@+id/deadline_header"
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/header_brand"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/header_app_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:scaleType="fitCenter"
+                android:src="@drawable/widget_preview_app_icon" />
+
+            <TextView
+                android:id="@+id/header_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:autoSizeMaxTextSize="12.5sp"
+                android:autoSizeMinTextSize="10sp"
+                android:autoSizeStepGranularity="0.5sp"
+                android:autoSizeTextType="uniform"
+                android:ellipsize="end"
+                android:fontFamily="@font/lemon_milk_medium"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.04"
+                android:maxLines="1"
+                android:text="DEADLINE PRIORITAS"
+                android:textAllCaps="true"
+                android:textColor="#1E293B"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:id="@+id/header_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="2dp"
+                android:fontFamily="@font/plus_jakarta_sans_semibold"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="#475569"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/refresh_container"
+            android:layout_width="44dp"
+            android:layout_height="42dp"
+            android:clickable="true"
+            android:contentDescription="Segarkan widget"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/refresh_btn"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="Segarkan"
+                android:paddingStart="12.5dp"
+                android:paddingTop="11.5dp"
+                android:paddingEnd="12.5dp"
+                android:paddingBottom="11.5dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_wd_pivot_refresh" />
+
+            <ProgressBar
+                android:id="@+id/refresh_spinner"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:indeterminate="true"
+                android:indeterminateTint="#3B82F6"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <ListView
+        android:id="@+id/deadline_list_view"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="8dp"
+        android:layout_weight="1"
+        android:cacheColorHint="@android:color/transparent"
+        android:clipToPadding="false"
+        android:divider="@android:color/transparent"
+        android:dividerHeight="8dp"
+        android:listSelector="@android:color/transparent"
+        android:overScrollMode="never"
+        android:paddingBottom="2dp"
+        android:scrollbars="none" />
+
+    <LinearLayout
+        android:id="@+id/deadline_empty_view"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="8dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_dl_card_info_light"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="14dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/deadline_empty_icon"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_wd_circle_check" />
+
+        <TextView
+            android:id="@+id/deadline_empty_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="@font/plus_jakarta_sans_semibold"
+            android:gravity="center"
+            android:maxLines="2"
+            android:text="Buka SPADA untuk sinkronisasi tugas"
+            android:textColor="#475569"
+            android:textSize="12.5sp" />
+    </LinearLayout>
+</LinearLayout>

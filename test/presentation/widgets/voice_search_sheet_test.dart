@@ -219,6 +219,74 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'menampilkan transkrip suara panjang (>250 karakter) secara utuh dalam area gulir tanpa overflow maupun pemotongan',
+      (tester) async {
+        tester.view.physicalSize = const Size(300, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final fake = _FakeSpeechChannel();
+        addTearDown(fake.dispose);
+
+        String? capturedResult;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      capturedResult = await showVoiceSearchSheet(
+                        context: context,
+                        channel: fake,
+                      );
+                    },
+                    child: const Text('Buka Mic'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Buka Mic'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 280));
+
+        final longSpoken =
+            'Tolong carikan tugas laporan praktikum sistem operasi jaringan komputer dan manajemen proyek teknologi informasi semester ganjil ' * 2;
+        expect(longSpoken.length, greaterThan(250));
+
+        fake.controller.add(
+          SpeechStreamEvent(
+            type: SpeechStreamEventType.partial,
+            text: longSpoken,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(
+          find.byKey(const ValueKey<String>('voice-transcript-scroll')),
+          findsOneWidget,
+        );
+        expect(find.text(longSpoken.trim()), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        fake.controller.add(
+          SpeechStreamEvent(
+            type: SpeechStreamEventType.result,
+            text: longSpoken,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 280));
+        await tester.pumpAndSettle();
+
+        expect(capturedResult, longSpoken.trim());
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 
