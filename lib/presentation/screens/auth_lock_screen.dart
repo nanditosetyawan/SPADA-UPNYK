@@ -1217,6 +1217,23 @@ class _AcademicVaultCrestPainter extends CustomPainter {
       );
     }
 
+    // 2b. Partikel satelit mengorbit pada cincin luar tepat di lapisan bawah
+    // (z-index lebih rendah dari kartu dokumen kiri maupun kalkulator kanan
+    // di mode terang maupun gelap agar melintas di belakang kedua elemen).
+    final orbitA = -math.pi * 0.58 + angle;
+    final orbitB = math.pi * 0.42 + angle;
+    canvas.drawCircle(
+      Offset(cx + math.cos(orbitA) * outerR, cy + math.sin(orbitA) * outerR),
+      (baseRadius * 0.034).clamp(3.2, 5.0),
+      Paint()
+        ..color = isDark ? const Color(0xFFA5B4FC) : palette.portalWashPeriwinkle,
+    );
+    canvas.drawCircle(
+      Offset(cx + math.cos(orbitB) * outerR, cy + math.sin(orbitB) * outerR),
+      (baseRadius * 0.030).clamp(2.8, 4.6),
+      Paint()..color = isDark ? const Color(0xFF56CCF2) : palette.portalWashSky,
+    );
+
     // 3. Cincin tipis bagian dalam + busur akresen halus berotasi perlahan.
     final innerR = baseRadius * 0.72;
     canvas.drawCircle(
@@ -1388,7 +1405,7 @@ class _AcademicVaultCrestPainter extends CustomPainter {
     }
     canvas.restore();
 
-    // 6. Aksen bintang 4 sudut berkilau & partikel satelit mengorbit mulus.
+    // 6. Aksen bintang 4 sudut berkilau di area luar kartu.
     _drawFourPointStar(
       canvas,
       Offset(cx + baseRadius * 0.64, cy - baseRadius * 0.60 + starADy),
@@ -1402,18 +1419,6 @@ class _AcademicVaultCrestPainter extends CustomPainter {
       (baseRadius * 0.060).clamp(5.0, 9.0) * starBScale,
       (isDark ? const Color(0xFFFFA94D) : palette.portalWashApricot)
           .withValues(alpha: 0.92),
-    );
-    final orbitA = -math.pi * 0.58 + angle;
-    final orbitB = math.pi * 0.42 + angle;
-    canvas.drawCircle(
-      Offset(cx + math.cos(orbitA) * outerR, cy + math.sin(orbitA) * outerR),
-      (baseRadius * 0.034).clamp(3.2, 5.0),
-      Paint()..color = isDark ? const Color(0xFFA5B4FC) : palette.portalWashPeriwinkle,
-    );
-    canvas.drawCircle(
-      Offset(cx + math.cos(orbitB) * outerR, cy + math.sin(orbitB) * outerR),
-      (baseRadius * 0.030).clamp(2.8, 4.6),
-      Paint()..color = isDark ? const Color(0xFF56CCF2) : palette.portalWashSky,
     );
 
     // 7. Gelombang sentuh sekali jalan saat segel diketuk.

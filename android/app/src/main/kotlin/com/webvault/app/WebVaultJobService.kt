@@ -235,12 +235,15 @@ class WebVaultJobService : JobService() {
             val guard = Runnable {
                 finishCleanly(
                     state,
-                    "Timeout 45 detik",
+                    if (state.isForced) "Timeout 22 detik" else "Timeout 45 detik",
                     needsReschedule = false,
                 )
             }
             state.timeoutRunnable = guard
-            mainHandler.postDelayed(guard, MAX_JOB_RUNTIME_MS)
+            mainHandler.postDelayed(
+                guard,
+                if (state.isForced) MAX_FORCED_RUNTIME_MS else MAX_JOB_RUNTIME_MS,
+            )
 
             val entrypoint = DartExecutor.DartEntrypoint(
                 loader.findAppBundlePath(),
@@ -267,7 +270,7 @@ class WebVaultJobService : JobService() {
         val duration = (System.currentTimeMillis() - state.startedAtMs).coerceAtLeast(0L)
         WebVaultScheduler.recordRunResult(applicationContext, duration, summary)
 
-        clearForcedSpinCleanly(state, refreshBeforeClear = false)
+        clearForcedSpinCleanly(state, refreshBeforeClear = true, forceImmediateClear = true)
 
         try {
             state.engine?.destroy()
@@ -285,7 +288,7 @@ class WebVaultJobService : JobService() {
         isRunningNow = activeJobs.isNotEmpty()
         state.timeoutRunnable?.let(mainHandler::removeCallbacks)
         state.timeoutRunnable = null
-        clearForcedSpinCleanly(state, refreshBeforeClear = false)
+        clearForcedSpinCleanly(state, refreshBeforeClear = false, forceImmediateClear = true)
         try {
             state.engine?.destroy()
         } catch (_: Throwable) {
@@ -299,27 +302,27 @@ class WebVaultJobService : JobService() {
     private fun clearForcedSpinCleanly(
         state: ActiveJobState,
         refreshBeforeClear: Boolean,
+        forceImmediateClear: Boolean = false,
     ) {
-        if (!state.isForced || !state.spinClearScheduled.compareAndSet(false, true)) return
-        if (!SpadaWidgetStore.isSyncing(applicationContext)) return
-        val rem = SpadaWidgetStore.minSpinRemainingMs(applicationContext)
-        if (rem > 40L) {
-            if (refreshBeforeClear) {
+        if (!state.isForced) return
+        if (forceImmediateClear) {
+            if (SpadaWidgetStore.isSyncing(applicationContext) || refreshBeforeClear) {
+                SpadaWidgetStore.setSyncingUntil(applicationContext, 0L)
                 try {
                     SpadaWidgetRenderer.refreshAll(applicationContext)
                 } catch (_: Throwable) {
                 }
             }
-            mainHandler.postDelayed(
-                {
-                    SpadaWidgetStore.setSyncingUntil(applicationContext, 0L)
-                    try {
-                        SpadaWidgetRenderer.refreshAll(applicationContext)
-                    } catch (_: Throwable) {
-                    }
-                },
-                rem,
-            )
+            return
+        }
+        if (!state.spinClearScheduled.compareAndSet(false, true)) return
+        if (!SpadaWidgetStore.isSyncing(applicationContext)) return
+        val rem = SpadaWidgetStore.minSpinRemainingMs(applicationContext)
+        if (rem > 40L && refreshBeforeClear) {
+            try {
+                SpadaWidgetRenderer.refreshAll(applicationContext)
+            } catch (_: Throwable) {
+            }
         } else {
             SpadaWidgetStore.setSyncingUntil(applicationContext, 0L)
             try {
@@ -333,6 +336,7 @@ class WebVaultJobService : JobService() {
         private const val TAG = "WebVaultJobService"
         private const val JOB_WORKER_CHANNEL = "webvault/job_worker"
         private const val MAX_JOB_RUNTIME_MS = 45_000L
+        private const val MAX_FORCED_RUNTIME_MS = 22_000L
 
         @Volatile
         var isRunningNow: Boolean = false

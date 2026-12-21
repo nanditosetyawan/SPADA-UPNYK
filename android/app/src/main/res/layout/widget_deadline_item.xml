@@ -4,13 +4,13 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/widget_dl_card_warm_light"
+    android:clipToOutline="true"
     android:minHeight="68dp">
 
     <ImageView
         android:id="@+id/deadline_item_corner_wash"
-        android:layout_width="112dp"
-        android:layout_height="56dp"
-        android:layout_gravity="top|end"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:contentDescription="@null"
         android:scaleType="fitXY" />
 

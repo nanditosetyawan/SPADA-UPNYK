@@ -140,6 +140,7 @@ class WidgetBridgeChannel {
         'openAttendance': null,
         'deadlines': const <Object?>[],
         'schedules': const <Object?>[],
+        'sessions': const <Object?>[],
       };
     }
 
@@ -187,9 +188,20 @@ class WidgetBridgeChannel {
 
     final attendedByCourse = <String, int>{};
     final elapsedByCourse = <String, int>{};
+    final coursesWithSpadaSessions = <String>{};
     final nowLocal = DateTime.fromMillisecondsSinceEpoch(nowMs);
+    final todayMidnightMs =
+        DateTime(nowLocal.year, nowLocal.month, nowLocal.day)
+            .millisecondsSinceEpoch;
+    final windowStartMs =
+        todayMidnightMs - const Duration(days: 1).inMilliseconds;
+    final windowEndMs =
+        todayMidnightMs + const Duration(days: 14).inMilliseconds;
     final doneTodayCourseIds = <String>{};
     for (final s in sessions) {
+      if (s.course.isCurrentSemester) {
+        coursesWithSpadaSessions.add(s.course.id);
+      }
       if (s.session.isRecordedPresent && s.session.startAt > 0) {
         final sDate = DateTime.fromMillisecondsSinceEpoch(s.session.startAt);
         final sameDay = sDate.year == nowLocal.year &&
@@ -214,6 +226,15 @@ class WidgetBridgeChannel {
       return AppColors.categoryAt(idx).toARGB32();
     }
 
+    bool usesSpadaAttendance(AttendanceScheduleWithCourse s) {
+      if (coursesWithSpadaSessions.contains(s.course.id)) return true;
+      final rawLabel = s.schedule.label?.trim().toLowerCase() ?? '';
+      final autoDetected = rawLabel.isEmpty || rawLabel == 'deteksi spada';
+      final hasSyncedAttModule = s.course.baselineSyncedAt != null &&
+          (s.course.attendanceUrl?.trim().isNotEmpty ?? false);
+      return autoDetected && hasSyncedAttModule;
+    }
+
     final schedulesJson = <Map<String, Object?>>[
       for (final s in schedules)
         if (s.course.isCurrentSemester)
@@ -226,6 +247,24 @@ class WidgetBridgeChannel {
             'attendedCount': attendedByCourse[s.course.id] ?? 0,
             'totalSessions': elapsedByCourse[s.course.id] ?? 0,
             'doneToday': doneTodayCourseIds.contains(s.course.id),
+            'hasSpadaSessions': usesSpadaAttendance(s),
+            'accentArgb': colorArgbFor(s.course.id),
+          },
+    ];
+
+    final sessionsJson = <Map<String, Object?>>[
+      for (final s in sessions)
+        if (s.course.isCurrentSemester &&
+            (s.session.canSubmitNow ||
+                (s.session.endAt >= windowStartMs &&
+                    s.session.startAt <= windowEndMs)))
+          <String, Object?>{
+            'courseId': s.course.id,
+            'courseName': s.course.fullname,
+            'startAtMs': s.session.startAt,
+            'endAtMs': s.session.endAt,
+            'done': s.session.isRecordedPresent || s.session.isCountedAsPresent,
+            'openNow': s.session.canSubmitNow || s.session.isOpenAt(nowMs),
             'accentArgb': colorArgbFor(s.course.id),
           },
     ];
@@ -251,6 +290,7 @@ class WidgetBridgeChannel {
             },
       'deadlines': deadlinesJson,
       'schedules': schedulesJson,
+      'sessions': sessionsJson,
     };
   }
 

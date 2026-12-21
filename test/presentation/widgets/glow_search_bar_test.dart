@@ -522,7 +522,7 @@ void main() {
     );
 
     testWidgets(
-      'mendukung ketik dan tempel teks sangat panjang (>300 karakter) tanpa batas dan mengembang rapi tanpa overflow',
+      'mendukung ketik 1 karakter dan teks sangat panjang (>300 karakter) tanpa batas dengan tinggi tetap terkunci 52dp',
       (tester) async {
         tester.view.physicalSize = const Size(320, 640);
         tester.view.devicePixelRatio = 1.0;
@@ -547,6 +547,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        final boxFinder = find.byKey(const ValueKey<String>('glow-search-bar-box'));
+        expect(tester.getSize(boxFinder).height, 52.0);
+
+        await tester.enterText(find.byType(TextField), 'm');
+        await tester.pump();
+        expect(tester.getSize(boxFinder).height, 52.0);
+
         final longText =
             'Sistem Informasi Manajemen Hubungan Pelanggan dan Rekayasa Perangkat Lunak ' * 5;
         expect(longText.length, greaterThan(300));
@@ -556,7 +563,8 @@ void main() {
         expect(ctrl.text, longText);
         final tf = tester.widget<TextField>(find.byType(TextField));
         expect(tf.maxLength, isNull);
-        expect(tester.getSize(find.byKey(const ValueKey<String>('glow-search-bar-box'))).height, greaterThan(52.0));
+        expect(tf.maxLines, 1);
+        expect(tester.getSize(boxFinder).height, 52.0);
         expect(tester.takeException(), isNull);
       },
     );

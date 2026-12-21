@@ -2,208 +2,147 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_summary_bg_light"
-    android:clipToOutline="true">
+    android:layout_height="match_parent">
 
-    <ImageView
-        android:id="@+id/summary_orbital_bg"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:contentDescription="@null"
-        android:scaleType="fitEnd" />
+    <FrameLayout
+        android:id="@+id/summary_card_box"
+        android:layout_width="164dp"
+        android:layout_height="164dp"
+        android:layout_gravity="center"
+        android:background="@drawable/widget_summary_bg_light"
+        android:clipToOutline="true">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:paddingStart="16dp"
-        android:paddingTop="13dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="15dp">
+        <ImageView
+            android:id="@+id/summary_orbital_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter" />
 
         <LinearLayout
-            android:id="@+id/summary_header"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingTop="13dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="15dp">
 
             <LinearLayout
-                android:id="@+id/header_brand"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:id="@+id/summary_header"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <ImageView
-                    android:id="@+id/header_app_icon"
-                    android:layout_width="19dp"
-                    android:layout_height="19dp"
-                    android:contentDescription="@null"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/widget_preview_app_icon" />
-
-                <TextView
-                    android:id="@+id/header_title"
+                <LinearLayout
+                    android:id="@+id/header_brand"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="7dp"
+                    android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:autoSizeMaxTextSize="11.5sp"
-                    android:autoSizeMinTextSize="8.5sp"
-                    android:autoSizeStepGranularity="0.5sp"
-                    android:autoSizeTextType="uniform"
-                    android:ellipsize="end"
-                    android:fontFamily="@font/lemon_milk_medium"
-                    android:includeFontPadding="false"
-                    android:letterSpacing="0.04"
-                    android:maxLines="1"
-                    android:text="PRESENSI"
-                    android:textAllCaps="true"
-                    android:textColor="#0F172A"
-                    android:textSize="11.5sp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/header_app_icon"
+                        android:layout_width="19dp"
+                        android:layout_height="19dp"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/widget_preview_app_icon" />
+
+                    <ImageView
+                        android:id="@+id/header_title_img"
+                        android:layout_width="0dp"
+                        android:layout_height="15dp"
+                        android:layout_marginStart="7dp"
+                        android:layout_weight="1"
+                        android:contentDescription="PRESENSI"
+                        android:scaleType="fitStart" />
+                </LinearLayout>
+
+                <FrameLayout
+                    android:id="@+id/refresh_container"
+                    android:layout_width="40dp"
+                    android:layout_height="36dp"
+                    android:clickable="true"
+                    android:contentDescription="Segarkan presensi"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:id="@+id/refresh_btn"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="Segarkan"
+                        android:paddingStart="12dp"
+                        android:paddingTop="10dp"
+                        android:paddingEnd="12dp"
+                        android:paddingBottom="10dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_wd_pivot_refresh" />
+
+                    <ProgressBar
+                        android:id="@+id/refresh_spinner"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_gravity="center"
+                        android:indeterminate="true"
+                        android:indeterminateDrawable="@drawable/widget_refresh_spinner"
+                        android:visibility="gone" />
+                </FrameLayout>
             </LinearLayout>
 
             <FrameLayout
-                android:id="@+id/refresh_container"
-                android:layout_width="44dp"
-                android:layout_height="40dp"
-                android:clickable="true"
-                android:contentDescription="Segarkan presensi"
-                android:focusable="true">
+                android:id="@+id/summary_hero"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:contentDescription="Presensi kuliah" />
+
+            <LinearLayout
+                android:id="@+id/summary_empty_view"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_dl_card_info_light"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:visibility="gone">
 
                 <ImageView
-                    android:id="@+id/refresh_btn"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:contentDescription="Segarkan"
-                    android:padding="13dp"
+                    android:id="@+id/summary_empty_icon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@null"
                     android:scaleType="fitCenter"
-                    android:src="@drawable/ic_wd_pivot_refresh" />
+                    android:src="@drawable/ic_wd_log_in" />
 
-                <ProgressBar
-                    android:id="@+id/refresh_spinner"
-                    style="?android:attr/progressBarStyleSmall"
-                    android:layout_width="17dp"
-                    android:layout_height="17dp"
-                    android:layout_gravity="center"
-                    android:indeterminate="true"
-                    android:indeterminateTint="#3B82F6"
-                    android:visibility="gone" />
-            </FrameLayout>
+                <TextView
+                    android:id="@+id/summary_empty_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:fontFamily="@font/plus_jakarta_sans_semibold"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:text="Masuk SPADA"
+                    android:textColor="#1E293B"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/summary_empty_cta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="@font/plus_jakarta_sans_bold"
+                    android:maxLines="1"
+                    android:text="Buka Aplikasi"
+                    android:textColor="#1464FF"
+                    android:textSize="11sp" />
+            </LinearLayout>
         </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/summary_hero"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:gravity="top"
-            android:orientation="vertical"
-            android:paddingStart="2dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="68dp">
-
-            <TextView
-                android:id="@+id/summary_status_word"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="3dp"
-                android:autoSizeMaxTextSize="12sp"
-                android:autoSizeMinTextSize="8.5sp"
-                android:autoSizeStepGranularity="0.5sp"
-                android:autoSizeTextType="uniform"
-                android:ellipsize="end"
-                android:fontFamily="@font/plus_jakarta_sans_bold"
-                android:includeFontPadding="false"
-                android:letterSpacing="0.08"
-                android:maxLines="1"
-                android:text="PERFECT"
-                android:textAllCaps="true"
-                android:textColor="#64748B"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/summary_attendance_pct"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:autoSizeMaxTextSize="39sp"
-                android:autoSizeMinTextSize="15sp"
-                android:autoSizeStepGranularity="1sp"
-                android:autoSizeTextType="uniform"
-                android:ellipsize="end"
-                android:fontFamily="@font/plus_jakarta_sans_extrabold"
-                android:fontFeatureSettings="tnum"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="0%"
-                android:textColor="#0F172A"
-                android:textSize="38sp" />
-
-            <TextView
-                android:id="@+id/summary_attendance_tally"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:autoSizeMaxTextSize="8sp"
-                android:autoSizeMinTextSize="6.5sp"
-                android:autoSizeStepGranularity="0.5sp"
-                android:autoSizeTextType="uniform"
-                android:ellipsize="end"
-                android:fontFamily="@font/plus_jakarta_sans_semibold"
-                android:fontFeatureSettings="tnum"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="Belum ada sesi"
-                android:textColor="#64748B"
-                android:textSize="8sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/summary_empty_view"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="4dp"
-            android:layout_marginEnd="8dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_dl_card_info_light"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="12dp"
-            android:visibility="gone">
-
-            <ImageView
-                android:id="@+id/summary_empty_icon"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:contentDescription="@null"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_wd_log_in" />
-
-            <TextView
-                android:id="@+id/summary_empty_text"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:fontFamily="@font/plus_jakarta_sans_semibold"
-                android:gravity="center"
-                android:maxLines="2"
-                android:text="Masuk SPADA"
-                android:textColor="#1E293B"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/summary_empty_cta"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:fontFamily="@font/plus_jakarta_sans_bold"
-                android:maxLines="1"
-                android:text="Buka Aplikasi"
-                android:textColor="#1464FF"
-                android:textSize="11sp" />
-        </LinearLayout>
-    </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

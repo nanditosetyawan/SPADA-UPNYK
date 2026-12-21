@@ -37,6 +37,17 @@ data class WidgetScheduleItem(
     val attendedCount: Int,
     val totalSessions: Int,
     val doneToday: Boolean = false,
+    val hasSpadaSessions: Boolean = false,
+    val accentArgb: Int = 0xFF1464FF.toInt(),
+)
+
+data class WidgetSessionItem(
+    val courseId: String,
+    val courseName: String,
+    val startAtMs: Long,
+    val endAtMs: Long,
+    val done: Boolean = false,
+    val openNow: Boolean = false,
     val accentArgb: Int = 0xFF1464FF.toInt(),
 )
 
@@ -53,6 +64,7 @@ data class WidgetSnapshot(
     val openAttendance: WidgetOpenAttendance?,
     val deadlines: List<WidgetDeadlineItem>,
     val schedules: List<WidgetScheduleItem>,
+    val sessions: List<WidgetSessionItem> = emptyList(),
 ) {
     val isEn: Boolean get() = languageCode.equals("en", ignoreCase = true)
 }
@@ -208,7 +220,25 @@ object SpadaWidgetStore {
                         attendedCount = s.optInt("attendedCount", 0),
                         totalSessions = s.optInt("totalSessions", 0),
                         doneToday = s.optBoolean("doneToday", false),
+                        hasSpadaSessions = s.optBoolean("hasSpadaSessions", false),
                         accentArgb = s.optInt("accentArgb", 0xFF1464FF.toInt()),
+                    ),
+                )
+            }
+
+            val sessArr = obj.optJSONArray("sessions") ?: JSONArray()
+            val sessions = ArrayList<WidgetSessionItem>(sessArr.length())
+            for (i in 0 until sessArr.length()) {
+                val se = sessArr.optJSONObject(i) ?: continue
+                sessions.add(
+                    WidgetSessionItem(
+                        courseId = se.optString("courseId", ""),
+                        courseName = se.optString("courseName", ""),
+                        startAtMs = se.optLong("startAtMs", 0L),
+                        endAtMs = se.optLong("endAtMs", 0L),
+                        done = se.optBoolean("done", false),
+                        openNow = se.optBoolean("openNow", false),
+                        accentArgb = se.optInt("accentArgb", 0xFF1464FF.toInt()),
                     ),
                 )
             }
@@ -226,6 +256,7 @@ object SpadaWidgetStore {
                 openAttendance = openAtt,
                 deadlines = deadlines,
                 schedules = schedules,
+                sessions = sessions,
             )
         } catch (_: Throwable) {
             null
@@ -292,7 +323,6 @@ object SpadaWidgetStore {
         }
         val nowMs = System.currentTimeMillis()
         val nowMin = currentMinuteOfDay()
-        val today = isoWeekdayToday()
         val dayBaseCal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -301,8 +331,9 @@ object SpadaWidgetStore {
         }
         val dayStartMs = dayBaseCal.timeInMillis
         val candidateTimes = sortedSetOf<Long>()
-        for (item in snap.schedules) {
-            if (item.weekday != today) continue
+        val todayRows = SpadaWidgetRenderer.buildTodayScheduleRows(snap)
+        for (row in todayRows) {
+            val item = row.item
             if (item.startMinute > nowMin && item.startMinute in 0..1439) {
                 candidateTimes.add(dayStartMs + item.startMinute * 60_000L)
             }

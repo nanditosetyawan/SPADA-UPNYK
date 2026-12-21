@@ -291,5 +291,40 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'merender segel dan orbital dots mulus di mode terang maupun gelap sepanjang rotasi',
+      (tester) async {
+        final fakeNow = DateTime(2026, 12, 17, 15, 0, 0).millisecondsSinceEpoch;
+        for (final isDark in const <bool>[false, true]) {
+          final vault = _InMemoryVault(clock: () => fakeNow);
+          final gate = _FakeBiometricGate(<BiometricResult>[
+            BiometricResult.cancelled,
+          ]);
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                secureVaultProvider.overrideWithValue(vault),
+                biometricGateProvider.overrideWithValue(gate),
+              ],
+              child: MaterialApp(
+                theme: isDark ? AppTheme.dark() : AppTheme.light(),
+                home: const AuthLockScreen(),
+              ),
+            ),
+          );
+
+          for (var step = 0; step < 6; step++) {
+            await tester.pump(const Duration(milliseconds: 450));
+          }
+          expect(
+            find.byKey(const ValueKey<String>('auth-lock-crest-painter')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }

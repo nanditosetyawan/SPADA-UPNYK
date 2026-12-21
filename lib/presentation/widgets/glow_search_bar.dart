@@ -275,8 +275,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
               controller: widget.controller,
               onChanged: widget.onChanged,
               onTapOutside: (_) {},
-              minLines: 1,
-              maxLines: 4,
+              maxLines: 1,
               maxLength: null,
               maxLengthEnforcement: MaxLengthEnforcement.none,
               keyboardType: TextInputType.text,
@@ -295,6 +294,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                 fontFamily: AppTextStyles.fontFamily,
                 fontSize: 15,
                 fontWeight: FontWeight.w500,
+                height: 1.2,
                 color: textColor,
               ),
               decoration: InputDecoration(
@@ -310,10 +310,11 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                   fontFamily: AppTextStyles.fontFamily,
                   fontSize: 15,
                   fontWeight: FontWeight.w400,
+                  height: 1.2,
                   color: hintColorStatic,
                 ),
                 contentPadding: const EdgeInsets.symmetric(
-                  vertical: 14,
+                  vertical: 8,
                 ),
               ),
             ),
@@ -421,7 +422,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
       },
       child: ConstrainedBox(
         key: const ValueKey<String>('glow-search-bar-box'),
-        constraints: const BoxConstraints(minHeight: 52),
+        constraints: const BoxConstraints(minHeight: 52, maxHeight: 52),
         child: Stack(
           key: const ValueKey<String>('glow-search-bar-stack'),
           clipBehavior: Clip.none,
@@ -480,7 +481,7 @@ class _GlowSearchBarState extends State<GlowSearchBar>
             ),
 
             // Layer 4: Kapsul Putih Bersih (Idle) -> Frosted White + Inner Rim Glow (Active)
-            // sebagai anak utama pembentuk tinggi (minHeight 52dp, membesar aman saat teks panjang).
+            // dengan tinggi terkunci 52dp agar tidak membesar saat mengetik 1 huruf atau kalimat panjang.
             KeyedSubtree(
               key: const ValueKey<String>('glow-search-pill-layer'),
               child: ClipRRect(
@@ -518,7 +519,10 @@ class _GlowSearchBarState extends State<GlowSearchBar>
                       ),
                     ),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 52),
+                      constraints: const BoxConstraints(
+                        minHeight: 52,
+                        maxHeight: 52,
+                      ),
                       child: foregroundRow,
                     ),
                   ],

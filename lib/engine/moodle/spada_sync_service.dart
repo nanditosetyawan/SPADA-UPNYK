@@ -345,6 +345,47 @@ class SpadaSyncService {
     bool includePastSemesters = false,
     void Function(SpadaSyncProgress progress)? onProgress,
     CancelToken? cancelToken,
+  }) =>
+      _enqueueSiteSync(
+        site,
+        onProgress: onProgress,
+        cancelToken: cancelToken,
+        runner: () => _runSyncSite(
+          site,
+          forceFullScan: forceFullScan,
+          fullScanMinAge: fullScanMinAge,
+          includePastSemesters: includePastSemesters,
+        ),
+      );
+
+  /// Sinkronisasi cepat khusus tombol reload widget: mengambil timeline,
+  /// status tugas terbaru, dan menyapu ulang seluruh sesi presensi SPADA
+  /// tanpa memaksa pindai HTML penuh ke semua halaman materi.
+  Future<SpadaSyncOutcome> syncSiteQuickRefresh(
+    SiteProfile site, {
+    Duration fullScanMinAge = AppConstants.fullCourseScanInterval,
+    bool includePastSemesters = false,
+    void Function(SpadaSyncProgress progress)? onProgress,
+    CancelToken? cancelToken,
+  }) =>
+      _enqueueSiteSync(
+        site,
+        onProgress: onProgress,
+        cancelToken: cancelToken,
+        runner: () => _runSyncSite(
+          site,
+          forceFullScan: false,
+          forceAttendanceSweep: true,
+          fullScanMinAge: fullScanMinAge,
+          includePastSemesters: includePastSemesters,
+        ),
+      );
+
+  Future<SpadaSyncOutcome> _enqueueSiteSync(
+    SiteProfile site, {
+    required Future<SpadaSyncOutcome> Function() runner,
+    void Function(SpadaSyncProgress progress)? onProgress,
+    CancelToken? cancelToken,
   }) async {
     if (!SpadaParser.isMoodleSite(site)) {
       return const SpadaSyncOutcome(ok: true);
@@ -378,12 +419,7 @@ class SpadaSyncService {
 
     final siteToken = cancelToken ?? CancelToken();
     _cancelTokensBySite[site.id] = siteToken;
-    final future = _runSyncSite(
-      site,
-      forceFullScan: forceFullScan,
-      fullScanMinAge: fullScanMinAge,
-      includePastSemesters: includePastSemesters,
-    );
+    final future = runner();
     _inFlightSiteFutures[site.id] = future;
     try {
       final outcome = await future;
@@ -402,6 +438,7 @@ class SpadaSyncService {
   Future<SpadaSyncOutcome> _runSyncSite(
     SiteProfile site, {
     required bool forceFullScan,
+    bool forceAttendanceSweep = false,
     required Duration fullScanMinAge,
     required bool includePastSemesters,
   }) async {
@@ -435,6 +472,7 @@ class SpadaSyncService {
           baseOrigin: baseOrigin,
           nowMs: nowMs,
           forceFullScan: forceFullScan,
+          forceAttendanceSweep: forceAttendanceSweep,
           fullScanMinAge: fullScanMinAge,
           includePastSemesters: includePastSemesters,
           labels: labels,
@@ -806,6 +844,7 @@ class SpadaSyncService {
           activeMonitored: activeMonitored,
           alreadySynced: coursesToSync,
           nowMs: nowMs,
+          ignoreMinAge: forceAttendanceSweep,
         );
         if (sweepExpired) {
           return const SpadaSyncOutcome(authExpired: true);
@@ -1677,6 +1716,7 @@ class SpadaSyncService {
     required List<SiteCourse> activeMonitored,
     required List<SiteCourse> alreadySynced,
     required int nowMs,
+    bool ignoreMinAge = false,
   }) async {
     final syncedIds = alreadySynced.map((c) => c.id).toSet();
     final minAgeMs = const Duration(minutes: 4).inMilliseconds;
@@ -1687,7 +1727,8 @@ class SpadaSyncService {
               c.baselineSyncedAt != null &&
               c.attendanceUrl != null &&
               c.attendanceUrl!.isNotEmpty &&
-              (c.lastSyncedAt == null ||
+              (ignoreMinAge ||
+                  c.lastSyncedAt == null ||
                   (nowMs - c.lastSyncedAt!) >= minAgeMs),
         )
         .toList(growable: false);
@@ -2363,6 +2404,7 @@ class SpadaSyncService {
     required String baseOrigin,
     required int nowMs,
     required bool forceFullScan,
+    bool forceAttendanceSweep = false,
     required Duration fullScanMinAge,
     required bool includePastSemesters,
     required _SyncScopeLabels labels,
@@ -2784,6 +2826,7 @@ class SpadaSyncService {
         activeMonitored: activeMonitored,
         alreadySynced: coursesToSync,
         nowMs: nowMs,
+        ignoreMinAge: forceAttendanceSweep,
       );
     }
 

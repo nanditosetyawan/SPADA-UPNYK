@@ -54,6 +54,7 @@ class CourseForumScreen extends ConsumerStatefulWidget {
 
 class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
   int _selectedForumIndex = 0;
+  bool _userPickedForum = false;
   bool _refreshing = false;
 
   ({SiteProfile site, int remoteCourseId, String courseName}) get _indexKey => (
@@ -221,8 +222,17 @@ class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
                     );
                   }
 
-                  final activeIdx =
+                  var activeIdx =
                       _selectedForumIndex.clamp(0, forums.length - 1);
+                  if (!_userPickedForum &&
+                      forums.length > 1 &&
+                      forums[activeIdx].discussionsCount <= 0) {
+                    final firstNonEmpty =
+                        forums.indexWhere((f) => f.discussionsCount > 0);
+                    if (firstNonEmpty >= 0) {
+                      activeIdx = firstNonEmpty;
+                    }
+                  }
                   final activeForum = forums[activeIdx];
                   return _ForumDiscussionListBody(
                     site: widget.site,
@@ -230,8 +240,10 @@ class _CourseForumScreenState extends ConsumerState<CourseForumScreen> {
                     forums: forums,
                     selectedForumIndex: activeIdx,
                     activeForum: activeForum,
-                    onSelectForum: (idx) =>
-                        setState(() => _selectedForumIndex = idx),
+                    onSelectForum: (idx) => setState(() {
+                      _userPickedForum = true;
+                      _selectedForumIndex = idx;
+                    }),
                     onRefresh: () => _refresh(activeForum: activeForum),
                     onOpenBrowser: (url, {bool refreshAfter = false}) =>
                         _openBrowser(url, refreshAfter: refreshAfter),

@@ -33,25 +33,15 @@
                 android:scaleType="fitCenter"
                 android:src="@drawable/widget_preview_app_icon" />
 
-            <TextView
-                android:id="@+id/header_title"
+            <ImageView
+                android:id="@+id/header_title_img"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="19dp"
                 android:layout_marginStart="8dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:autoSizeMaxTextSize="12.5sp"
-                android:autoSizeMinTextSize="10sp"
-                android:autoSizeStepGranularity="0.5sp"
-                android:autoSizeTextType="uniform"
-                android:ellipsize="end"
-                android:fontFamily="@font/lemon_milk_medium"
-                android:includeFontPadding="false"
-                android:letterSpacing="0.04"
-                android:maxLines="1"
-                android:text="DEADLINE PRIORITAS"
-                android:textAllCaps="true"
-                android:textColor="#1E293B"
-                android:textSize="12.5sp" />
+                android:contentDescription="DEADLINE PRIORITAS"
+                android:scaleType="fitStart" />
 
             <TextView
                 android:id="@+id/header_count"
@@ -88,12 +78,11 @@
 
             <ProgressBar
                 android:id="@+id/refresh_spinner"
-                style="?android:attr/progressBarStyleSmall"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:layout_gravity="center"
                 android:indeterminate="true"
-                android:indeterminateTint="#3B82F6"
+                android:indeterminateDrawable="@drawable/widget_refresh_spinner"
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>

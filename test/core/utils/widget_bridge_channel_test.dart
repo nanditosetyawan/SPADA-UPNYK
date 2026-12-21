@@ -480,10 +480,141 @@ void main() {
       expect(schedList.length, 2);
       expect(schedList[0]['courseId'], course.id);
       expect(schedList[0]['doneToday'], isTrue);
+      expect(schedList[0]['hasSpadaSessions'], isTrue);
       expect(schedList[1]['courseId'], courseB.id);
       expect(schedList[1]['doneToday'], isFalse);
+      expect(schedList[1]['hasSpadaSessions'], isTrue);
       expect(schedList[0]['accentArgb'], isNot(equals(schedList[1]['accentArgb'])));
+
+      final exportedSessions =
+          (map['sessions']! as List<Object?>).cast<Map<String, Object?>>();
+      expect(exportedSessions.length, 2);
+      expect(exportedSessions.first['done'], isTrue);
     });
+
+    test(
+      'buildSnapshotMap mengecualikan sesi lampau yg sudah selesai & membedakan matkul tanpa modul presensi SPADA',
+      () {
+        final today = DateTime(2026, 12, 21, 10, 0);
+        final nowMs = today.millisecondsSinceEpoch;
+        final finishedCourse = course;
+        final activeCourse = SiteCourse(
+          id: 'c-active-today',
+          siteId: site.id,
+          remoteCourseId: 301,
+          shortname: '261SI-C',
+          fullname: 'Praktikum Aktif SI-C (20261)',
+          semesterCode: '20261',
+          viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=301',
+          attendanceUrl: 'https://spada.upnyk.ac.id/mod/attendance/view.php?id=88',
+          baselineSyncedAt: nowMs - 10000,
+        );
+        final manualOnlyCourse = SiteCourse(
+          id: 'c-manual-only',
+          siteId: site.id,
+          remoteCourseId: 302,
+          shortname: '261SI-D',
+          fullname: 'Seminar Manual SI-D (20261)',
+          semesterCode: '20261',
+          viewUrl: 'https://spada.upnyk.ac.id/course/view.php?id=302',
+          baselineSyncedAt: nowMs - 10000,
+        );
+
+        final sessions = <AttendanceSessionWithCourse>[
+          // Sesi 14 hari lalu: matkul sudah selesai semua presensinya.
+          AttendanceSessionWithCourse(
+            course: finishedCourse,
+            session: AttendanceSession(
+              id: 's-old',
+              siteId: site.id,
+              courseId: finishedCourse.id,
+              cmid: '40',
+              startAt: today
+                  .subtract(const Duration(days: 14))
+                  .millisecondsSinceEpoch,
+              endAt: today
+                  .subtract(const Duration(days: 14))
+                  .add(const Duration(hours: 2))
+                  .millisecondsSinceEpoch,
+              description: 'Pertemuan Terakhir',
+              statusText: 'Present',
+            ),
+          ),
+          // Sesi hari ini masih berlangsung/aktif.
+          AttendanceSessionWithCourse(
+            course: activeCourse,
+            session: AttendanceSession(
+              id: 's-active',
+              siteId: site.id,
+              courseId: activeCourse.id,
+              cmid: '41',
+              startAt: DateTime(2026, 12, 21, 13, 0).millisecondsSinceEpoch,
+              endAt: DateTime(2026, 12, 21, 14, 40).millisecondsSinceEpoch,
+              description: 'Pertemuan 16',
+              statusText: '?',
+            ),
+          ),
+        ];
+        final schedules = <AttendanceScheduleWithCourse>[
+          AttendanceScheduleWithCourse(
+            course: finishedCourse,
+            schedule: AttendanceSchedule(
+              id: 'sch-fin',
+              siteId: site.id,
+              courseId: finishedCourse.id,
+              weekday: DateTime.monday,
+              startMinute: 8 * 60,
+              endMinute: 9 * 60 + 40,
+            ),
+          ),
+          AttendanceScheduleWithCourse(
+            course: activeCourse,
+            schedule: AttendanceSchedule(
+              id: 'sch-act',
+              siteId: site.id,
+              courseId: activeCourse.id,
+              weekday: DateTime.monday,
+              startMinute: 13 * 60,
+              endMinute: 14 * 60 + 40,
+            ),
+          ),
+          AttendanceScheduleWithCourse(
+            course: manualOnlyCourse,
+            schedule: AttendanceSchedule(
+              id: 'sch-man',
+              siteId: site.id,
+              courseId: manualOnlyCourse.id,
+              weekday: DateTime.monday,
+              startMinute: 15 * 60,
+              endMinute: 16 * 60 + 40,
+              label: 'Jadwal Manual',
+            ),
+          ),
+        ];
+
+        final map = WidgetBridgeChannel.buildSnapshotMap(
+          isLoggedIn: true,
+          termsAccepted: true,
+          languageCode: 'en',
+          nowMs: nowMs,
+          sessions: sessions,
+          schedules: schedules,
+        );
+
+        expect(map['languageCode'], 'en');
+        final schedList =
+            (map['schedules']! as List<Object?>).cast<Map<String, Object?>>();
+        expect(schedList[0]['hasSpadaSessions'], isTrue);
+        expect(schedList[1]['hasSpadaSessions'], isTrue);
+        expect(schedList[2]['hasSpadaSessions'], isFalse);
+
+        // Hanya sesi hari ini/terkini yg masuk daftar `sessions` (sesi 14 hari lalu tidak bocor).
+        final exportedSessions =
+            (map['sessions']! as List<Object?>).cast<Map<String, Object?>>();
+        expect(exportedSessions.length, 1);
+        expect(exportedSessions.single['courseId'], activeCourse.id);
+      },
+    );
 
     test('buildSnapshotMap menyertakan hingga 20 deadline aktif untuk ListView scrollable', () {
       const nowMs = 1700000000000;

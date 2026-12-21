@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -14,6 +15,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -22,14 +24,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
-import android.text.style.StyleSpan
 import android.util.LruCache
+import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.core.content.res.ResourcesCompat
 import com.webvault.app.AppIconManager
 import com.webvault.app.MainActivity
 import com.webvault.app.R
@@ -56,6 +56,7 @@ internal data class WidgetPalette(
     val infoFg: Int,
     val urgentFg: Int,
     val warningFg: Int,
+    val warningIconFg: Int,
     val successFg: Int,
     val dlWashUrgent: Int,
     val dlWashWarm: Int,
@@ -77,8 +78,24 @@ internal data class ScheduleRowModel(
 )
 
 object SpadaWidgetRenderer {
-    private val bitmapCache = LruCache<String, Bitmap>(32)
+    private val bitmapCache = LruCache<String, Bitmap>(40)
+    private val typefaceCache = HashMap<Int, Typeface>(6)
     private val scrollHandler = Handler(Looper.getMainLooper())
+    @Volatile
+    private var lastRenderFingerprint: String? = null
+
+    fun refreshIfSnapshotChanged(context: Context) {
+        val fp = buildRenderFingerprint(context)
+        if (fp == lastRenderFingerprint) return
+        refreshAll(context)
+    }
+
+    private fun buildRenderFingerprint(context: Context): String {
+        val snap = SpadaWidgetStore.loadSnapshot(context)
+        val isDark = SpadaWidgetStore.isDarkMode(context)
+        val syncing = SpadaWidgetStore.isSyncing(context)
+        return "${snap?.updatedAtMs ?: 0L}_${snap?.languageCode}_${snap?.isLoggedIn}_${isDark}_${syncing}"
+    }
 
     internal fun palette(isDark: Boolean): WidgetPalette {
         return if (isDark) {
@@ -93,18 +110,19 @@ object SpadaWidgetRenderer {
                 dlCardInfoBgRes = R.drawable.widget_dl_card_info_dark,
                 ctaSuccessBgRes = R.drawable.widget_cta_emerald_dark,
                 ctaSuccessFg = Color.parseColor("#0F172A"),
-                textPrimary = Color.parseColor("#F8FAFC"),
+                textPrimary = Color.parseColor("#F1F5F9"),
                 textSecondary = Color.parseColor("#94A3B8"),
-                textMuted = Color.parseColor("#94A3B8"),
+                textMuted = Color.parseColor("#8494AA"),
                 cardSurfaceColor = Color.parseColor("#161B26"),
                 accentBlue = Color.parseColor("#60A5FA"),
                 infoFg = Color.parseColor("#60A5FA"),
                 urgentFg = Color.parseColor("#FB7185"),
                 warningFg = Color.parseColor("#FBBF24"),
+                warningIconFg = Color.parseColor("#FFAA4C"),
                 successFg = Color.parseColor("#34D399"),
-                dlWashUrgent = Color.parseColor("#9F1239"),
-                dlWashWarm = Color.parseColor("#92400E"),
-                dlWashInfo = Color.parseColor("#1E3A8A"),
+                dlWashUrgent = Color.parseColor("#6E1E34"),
+                dlWashWarm = Color.parseColor("#6B3309"),
+                dlWashInfo = Color.parseColor("#204888"),
                 railNeutral = Color.parseColor("#283347"),
                 orbitalTrackOuter = Color.parseColor("#232D3F"),
                 orbitalTrackDash = Color.parseColor("#475569"),
@@ -121,14 +139,15 @@ object SpadaWidgetRenderer {
                 dlCardInfoBgRes = R.drawable.widget_dl_card_info_light,
                 ctaSuccessBgRes = R.drawable.widget_cta_emerald_light,
                 ctaSuccessFg = Color.parseColor("#FFFFFF"),
-                textPrimary = Color.parseColor("#0F172A"),
-                textSecondary = Color.parseColor("#475569"),
+                textPrimary = Color.parseColor("#1E293B"),
+                textSecondary = Color.parseColor("#64748B"),
                 textMuted = Color.parseColor("#64748B"),
                 cardSurfaceColor = Color.parseColor("#FFFFFF"),
                 accentBlue = Color.parseColor("#1464FF"),
                 infoFg = Color.parseColor("#1D4ED8"),
                 urgentFg = Color.parseColor("#BE123C"),
-                warningFg = Color.parseColor("#C2410C"),
+                warningFg = Color.parseColor("#B45309"),
+                warningIconFg = Color.parseColor("#EA580C"),
                 successFg = Color.parseColor("#047857"),
                 dlWashUrgent = Color.parseColor("#FECDD3"),
                 dlWashWarm = Color.parseColor("#FED7AA"),
@@ -143,8 +162,10 @@ object SpadaWidgetRenderer {
     fun refreshAll(context: Context) {
         val mgr = AppWidgetManager.getInstance(context)
         val snap = SpadaWidgetStore.loadSnapshot(context)
-        val p = palette(SpadaWidgetStore.isDarkMode(context))
+        val isDark = SpadaWidgetStore.isDarkMode(context)
+        val p = palette(isDark)
         val syncing = SpadaWidgetStore.isSyncing(context)
+        lastRenderFingerprint = "${snap?.updatedAtMs ?: 0L}_${snap?.languageCode}_${snap?.isLoggedIn}_${isDark}_${syncing}"
 
         val deadlineIds = mgr.getAppWidgetIds(
             ComponentName(context, DeadlineWidgetProvider::class.java),
@@ -165,7 +186,7 @@ object SpadaWidgetRenderer {
             ComponentName(context, SummaryCompactWidgetProvider::class.java),
         )
         for (id in summaryIds) {
-            mgr.updateAppWidget(id, buildSummaryViews(context, snap, p, syncing))
+            mgr.updateAppWidget(id, buildSummaryViews(context, id, snap, p, syncing))
         }
 
         SpadaWidgetStore.syncMidnightAlarm(context)
@@ -187,7 +208,7 @@ object SpadaWidgetRenderer {
                     updateScheduleWidgetWithScroll(context, mgr, id, snap, p, syncing)
                 }
                 else -> {
-                    mgr.updateAppWidget(id, buildSummaryViews(context, snap, p, syncing))
+                    mgr.updateAppWidget(id, buildSummaryViews(context, id, snap, p, syncing))
                 }
             }
         }
@@ -312,8 +333,12 @@ object SpadaWidgetRenderer {
         countText: String? = null,
         cardBgOverrideRes: Int? = null,
         iconSizePx: Int = 96,
+        bgTargetId: Int = R.id.widget_root,
+        headerHeightDp: Float = 18f,
+        headerTextRatio: Float = 0.72f,
+        headerMaxWidthDp: Float = 190f,
     ) {
-        v.setInt(R.id.widget_root, "setBackgroundResource", cardBgOverrideRes ?: p.cardBgRes)
+        v.setInt(bgTargetId, "setBackgroundResource", cardBgOverrideRes ?: p.cardBgRes)
         val iconBmp = AppIconManager.getWidgetHeaderBitmap(context, p.isDark, iconSizePx)
         if (iconBmp != null) {
             v.setImageViewBitmap(R.id.header_app_icon, iconBmp)
@@ -321,8 +346,18 @@ object SpadaWidgetRenderer {
             v.setImageViewResource(R.id.header_app_icon, R.drawable.widget_preview_app_icon)
         }
 
-        v.setTextColor(R.id.header_title, p.textPrimary)
-        v.setTextViewText(R.id.header_title, title)
+        v.setImageViewBitmap(
+            R.id.header_title_img,
+            getOrBuildLemonMilkHeaderBitmap(
+                context = context,
+                title = title,
+                color = p.textPrimary,
+                heightDp = headerHeightDp,
+                textRatio = headerTextRatio,
+                maxWidthDp = headerMaxWidthDp,
+            ),
+        )
+        v.setContentDescription(R.id.header_title_img, title)
 
         if (countText != null) {
             v.setTextColor(R.id.header_count, p.textSecondary)
@@ -359,7 +394,7 @@ object SpadaWidgetRenderer {
 
         val pendingCount = if (ready) snap!!.pendingTasksCount else 0
         val countLabel = if (ready && pendingCount > 0) {
-            if (isEn) "$pendingCount due" else "$pendingCount aktif"
+            if (isEn) "$pendingCount active" else "$pendingCount aktif"
         } else {
             ""
         }
@@ -374,6 +409,9 @@ object SpadaWidgetRenderer {
             refreshRequestCode = 9101,
             brandClickAction = openAppIntent(context, 9100, if (ready) "open_deadlines" else "open_home"),
             countText = countLabel,
+            headerHeightDp = 19f,
+            headerTextRatio = 0.67f,
+            headerMaxWidthDp = 210f,
         )
 
         val itemsCount = if (ready) snap!!.deadlines.size else 0
@@ -440,13 +478,83 @@ object SpadaWidgetRenderer {
         val openAtt = snap.openAttendance?.takeIf { it.endAtMs <= 0L || it.endAtMs >= nowMs }
         val openCourseId = openAtt?.courseId ?: ""
 
-        val todayClasses = snap.schedules
-            .filter { it.weekday == todayIso }
-            .sortedBy { it.startMinute }
-            .toMutableList()
+        val todaySessions = snap.sessions.filter {
+            it.startAtMs > 0L && isSameLocalDay(it.startAtMs, nowMs)
+        }
+        val todaySessionsByCourse = todaySessions.groupBy { it.courseId }
+
+        val cal = java.util.Calendar.getInstance()
+        val todayClasses = mutableListOf<WidgetScheduleItem>()
+        val includedCourseIds = HashSet<String>()
+
+        for (sched in snap.schedules.filter { it.weekday == todayIso }.sortedBy { it.startMinute }) {
+            if (!sched.hasSpadaSessions) {
+                todayClasses.add(sched)
+                includedCourseIds.add(sched.courseId)
+                continue
+            }
+
+            val courseTodaySessions = todaySessionsByCourse[sched.courseId].orEmpty()
+            val hasOpenForCourse = openAtt != null && openCourseId == sched.courseId
+            if (courseTodaySessions.isEmpty() && !hasOpenForCourse) {
+                // Mata kuliah sudah menyelesaikan seluruh sesi presensi SPADA atau libur hari ini.
+                continue
+            }
+
+            if (courseTodaySessions.isNotEmpty()) {
+                for (sess in courseTodaySessions.sortedBy { it.startAtMs }) {
+                    cal.timeInMillis = sess.startAtMs
+                    val sMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+                    val eMin = if (sess.endAtMs > sess.startAtMs) {
+                        cal.timeInMillis = sess.endAtMs
+                        (cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE))
+                            .coerceAtLeast(sMin + 5)
+                    } else {
+                        sched.endMinute
+                    }
+                    todayClasses.add(
+                        sched.copy(
+                            startMinute = sMin,
+                            endMinute = eMin,
+                            doneToday = sched.doneToday || sess.done,
+                        ),
+                    )
+                }
+            } else {
+                todayClasses.add(sched)
+            }
+            includedCourseIds.add(sched.courseId)
+        }
+
+        // Sertakan sesi SPADA hari ini dari matkul yang belum tercatat di schedules mingguan (mis. kelas pengganti).
+        for (sess in todaySessions.sortedBy { it.startAtMs }) {
+            if (includedCourseIds.contains(sess.courseId)) continue
+            cal.timeInMillis = sess.startAtMs
+            val sMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+            val eMin = if (sess.endAtMs > sess.startAtMs) {
+                cal.timeInMillis = sess.endAtMs
+                (cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE))
+                    .coerceAtLeast(sMin + 5)
+            } else {
+                (sMin + 60).coerceAtMost(1439)
+            }
+            todayClasses.add(
+                WidgetScheduleItem(
+                    courseId = sess.courseId,
+                    weekday = todayIso,
+                    startMinute = sMin,
+                    endMinute = eMin,
+                    courseName = sess.courseName,
+                    attendedCount = 0,
+                    totalSessions = 0,
+                    doneToday = sess.done,
+                    hasSpadaSessions = true,
+                    accentArgb = sess.accentArgb,
+                ),
+            )
+        }
 
         if (openAtt != null && openCourseId.isNotBlank() && todayClasses.none { it.courseId == openCourseId }) {
-            val cal = java.util.Calendar.getInstance()
             val startMin = if (openAtt.startAtMs > 0L) {
                 cal.timeInMillis = openAtt.startAtMs
                 cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
@@ -470,14 +578,17 @@ object SpadaWidgetRenderer {
                     attendedCount = 0,
                     totalSessions = 0,
                     doneToday = false,
+                    hasSpadaSessions = true,
                     accentArgb = 0xFF10B981.toInt(),
                 ),
             )
-            todayClasses.sortBy { it.startMinute }
         }
 
+        todayClasses.sortBy { it.startMinute }
+        val dedupedClasses = todayClasses.distinctBy { "${it.courseId}:${it.startMinute}" }
+
         val snapshotIsToday = snap.updatedAtMs > 0L && isSameLocalDay(snap.updatedAtMs, nowMs)
-        val rawStates = todayClasses.map { item ->
+        val rawStates = dedupedClasses.map { item ->
             val isOpen = openAtt != null && openCourseId.isNotBlank() && item.courseId == openCourseId
             val isDoneToday = !isOpen && snapshotIsToday && item.doneToday
             val isOngoing = nowMin in item.startMinute until item.endMinute
@@ -530,7 +641,7 @@ object SpadaWidgetRenderer {
             context = context,
             v = v,
             p = p,
-            title = if (isEn) "$dayName Schedule" else "Jadwal $dayName",
+            title = if (isEn) "${dayName.uppercase()} SCHEDULE" else "JADWAL ${dayName.uppercase()}",
             isLoggedIn = ready,
             isSyncing = isSyncing,
             refreshRequestCode = 9201,
@@ -538,6 +649,9 @@ object SpadaWidgetRenderer {
             countText = null,
             cardBgOverrideRes = p.scheduleCardBgRes,
             iconSizePx = 96,
+            headerHeightDp = 16f,
+            headerTextRatio = 0.78f,
+            headerMaxWidthDp = 230f,
         )
 
         val litRow = rows.firstOrNull { it.isLit }
@@ -552,11 +666,12 @@ object SpadaWidgetRenderer {
         v.setImageViewResource(R.id.schedule_ambient_glow, ambientRes)
 
         val hasOpen = litRow?.isOpen == true
+        val enCourseNoun = if (rows.size == 1) "Course" else "Courses"
         val subtitle = when {
-            !ready -> if (isEn) "Sign in to view today's classes" else "Masuk untuk lihat jadwal hari ini"
-            rows.isEmpty() -> if (isEn) "No classes scheduled today" else "Tidak ada jadwal kuliah hari ini"
-            hasOpen -> if (isEn) "${rows.size} Courses · 1 attendance open" else "${rows.size} Mata Kuliah · 1 presensi dibuka"
-            else -> if (isEn) "${rows.size} Courses today" else "${rows.size} Mata Kuliah hari ini"
+            !ready -> if (isEn) "Sign in to view today's schedule" else "Masuk untuk lihat jadwal hari ini"
+            rows.isEmpty() -> if (isEn) "0 $enCourseNoun today" else "0 Mata Kuliah hari ini"
+            hasOpen -> if (isEn) "${rows.size} $enCourseNoun · 1 attendance open" else "${rows.size} Mata Kuliah · 1 presensi dibuka"
+            else -> if (isEn) "${rows.size} $enCourseNoun today" else "${rows.size} Mata Kuliah hari ini"
         }
         v.setTextColor(R.id.header_subtitle, if (hasOpen) p.successFg else p.textMuted)
         v.setTextViewText(R.id.header_subtitle, subtitle)
@@ -565,14 +680,20 @@ object SpadaWidgetRenderer {
             v.setViewVisibility(R.id.schedule_list_view, View.GONE)
             v.setViewVisibility(R.id.schedule_empty_view, View.VISIBLE)
             v.setTextColor(R.id.schedule_empty_text, p.textSecondary)
-            v.setTextViewText(
-                R.id.schedule_empty_text,
-                when {
-                    !ready && snap == null -> if (isEn) "Open SPADA to sync schedule" else "Buka SPADA untuk sinkronisasi jadwal"
-                    !ready -> if (isEn) "Sign in SPADA to unlock schedule" else "Masuk SPADA untuk melihat jadwal"
-                    else -> if (isEn) "No classes today · Enjoy your day" else "Hari ini bebas kuliah · Selamat beristirahat"
-                },
-            )
+            if (ready) {
+                v.setTextViewText(
+                    R.id.schedule_empty_text,
+                    if (isEn) "No active classes scheduled today" else "Tidak ada jadwal kuliah aktif hari ini",
+                )
+            } else {
+                v.setTextViewText(
+                    R.id.schedule_empty_text,
+                    when {
+                        snap == null -> if (isEn) "Open SPADA to sync schedule" else "Buka SPADA untuk sinkronisasi jadwal"
+                        else -> if (isEn) "Sign in SPADA to unlock schedule" else "Masuk SPADA untuk melihat jadwal"
+                    },
+                )
+            }
             v.setOnClickPendingIntent(
                 R.id.schedule_empty_view,
                 openAppIntent(context, if (ready) 9204 else 9202, if (ready) "open_attendance" else "open_home"),
@@ -685,8 +806,43 @@ object SpadaWidgetRenderer {
         }
     }
 
+    private fun resolveSummarySquareSideDp(context: Context, appWidgetId: Int): Float {
+        if (appWidgetId <= 0) return 164f
+        return try {
+            val mgr = AppWidgetManager.getInstance(context)
+            val opts = mgr.getAppWidgetOptions(appWidgetId)
+            val isLand = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                @Suppress("DEPRECATION")
+                val sizes = opts.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                if (!sizes.isNullOrEmpty()) {
+                    val chosen = if (sizes.size == 1) {
+                        sizes[0]
+                    } else if (isLand) {
+                        sizes.maxByOrNull { it.width } ?: sizes[0]
+                    } else {
+                        sizes.minByOrNull { it.width } ?: sizes[0]
+                    }
+                    if (chosen.width > 0f && chosen.height > 0f) {
+                        return minOf(chosen.width, chosen.height).coerceIn(132f, 340f)
+                    }
+                }
+            }
+            val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0).toFloat()
+            val maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0).toFloat()
+            val maxW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0).toFloat()
+            val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0).toFloat()
+            val w = if (isLand && maxW > 0f) maxW else minW
+            val h = if (isLand && minH > 0f) minH else if (maxH > 0f) maxH else minH
+            if (w > 0f && h > 0f) minOf(w, h).coerceIn(132f, 340f) else 164f
+        } catch (_: Throwable) {
+            164f
+        }
+    }
+
     private fun buildSummaryViews(
         context: Context,
+        appWidgetId: Int,
         snap: WidgetSnapshot?,
         p: WidgetPalette,
         isSyncing: Boolean,
@@ -694,12 +850,18 @@ object SpadaWidgetRenderer {
         val v = RemoteViews(context.packageName, R.layout.widget_summary)
         val isEn = snap?.isEn == true
         val ready = snap != null && snap.termsAccepted && snap.isLoggedIn
+        val sideDp = resolveSummarySquareSideDp(context, appWidgetId)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            v.setViewLayoutWidth(R.id.summary_card_box, sideDp, TypedValue.COMPLEX_UNIT_DIP)
+            v.setViewLayoutHeight(R.id.summary_card_box, sideDp, TypedValue.COMPLEX_UNIT_DIP)
+        }
 
+        val headerTitle = if (isEn) "ATTENDANCE" else "PRESENSI"
         applyHeader(
             context = context,
             v = v,
             p = p,
-            title = if (isEn) "Attendance" else "Presensi",
+            title = headerTitle,
             isLoggedIn = ready,
             isSyncing = isSyncing,
             refreshRequestCode = 9301,
@@ -707,6 +869,10 @@ object SpadaWidgetRenderer {
             countText = null,
             cardBgOverrideRes = p.summaryCardBgRes,
             iconSizePx = 96,
+            bgTargetId = R.id.summary_card_box,
+            headerHeightDp = 15f,
+            headerTextRatio = 0.75f,
+            headerMaxWidthDp = (sideDp - 90f).coerceAtLeast(64f),
         )
 
         if (!ready) {
@@ -744,43 +910,21 @@ object SpadaWidgetRenderer {
         val present = snap.presentSessions.coerceAtLeast(0)
         val pct = if (totalElapsed <= 0 || present <= 0) 0 else snap.attendancePercent.coerceIn(0, 100)
         val tier = resolvePresensiTier(pct, p.isDark)
-
-        val orbitalBmp = getOrBuildPresensiOrbitalBitmap(pct, tier, p)
-        v.setImageViewBitmap(R.id.summary_orbital_bg, orbitalBmp)
-
-        v.setTextColor(R.id.summary_status_word, tier.eyebrowColor)
-        v.setTextViewText(R.id.summary_status_word, tier.word)
-
-        val pctRaw = "$pct%"
-        val pctSpan = SpannableString(pctRaw).apply {
-            val symStart = pctRaw.length - 1
-            setSpan(
-                StyleSpan(Typeface.ITALIC),
-                symStart,
-                pctRaw.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
-            setSpan(
-                RelativeSizeSpan(0.50f),
-                symStart,
-                pctRaw.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
-            setSpan(
-                ForegroundColorSpan(tier.pctTextColor),
-                symStart,
-                pctRaw.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
+        val tallyText = if (totalElapsed > 0) {
+            if (isEn) "$present/$totalElapsed present" else "$present/$totalElapsed hadir"
+        } else {
+            if (isEn) "No sessions yet" else "Belum ada sesi"
         }
-        v.setTextColor(R.id.summary_attendance_pct, p.textPrimary)
-        v.setTextViewText(R.id.summary_attendance_pct, pctSpan)
 
-        v.setTextColor(R.id.summary_attendance_tally, p.textSecondary)
-        v.setTextViewText(
-            R.id.summary_attendance_tally,
-            if (isEn) "$present/$totalElapsed present" else "$present/$totalElapsed hadir",
+        val orbitalHeroBmp = getOrBuildPresensiOrbitalHeroBitmap(
+            context = context,
+            pct = pct,
+            tallyText = tallyText,
+            tier = tier,
+            p = p,
         )
+        v.setImageViewBitmap(R.id.summary_orbital_bg, orbitalHeroBmp)
+        v.setContentDescription(R.id.summary_hero, "$headerTitle ${tier.word} $pct% ($tallyText)")
         v.setOnClickPendingIntent(
             R.id.summary_hero,
             openAppIntent(context, 9303, "open_attendance"),
@@ -792,36 +936,91 @@ object SpadaWidgetRenderer {
     // Canvas Bitmap Generators (Cached)
     // -------------------------------------------------------------------------
 
-    private fun getOrBuildPresensiOrbitalBitmap(
+    private fun getCachedFont(context: Context, fontRes: Int, fallbackBold: Boolean): Typeface {
+        typefaceCache[fontRes]?.let { return it }
+        val loaded = try {
+            ResourcesCompat.getFont(context, fontRes)
+        } catch (_: Throwable) {
+            null
+        }
+        val resolved = loaded ?: Typeface.create(
+            Typeface.SANS_SERIF,
+            if (fallbackBold) Typeface.BOLD else Typeface.NORMAL,
+        )
+        typefaceCache[fontRes] = resolved
+        return resolved
+    }
+
+    internal fun getOrBuildLemonMilkHeaderBitmap(
+        context: Context,
+        title: String,
+        color: Int,
+        heightDp: Float,
+        textRatio: Float,
+        maxWidthDp: Float,
+    ): Bitmap {
+        val density = 2.5f
+        val hPx = (heightDp * density).toInt().coerceAtLeast(22)
+        val maxWPx = (maxWidthDp * density).toInt().coerceAtLeast(hPx)
+        val key = "lm_${title}_${color}_${hPx}_${maxWPx}_${(textRatio * 100).toInt()}"
+        bitmapCache.get(key)?.let { return it }
+
+        val tf = getCachedFont(context, R.font.lemon_milk_medium, fallbackBold = true)
+        var textPx = hPx * textRatio
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = tf
+            this.color = color
+            letterSpacing = 0.04f
+            textSize = textPx
+        }
+        val textW = paint.measureText(title)
+        val availW = (maxWPx - 6f).coerceAtLeast(20f)
+        if (textW > availW) {
+            textPx *= availW / textW
+            paint.textSize = textPx
+        }
+        val finalW = (paint.measureText(title) + 6f).toInt().coerceIn(hPx, maxWPx)
+        val bmp = Bitmap.createBitmap(finalW, hPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val bounds = Rect()
+        paint.getTextBounds(title, 0, title.length, bounds)
+        val baseline = hPx / 2f - bounds.exactCenterY()
+        canvas.drawText(title, 1f, baseline, paint)
+
+        bitmapCache.put(key, bmp)
+        return bmp
+    }
+
+    private fun getOrBuildPresensiOrbitalHeroBitmap(
+        context: Context,
         pct: Int,
+        tallyText: String,
         tier: PresensiTierSpec,
         p: WidgetPalette,
     ): Bitmap {
-        val key = "orb7_${p.isDark}_${pct}_${tier.primaryColor}"
+        // Square 440x440 matches 1:1 preview geometry while keeping uncompressed Binder IPC (~774 KB) well under 1 MB.
+        val size = 440
+        val bmpW = size
+        val bmpH = size
+        val key = "orb9_${p.isDark}_${pct}_${tallyText}_${tier.primaryColor}_${p.textPrimary}_$size"
         bitmapCache.get(key)?.let { return it }
 
-        val size = 512
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
+        val ref = size.toFloat()
 
-        val clipPath = Path().apply {
-            addRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), 96f, 96f, Path.Direction.CW)
-        }
-        canvas.save()
-        canvas.clipPath(clipPath)
-
-        // Centered slightly lower-right (cx=1.02, cy=0.925); inner continuous line snugly hugs dashed ring (rInner=0.406).
-        val cx = size * 1.02f
-        val cy = size * 0.925f
-        val rInner = size * 0.406f
-        val rDash = size * 0.455f
-        val rOuter = size * 0.560f
-        val strokeOuter = size * 0.044f
+        // Centered slightly past bottom-right corner; circles remain mathematically circular regardless of slot ratio.
+        val cx = bmpW + ref * 0.02f
+        val cy = bmpH - ref * 0.075f
+        val rInner = ref * 0.406f
+        val rDash = ref * 0.455f
+        val rOuter = ref * 0.560f
+        val strokeOuter = ref * 0.044f
 
         // 1A. Wide diagonal atmospheric fog spreading cleanly toward top-left
-        val wideFogCx = size * 0.87f
-        val wideFogCy = size * 0.81f
-        val wideFogR = size * 0.79f
+        val wideFogCx = bmpW - ref * 0.13f
+        val wideFogCy = bmpH - ref * 0.19f
+        val wideFogR = ref * 0.79f
         val wideFogPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 wideFogCx,
@@ -842,9 +1041,9 @@ object SpadaWidgetRenderer {
         canvas.drawCircle(wideFogCx, wideFogCy, wideFogR, wideFogPaint)
 
         // 1B. Soft arc-trail bloom diffusing gently around upper-left arc
-        val arcBloomCx = size * 0.62f
-        val arcBloomCy = size * 0.67f
-        val arcBloomR = size * 0.42f
+        val arcBloomCx = bmpW - ref * 0.38f
+        val arcBloomCy = bmpH - ref * 0.33f
+        val arcBloomR = ref * 0.42f
         val arcBloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 arcBloomCx,
@@ -900,9 +1099,9 @@ object SpadaWidgetRenderer {
         // 4. Middle dashed ring (smooth quarter-arc alignment matching outer arc)
         val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = size * 0.0046f
+            strokeWidth = ref * 0.0046f
             strokeCap = Paint.Cap.ROUND
-            pathEffect = DashPathEffect(floatArrayOf(size * 0.011f, size * 0.023f), 0f)
+            pathEffect = DashPathEffect(floatArrayOf(ref * 0.011f, ref * 0.023f), 0f)
             color = p.orbitalTrackDash
         }
         canvas.drawCircle(cx, cy, rDash, dashPaint)
@@ -910,15 +1109,15 @@ object SpadaWidgetRenderer {
         // 5. Inner continuous hairline ring (completely hollow so atmospheric fog flows seamlessly inside & out)
         val innerLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = size * 0.0024f
+            strokeWidth = ref * 0.0024f
             color = withAlpha(tier.primaryColor, if (p.isDark) 74 else 58)
         }
         canvas.drawCircle(cx, cy, rInner, innerLinePaint)
 
-        // 6. TOPMOST Z-INDEX: Sculpted 3D Coolicons Blunt Zap (larger 0.158f, 4-stop light grading + glossy bevel)
-        val boltX = size * 0.812f
-        val boltY = size * 0.780f
-        val haloR = size * 0.114f
+        // 6. TOPMOST Z-INDEX: Sculpted 3D Coolicons Blunt Zap (0 outline)
+        val boltX = bmpW - ref * 0.188f
+        val boltY = bmpH - ref * 0.220f
+        val haloR = ref * 0.114f
         val spotlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 boltX,
@@ -935,23 +1134,23 @@ object SpadaWidgetRenderer {
         }
         canvas.drawCircle(boltX, boltY, haloR, spotlightPaint)
 
-        val boltPath = buildCooliconsBluntZapPath(cx = boltX, cy = boltY, targetSize = size * 0.158f)
+        val boltPath = buildCooliconsBluntZapPath(cx = boltX, cy = boltY, targetSize = ref * 0.158f)
         val boltShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = withAlpha(tier.boltEndColor, if (p.isDark) 82 else 66)
         }
         canvas.save()
-        canvas.translate(size * 0.0028f, size * 0.0070f)
+        canvas.translate(ref * 0.0028f, ref * 0.0070f)
         canvas.drawPath(boltPath, boltShadowPaint)
         canvas.restore()
 
         val boltBasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             shader = LinearGradient(
-                boltX - size * 0.052f,
-                boltY - size * 0.068f,
-                boltX + size * 0.052f,
-                boltY + size * 0.068f,
+                boltX - ref * 0.052f,
+                boltY - ref * 0.068f,
+                boltX + ref * 0.052f,
+                boltY + ref * 0.068f,
                 intArrayOf(tier.boltGlowStart, tier.boltStartColor, tier.boltMidColor, tier.boltEndColor),
                 floatArrayOf(0f, 0.28f, 0.68f, 1f),
                 Shader.TileMode.CLAMP,
@@ -964,9 +1163,9 @@ object SpadaWidgetRenderer {
         val boltSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             shader = RadialGradient(
-                boltX - size * 0.024f,
-                boltY - size * 0.036f,
-                size * 0.048f,
+                boltX - ref * 0.024f,
+                boltY - ref * 0.036f,
+                ref * 0.048f,
                 intArrayOf(
                     withAlpha(Color.WHITE, if (p.isDark) 105 else 92),
                     withAlpha(tier.boltGlowStart, 36),
@@ -980,12 +1179,12 @@ object SpadaWidgetRenderer {
 
         val innerBevelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = size * 0.006f
+            strokeWidth = ref * 0.006f
             shader = LinearGradient(
-                boltX - size * 0.052f,
-                boltY - size * 0.068f,
-                boltX + size * 0.015f,
-                boltY + size * 0.020f,
+                boltX - ref * 0.052f,
+                boltY - ref * 0.068f,
+                boltX + ref * 0.015f,
+                boltY + ref * 0.020f,
                 intArrayOf(
                     withAlpha(Color.WHITE, if (p.isDark) 125 else 110),
                     Color.TRANSPARENT,
@@ -997,7 +1196,65 @@ object SpadaWidgetRenderer {
         canvas.drawPath(boltPath, innerBevelPaint)
         canvas.restore()
 
-        canvas.restore()
+        // 7. Hero typography anchored cleanly below fixed XML header
+        val tfBold = getCachedFont(context, R.font.plus_jakarta_sans_bold, fallbackBold = true)
+        val tfExtraBold = getCachedFont(context, R.font.plus_jakarta_sans_extrabold, fallbackBold = true)
+        val tfSemiBold = getCachedFont(context, R.font.plus_jakarta_sans_semibold, fallbackBold = false)
+
+        val heroX = ref * 0.107f
+        val maxHeroW = (bmpW - rOuter * 0.72f - heroX).coerceAtLeast(ref * 0.39f)
+        val maxTallyW = (bmpW - rOuter * 0.78f - heroX).coerceAtLeast(ref * 0.34f)
+
+        val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = tfBold
+            color = tier.eyebrowColor
+            textSize = ref * 0.068f
+            letterSpacing = 0.08f
+        }
+        val eyebrowTopY = bmpH * 0.352f
+        val eyebrowBaseline = eyebrowTopY - eyebrowPaint.fontMetrics.ascent * 0.88f
+        canvas.drawText(tier.word, heroX, eyebrowBaseline, eyebrowPaint)
+
+        val numStr = pct.toString()
+        val numSizeBase = if (pct >= 100) ref * 0.182f else ref * 0.222f
+        val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = tfExtraBold
+            color = p.textPrimary
+            textSize = numSizeBase
+            fontFeatureSettings = "tnum"
+        }
+        val pctPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = tfExtraBold
+            color = tier.pctTextColor
+            textSize = numSizeBase * 0.50f
+            textSkewX = -0.20f
+        }
+        val totalPctW = numPaint.measureText(numStr) + ref * 0.012f + pctPaint.measureText("%")
+        if (totalPctW > maxHeroW) {
+            val scale = maxHeroW / totalPctW
+            numPaint.textSize *= scale
+            pctPaint.textSize *= scale
+        }
+        val numBaseline = eyebrowBaseline + ref * 0.030f - numPaint.fontMetrics.ascent * 0.82f
+        canvas.drawText(numStr, heroX - ref * 0.006f, numBaseline, numPaint)
+
+        val symX = (heroX - ref * 0.006f) + numPaint.measureText(numStr) + ref * 0.014f
+        val symBaseline = numBaseline - ref * 0.012f
+        canvas.drawText("%", symX, symBaseline, pctPaint)
+
+        val tallyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = tfSemiBold
+            color = p.textSecondary
+            textSize = ref * 0.049f
+            fontFeatureSettings = "tnum"
+        }
+        val tallyW = tallyPaint.measureText(tallyText)
+        if (tallyW > maxTallyW) {
+            tallyPaint.textSize *= maxTallyW / tallyW
+        }
+        val tallyBaseline = numBaseline + ref * 0.072f
+        canvas.drawText(tallyText, heroX, tallyBaseline, tallyPaint)
+
         bitmapCache.put(key, bmp)
         return bmp
     }
@@ -1090,51 +1347,69 @@ object SpadaWidgetRenderer {
         return bmp
     }
 
-    internal fun getOrBuildDeadlineCornerBitmap(washColor: Int, isDark: Boolean): Bitmap {
-        val key = "dlcorner_${washColor}_${isDark}"
+    internal fun getOrBuildDeadlineCornerBitmap(
+        washPrimary: Int,
+        washSecondary: Int,
+        arcTint: Int,
+        isDark: Boolean,
+    ): Bitmap {
+        val key = "dlcorner3_${washPrimary}_${washSecondary}_${arcTint}_${isDark}"
         bitmapCache.get(key)?.let { return it }
 
-        val w = 224
-        val h = 112
+        val w = 300
+        val h = 100
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
-        val clipPath = Path().apply {
-            addRoundRect(RectF(-32f, 0f, w.toFloat(), (h + 32).toFloat()), 32f, 32f, Path.Direction.CW)
-        }
-        canvas.save()
-        canvas.clipPath(clipPath)
-
-        // Primary corner ambient glow + secondary wash matching PriorityCornerBeaconPainter
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val cornerCenterX = w * 0.96f
+        val cornerCenterY = h * 0.08f
+        val primaryRadius = w * 0.44f
+        val primaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
-                w * 0.88f,
-                h * 0.16f,
-                148f,
+                cornerCenterX,
+                cornerCenterY,
+                primaryRadius,
                 intArrayOf(
-                    withAlpha(washColor, if (isDark) 74 else 112),
-                    withAlpha(washColor, if (isDark) 28 else 42),
+                    withAlpha(washPrimary, if (isDark) 235 else 184),
+                    withAlpha(washPrimary, if (isDark) 117 else 76),
                     Color.TRANSPARENT,
                 ),
-                floatArrayOf(0f, 0.55f, 1f),
+                floatArrayOf(0f, 0.52f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawCircle(w * 0.88f, h * 0.16f, 148f, glowPaint)
+        canvas.drawCircle(cornerCenterX, cornerCenterY, primaryRadius, primaryPaint)
 
-        // Faint concentric beacon arcs around top-right warning badge anchor
+        val secondaryCenterX = w * 0.80f
+        val secondaryCenterY = h * 0.02f
+        val secondaryRadius = w * 0.34f
+        val secondaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                secondaryCenterX,
+                secondaryCenterY,
+                secondaryRadius,
+                intArrayOf(
+                    withAlpha(washSecondary, if (isDark) 158 else 112),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawCircle(secondaryCenterX, secondaryCenterY, secondaryRadius, secondaryPaint)
+
         val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2f
-            color = withAlpha(washColor, if (isDark) 82 else 145)
+            strokeWidth = 1.4f
+            color = withAlpha(arcTint, if (isDark) 58 else 36)
         }
-        val bx = w - 34f
-        val by = 32f
-        canvas.drawCircle(bx, by, 34f, arcPaint)
-        arcPaint.color = withAlpha(washColor, if (isDark) 44 else 90)
-        canvas.drawCircle(bx, by, 58f, arcPaint)
+        val bx = w - 23f
+        val by = 22f
+        canvas.drawCircle(bx, by, 28f, arcPaint)
+        arcPaint.strokeWidth = 1.2f
+        arcPaint.color = withAlpha(arcTint, if (isDark) 32 else 20)
+        canvas.drawCircle(bx, by, 48f, arcPaint)
 
-        canvas.restore()
         bitmapCache.put(key, bmp)
         return bmp
     }

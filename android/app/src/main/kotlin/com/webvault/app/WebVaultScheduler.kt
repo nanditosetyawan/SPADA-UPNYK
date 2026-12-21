@@ -90,18 +90,33 @@ object WebVaultScheduler {
         val extras = PersistableBundle().apply {
             putBoolean("force", force)
         }
-        val builder = JobInfo.Builder(JOB_ID_IMMEDIATE, service)
-            .setMinimumLatency(if (force) 10L else 500L)
-            .setOverrideDeadline(if (force) 1_500L else 3_000L)
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setExtras(extras)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            builder.setEstimatedNetworkBytes(
-                ESTIMATED_DOWNLOAD_BYTES,
-                ESTIMATED_UPLOAD_BYTES,
-            )
+        fun buildJob(expedited: Boolean): JobInfo {
+            val b = JobInfo.Builder(JOB_ID_IMMEDIATE, service)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setExtras(extras)
+            if (expedited && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                b.setExpedited(true)
+            } else {
+                b.setMinimumLatency(if (force) 10L else 500L)
+                b.setOverrideDeadline(if (force) 1_500L else 3_000L)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                b.setEstimatedNetworkBytes(
+                    ESTIMATED_DOWNLOAD_BYTES,
+                    ESTIMATED_UPLOAD_BYTES,
+                )
+            }
+            return b.build()
         }
-        return scheduler.schedule(builder.build()) == JobScheduler.RESULT_SUCCESS
+        if (force && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                if (scheduler.schedule(buildJob(expedited = true)) == JobScheduler.RESULT_SUCCESS) {
+                    return true
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return scheduler.schedule(buildJob(expedited = false)) == JobScheduler.RESULT_SUCCESS
     }
 
     fun cancel(context: Context) {

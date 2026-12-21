@@ -55,23 +55,12 @@
                     android:layout_weight="1"
                     android:orientation="vertical">
 
-                    <TextView
-                        android:id="@+id/header_title"
+                    <ImageView
+                        android:id="@+id/header_title_img"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:autoSizeMaxTextSize="12.5sp"
-                        android:autoSizeMinTextSize="10sp"
-                        android:autoSizeStepGranularity="0.5sp"
-                        android:autoSizeTextType="uniform"
-                        android:ellipsize="end"
-                        android:fontFamily="@font/lemon_milk_medium"
-                        android:includeFontPadding="false"
-                        android:letterSpacing="0.04"
-                        android:maxLines="1"
-                        android:text="JADWAL SENIN"
-                        android:textAllCaps="true"
-                        android:textColor="#0F172A"
-                        android:textSize="12.5sp" />
+                        android:layout_height="16dp"
+                        android:contentDescription="JADWAL"
+                        android:scaleType="fitStart" />
 
                     <TextView
                         android:id="@+id/header_subtitle"
@@ -108,12 +97,11 @@
 
                 <ProgressBar
                     android:id="@+id/refresh_spinner"
-                    style="?android:attr/progressBarStyleSmall"
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
                     android:indeterminate="true"
-                    android:indeterminateTint="#3B82F6"
+                    android:indeterminateDrawable="@drawable/widget_refresh_spinner"
                     android:visibility="gone" />
             </FrameLayout>
         </LinearLayout>
@@ -139,9 +127,12 @@
             android:layout_marginTop="4dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
-            android:gravity="center"
+            android:gravity="top|center_horizontal"
             android:orientation="vertical"
-            android:padding="12dp"
+            android:paddingStart="12dp"
+            android:paddingTop="18dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="12dp"
             android:visibility="gone">
 
             <TextView
@@ -151,7 +142,7 @@
                 android:fontFamily="@font/plus_jakarta_sans_medium"
                 android:gravity="center"
                 android:maxLines="2"
-                android:text="Hari ini bebas kuliah · Selamat beristirahat"
+                android:text="Tidak ada jadwal kuliah aktif hari ini"
                 android:textColor="#475569"
                 android:textSize="12sp" />
         </LinearLayout>

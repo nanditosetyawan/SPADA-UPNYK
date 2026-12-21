@@ -465,12 +465,23 @@ class BackgroundSyncRunner {
         // 3. Delta Academic Sync (ringan 2 request kecuali waktunya full scan).
         if (SpadaParser.isMoodleSite(latest)) {
           final syncSw = Stopwatch()..start();
-          var res = await spadaSync.syncSite(
-            latest,
-            forceFullScan: forceNetwork,
-            fullScanMinAge: fullScanAge,
-            includePastSemesters: config.showAllSemesters,
-          );
+          Future<SpadaSyncOutcome> runWidgetOrPeriodicSync(SiteProfile target) {
+            if (forceNetwork) {
+              return spadaSync.syncSiteQuickRefresh(
+                target,
+                fullScanMinAge: fullScanAge,
+                includePastSemesters: config.showAllSemesters,
+              );
+            }
+            return spadaSync.syncSite(
+              target,
+              forceFullScan: false,
+              fullScanMinAge: fullScanAge,
+              includePastSemesters: config.showAllSemesters,
+            );
+          }
+
+          var res = await runWidgetOrPeriodicSync(latest);
           syncSw.stop();
           var syncMs = syncSw.elapsedMilliseconds;
           var syncedMoodle = false;
@@ -482,12 +493,7 @@ class BackgroundSyncRunner {
             }
             latest = await sitesRepo.getById(site.id) ?? latest;
             final retrySw = Stopwatch()..start();
-            res = await spadaSync.syncSite(
-              latest,
-              forceFullScan: forceNetwork,
-              fullScanMinAge: fullScanAge,
-              includePastSemesters: config.showAllSemesters,
-            );
+            res = await runWidgetOrPeriodicSync(latest);
             retrySw.stop();
             syncMs += retrySw.elapsedMilliseconds;
             syncedMoodle = !res.authExpired && res.ok;

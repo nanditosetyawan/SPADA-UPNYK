@@ -2310,13 +2310,25 @@ class SpadaParser {
         if (!seenKeys.add(dedupKey)) continue;
 
         final cells = tr.querySelectorAll('td');
+        final linkCellIndex = cells.indexWhere((td) => td.contains(link));
         var description = '';
         var count = 0;
-        if (cells.length >= 2) {
-          description = cleanHtmlToText(cells[1].text);
-        }
-        if (cells.length >= 3) {
-          count = int.tryParse(_normalizeWhitespace(cells[2].text)) ?? 0;
+        if (linkCellIndex >= 0) {
+          if (linkCellIndex + 1 < cells.length) {
+            description = cleanHtmlToText(cells[linkCellIndex + 1].text);
+          }
+          if (linkCellIndex + 2 < cells.length) {
+            count =
+                int.tryParse(_normalizeWhitespace(cells[linkCellIndex + 2].text)) ??
+                    0;
+          }
+        } else {
+          if (cells.length >= 2) {
+            description = cleanHtmlToText(cells[1].text);
+          }
+          if (cells.length >= 3) {
+            count = int.tryParse(_normalizeWhitespace(cells[2].text)) ?? 0;
+          }
         }
 
         final lowerName = name.toLowerCase();
@@ -2383,7 +2395,9 @@ class SpadaParser {
     final seenIds = <int>{};
     var rows = doc.querySelectorAll('tr[data-region="discussion-list-item"]');
     if (rows.isEmpty) {
-      rows = doc.querySelectorAll('table.discussion-list tbody tr');
+      rows = doc.querySelectorAll(
+        'table.discussion-list tbody tr, table.forumheaderlist tbody tr.discussion',
+      );
     }
 
     for (final tr in rows) {
@@ -2480,6 +2494,72 @@ class SpadaParser {
           isLocked: isLocked,
         ),
       );
+    }
+
+    // Fallback untuk forum bertipe "single simple discussion" atau "blog-like"
+    // yang merender kiriman `<article>` langsung di `/mod/forum/view.php`.
+    if (discussions.isEmpty) {
+      final articles =
+          doc.querySelectorAll('article[data-region="post"], article[data-post-id]');
+      final singleFallbackUrl =
+          _resolveUrl(baseUri, '?f=$fallbackForumId') ?? '';
+      for (var i = 0; i < articles.length; i++) {
+        final art = articles[i];
+        var depth = 0;
+        Element? cur = art.parent;
+        while (cur != null) {
+          if (cur.attributes['data-region'] == 'replies-container' ||
+              cur.classes.contains('indent')) {
+            depth++;
+          }
+          cur = cur.parent;
+        }
+        if (depth > 0) continue;
+
+        final contextLink = art.querySelector(
+          'a[href*="discuss.php?d="]',
+        );
+        final resolvedUrl =
+            _resolveUrl(baseUri, contextLink?.attributes['href']) ??
+                singleFallbackUrl;
+        final discId = int.tryParse(
+              Uri.tryParse(resolvedUrl)?.queryParameters['d'] ?? '',
+            ) ??
+            int.tryParse(art.attributes['data-post-id'] ?? '') ??
+            (i + 1);
+        if (!seenIds.add(discId) || resolvedUrl.isEmpty) continue;
+
+        final subjEl = art.querySelector(
+          '[data-region-content="forum-post-core-subject"], header h3, .subject',
+        );
+        final subj = cleanHtmlToText(subjEl?.text ?? '');
+        final authorLink = art.querySelector(
+          'header a[href*="/user/view.php"], header .mb-3 a, .author a',
+        );
+        final rawAuth = cleanHtmlToText(authorLink?.text ?? 'Pengguna SPADA');
+        final authName = deduplicateSpadaDisplayName(
+          rawAuth.isEmpty ? 'Pengguna SPADA' : rawAuth,
+        );
+        final avatarImg = art.querySelector(
+          'header img.rounded-circle, header img.userpicture, .picture img',
+        );
+        final rawAvatar = _resolveUrl(baseUri, avatarImg?.attributes['src']);
+        final timeEl = art.querySelector('header time, time[datetime], time');
+
+        discussions.add(
+          CourseForumDiscussion(
+            discussionId: discId,
+            forumId: fallbackForumId,
+            subject: subj.isNotEmpty ? subj : forumName,
+            url: resolvedUrl,
+            authorName: authName,
+            authorAvatarUrl:
+                SpadaAvatarHelper.isCustomAvatarUrl(rawAvatar) ? rawAvatar : null,
+            createdAt: timeEl != null ? _parseTimestampElement(timeEl) : null,
+            createdLabel: timeEl != null ? cleanHtmlToText(timeEl.text) : '',
+          ),
+        );
+      }
     }
 
     return CourseForumDiscussionsReport(

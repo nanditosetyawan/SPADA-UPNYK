@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/schedule_item_root"
     android:layout_width="match_parent"
-    android:layout_height="60dp"
+    android:layout_height="52dp"
     android:background="@android:color/transparent"
     android:baselineAligned="false"
     android:gravity="center_vertical"

@@ -72,7 +72,48 @@ void main() {
       expect(idxReport.forums, hasLength(2));
       expect(idxReport.forums.first.name, 'Pengumuman');
       expect(idxReport.forums.first.forumId, 77827);
+      expect(idxReport.forums.first.discussionsCount, 2);
       expect(idxReport.forums.first.isAnnouncementForum, isTrue);
+
+      // Tabel Learning forums Moodle (6 kolom: Section, Forum, Desc, Discussions, Unread, Track)
+      const learningForumsHtml = '''
+      <div id="region-main">
+        <table class="generaltable">
+          <tbody>
+            <tr>
+              <td class="cell c0"><a href="view.php?f=69298">Pengumuman</a></td>
+              <td class="cell c1">Berita dan pengumuman</td>
+              <td class="cell c2">0</td>
+              <td class="cell c3">Yes</td>
+              <td class="cell c4">Default</td>
+            </tr>
+          </tbody>
+        </table>
+        <table class="generaltable">
+          <tbody>
+            <tr>
+              <td class="cell c0">DEMOKRASI PANCASILA</td>
+              <td class="cell c1"><a href="view.php?f=72485">DISKUSI PEMILU</a></td>
+              <td class="cell c2"></td>
+              <td class="cell c3"><a href="view.php?f=72485">4</a></td>
+              <td class="cell c4">No</td>
+              <td class="cell c5">Default</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      ''';
+      final learningIdx = SpadaParser.parseForumIndexHtml(
+        48569,
+        'Pendidikan Kewarganegaraan SI-D',
+        learningForumsHtml,
+        nowMs: 1000,
+        baseOrigin: 'https://spada.upnyk.ac.id',
+      );
+      expect(learningIdx.forums, hasLength(2));
+      expect(learningIdx.forums[0].discussionsCount, 0);
+      expect(learningIdx.forums[1].name, 'DISKUSI PEMILU');
+      expect(learningIdx.forums[1].discussionsCount, 4);
 
       const discHtml = '''
       <div id="discussion-list-1" data-cmid="797870" data-name="Pengumuman">

@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import com.webvault.app.WebVaultScheduler
@@ -16,6 +17,20 @@ class DeadlineWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         SpadaWidgetRenderer.refreshProvider(context, DeadlineWidgetProvider::class.java, appWidgetIds)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        SpadaWidgetRenderer.refreshProvider(
+            context,
+            DeadlineWidgetProvider::class.java,
+            intArrayOf(appWidgetId),
+        )
     }
 
     override fun onEnabled(context: Context) {
@@ -40,6 +55,20 @@ class ScheduleAttendanceWidgetProvider : AppWidgetProvider() {
         )
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        SpadaWidgetRenderer.refreshProvider(
+            context,
+            ScheduleAttendanceWidgetProvider::class.java,
+            intArrayOf(appWidgetId),
+        )
+    }
+
     override fun onEnabled(context: Context) {
         SpadaWidgetStore.syncMidnightAlarm(context)
     }
@@ -59,6 +88,20 @@ class SummaryCompactWidgetProvider : AppWidgetProvider() {
             context,
             SummaryCompactWidgetProvider::class.java,
             appWidgetIds,
+        )
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        SpadaWidgetRenderer.refreshProvider(
+            context,
+            SummaryCompactWidgetProvider::class.java,
+            intArrayOf(appWidgetId),
         )
     }
 
@@ -122,7 +165,7 @@ class WidgetMidnightReceiver : BroadcastReceiver() {
             return
         }
 
-        SpadaWidgetStore.setSyncingUntil(context, now + 47_000L, minSpinUntilMs = now + 850L)
+        SpadaWidgetStore.setSyncingUntil(context, now + 22_000L, minSpinUntilMs = now + 700L)
         SpadaWidgetRenderer.refreshAll(context)
         val scheduled = WebVaultScheduler.triggerImmediate(context, force = true)
         if (!scheduled) {

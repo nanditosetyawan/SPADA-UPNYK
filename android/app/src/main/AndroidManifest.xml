@@ -18,7 +18,7 @@
 
     <application
         android:label="SPADA UPNYK"
-        android:name="${applicationName}"
+        android:name=".WebVaultApplication"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"

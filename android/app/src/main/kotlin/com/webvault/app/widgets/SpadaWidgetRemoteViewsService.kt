@@ -65,30 +65,38 @@ private class DeadlineRemoteViewsFactory(
         val nowMs = System.currentTimeMillis()
         val dueAt = localItem.dueAtMs
         val diffHours = if (dueAt != null && dueAt > 0L) (dueAt - nowMs) / 3_600_000L else Long.MAX_VALUE
-        val isUrgent = dueAt != null && dueAt > 0L && (dueAt < nowMs || diffHours < 5L)
-        val isWarm = !isUrgent && dueAt != null && dueAt > 0L && diffHours < 48L
+        val isUrgent = dueAt != null && dueAt > nowMs && (dueAt - nowMs) <= 5L * 3_600_000L
+        val isWarm = !isUrgent && dueAt != null && dueAt > 0L && (dueAt <= nowMs || diffHours < 48L)
 
         val cardBgRes: Int
         val accentColor: Int
-        val washColor: Int
+        val iconColor: Int
+        val washPrimary: Int
+        val washSecondary: Int
         val showCornerWarning: Boolean
         when {
             isUrgent -> {
                 cardBgRes = p.dlCardUrgentBgRes
                 accentColor = p.urgentFg
-                washColor = p.dlWashUrgent
+                iconColor = p.urgentFg
+                washPrimary = p.dlWashUrgent
+                washSecondary = p.dlWashWarm
                 showCornerWarning = true
             }
             isWarm -> {
                 cardBgRes = p.dlCardWarmBgRes
                 accentColor = p.warningFg
-                washColor = p.dlWashWarm
+                iconColor = p.warningIconFg
+                washPrimary = p.dlWashWarm
+                washSecondary = p.dlWashUrgent
                 showCornerWarning = true
             }
             else -> {
                 cardBgRes = p.dlCardInfoBgRes
                 accentColor = p.infoFg
-                washColor = p.dlWashInfo
+                iconColor = p.infoFg
+                washPrimary = p.dlWashInfo
+                washSecondary = p.dlWashWarm
                 showCornerWarning = false
             }
         }
@@ -97,16 +105,21 @@ private class DeadlineRemoteViewsFactory(
         row.setInt(R.id.deadline_item_root, "setBackgroundResource", cardBgRes)
         row.setImageViewBitmap(
             R.id.deadline_item_corner_wash,
-            SpadaWidgetRenderer.getOrBuildDeadlineCornerBitmap(washColor, p.isDark),
+            SpadaWidgetRenderer.getOrBuildDeadlineCornerBitmap(
+                washPrimary = washPrimary,
+                washSecondary = washSecondary,
+                arcTint = iconColor,
+                isDark = p.isDark,
+            ),
         )
         row.setViewVisibility(
             R.id.deadline_item_corner_icon,
             if (showCornerWarning) View.VISIBLE else View.GONE,
         )
-        row.setInt(R.id.deadline_item_corner_icon, "setColorFilter", accentColor)
+        row.setInt(R.id.deadline_item_corner_icon, "setColorFilter", iconColor)
 
-        row.setInt(R.id.deadline_item_bar, "setColorFilter", accentColor)
-        row.setInt(R.id.deadline_item_clock, "setColorFilter", accentColor)
+        row.setInt(R.id.deadline_item_bar, "setColorFilter", iconColor)
+        row.setInt(R.id.deadline_item_clock, "setColorFilter", iconColor)
         row.setTextColor(R.id.deadline_item_time, accentColor)
         row.setTextViewText(
             R.id.deadline_item_time,
@@ -136,14 +149,15 @@ private class DeadlineRemoteViewsFactory(
     }
 
     override fun getLoadingView(): RemoteViews {
-        val p = synchronized(lock) { palette }
-        return buildLoadingRow(p)
+        val (p, en) = synchronized(lock) { palette to isEn }
+        return buildLoadingRow(p, en)
     }
 
-    private fun buildLoadingRow(p: WidgetPalette): RemoteViews {
+    private fun buildLoadingRow(p: WidgetPalette, en: Boolean = false): RemoteViews {
         return RemoteViews(context.packageName, R.layout.widget_deadline_loading).apply {
             setInt(R.id.deadline_loading_root, "setBackgroundResource", p.dlCardInfoBgRes)
             setTextColor(R.id.deadline_loading_text, p.textSecondary)
+            setTextViewText(R.id.deadline_loading_text, if (en) "Loading..." else "Memuat...")
         }
     }
 
@@ -324,14 +338,15 @@ private class ScheduleRemoteViewsFactory(
     }
 
     override fun getLoadingView(): RemoteViews {
-        val p = synchronized(lock) { palette }
-        return buildLoadingRow(p)
+        val (p, en) = synchronized(lock) { palette to isEn }
+        return buildLoadingRow(p, en)
     }
 
-    private fun buildLoadingRow(p: WidgetPalette): RemoteViews {
+    private fun buildLoadingRow(p: WidgetPalette, en: Boolean = false): RemoteViews {
         return RemoteViews(context.packageName, R.layout.widget_schedule_loading).apply {
             setInt(R.id.schedule_loading_root, "setBackgroundColor", Color.TRANSPARENT)
             setTextColor(R.id.schedule_loading_text, p.textSecondary)
+            setTextViewText(R.id.schedule_loading_text, if (en) "Loading..." else "Memuat...")
         }
     }
 }
